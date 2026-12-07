@@ -4,8 +4,8 @@
 //!   shell: un título con `; rm -rf x` llega a `cm` como texto literal (ver
 //!   "Seguridad al invocar cm" en BACKEND.md).
 //! - Tiempo máximo: si el proceso no termina, se mata y se devuelve error.
-//! - Mientras corre cuenta como operación en curso en `AppState`, así la app no
-//!   se deja cerrar a la mitad (ver "Bloquear el cierre" en BACKEND.md).
+//! - Las operaciones que modifican datos protegen el cierre. Las consultas
+//!   conocidas de Unity VC y WARP no impiden salir de la app.
 
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Resultado};
-use crate::estado::AppState;
+use crate::estado::{AppState, GuardaOperacion};
 
 /// Tiempo máximo por defecto para un comando. Los que pueden tardar más
 /// (clonar, merge grande) lo suben con [`Comando::tiempo_maximo`].
@@ -150,10 +150,37 @@ impl Comando {
         comando
     }
 
+    /// Solo las consultas conocidas quedan fuera del bloqueo. Todo comando
+    /// nuevo o desconocido conserva la protección, incluidos los instaladores.
+    fn es_consulta(&self) -> bool {
+        let programa = Path::new(&self.programa)
+            .file_name()
+            .and_then(|nombre| nombre.to_str())
+            .unwrap_or_default();
+        let argumentos: Vec<&str> = self.argumentos.iter().map(String::as_str).collect();
+        if programa.eq_ignore_ascii_case("cm") || programa.eq_ignore_ascii_case("cm.exe") {
+            matches!(
+                argumentos.as_slice(),
+                ["whoami" | "version" | "status" | "find", ..]
+                    | ["workspace" | "profile" | "repo", "list", ..]
+            )
+        } else if programa.eq_ignore_ascii_case("warp-cli")
+            || programa.eq_ignore_ascii_case("warp-cli.exe")
+        {
+            matches!(argumentos.as_slice(), ["status"] | ["--json", "status"])
+        } else {
+            false
+        }
+    }
+
+    fn proteger_cierre<'a>(&self, estado: &'a AppState) -> Option<GuardaOperacion<'a>> {
+        (!self.es_consulta()).then(|| estado.iniciar_operacion())
+    }
+
     /// Corre el proceso hasta que termine (o se pase del tiempo máximo) y
     /// devuelve su salida, también cuando el código no es 0.
     pub fn ejecutar(&self, estado: &AppState) -> Resultado<Salida> {
-        let _operacion = estado.iniciar_operacion();
+        let _operacion = self.proteger_cierre(estado);
 
         let mut hijo = self
             .preparar_comando()
@@ -180,7 +207,7 @@ impl Comando {
         estado: &AppState,
         mut al_avanzar: impl FnMut(&str),
     ) -> Resultado<Salida> {
-        let _operacion = estado.iniciar_operacion();
+        let _operacion = self.proteger_cierre(estado);
 
         let mut hijo = self
             .preparar_comando()
@@ -407,6 +434,65 @@ mod tests {
         thread::sleep(Duration::from_millis(500));
         assert!(estado.hay_operacion_en_curso());
         assert!(hilo.join().unwrap().unwrap());
+        assert!(!estado.hay_operacion_en_curso());
+    }
+
+    #[test]
+    fn consultas_de_arranque_y_polling_no_bloquean_el_cierre() {
+        let estado = AppState::default();
+        for argumentos in [
+            vec!["whoami"],
+            vec!["version"],
+            vec!["status", "--header"],
+            vec!["find", "changeset", "--nototal"],
+            vec!["workspace", "list"],
+            vec!["profile", "list", "--format={server}"],
+            vec!["repo", "list", "organizacion@unity"],
+        ] {
+            let consulta = Comando::cm().args(argumentos);
+            let guarda = consulta.proteger_cierre(&estado);
+            assert!(guarda.is_none(), "{}", consulta.descripcion());
+            assert!(!estado.hay_operacion_en_curso());
+        }
+        for argumentos in [vec!["status"], vec!["--json", "status"]] {
+            let consulta = Comando::nuevo("warp-cli.exe").args(argumentos);
+            assert!(consulta.proteger_cierre(&estado).is_none());
+        }
+    }
+
+    #[test]
+    fn mutaciones_y_comandos_desconocidos_siguen_protegidos() {
+        let estado = AppState::default();
+        for argumentos in [
+            vec!["switch", "br:/main/dev"],
+            vec!["checkin", "."],
+            vec!["update"],
+            vec!["merge", "--merge"],
+            vec!["workspace", "create", "nuevo"],
+            vec!["repo", "delete", "repo"],
+            vec!["profile", "create"],
+            vec!["nuevo-comando"],
+            vec![],
+        ] {
+            let comando = Comando::cm().args(argumentos);
+            let guarda = comando.proteger_cierre(&estado);
+            assert!(estado.hay_operacion_en_curso(), "{}", comando.descripcion());
+            drop(guarda);
+            assert!(!estado.hay_operacion_en_curso());
+        }
+        assert!(!Comando::nuevo("warp-cli.exe").arg("connect").es_consulta());
+        assert!(!Comando::nuevo("winget").arg("install").es_consulta());
+        assert!(!Comando::nuevo("otro-programa").arg("status").es_consulta());
+    }
+
+    #[test]
+    fn una_consulta_no_libera_la_proteccion_de_otra_operacion() {
+        let estado = AppState::default();
+        let operacion = estado.iniciar_operacion();
+        let consulta = Comando::cm().arg("whoami").proteger_cierre(&estado);
+        drop(consulta);
+        assert!(estado.hay_operacion_en_curso());
+        drop(operacion);
         assert!(!estado.hay_operacion_en_curso());
     }
 
