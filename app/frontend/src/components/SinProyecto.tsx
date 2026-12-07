@@ -57,7 +57,7 @@ function terminarEntradaLocal(entrada: EntradaDentro, ruta: string) {
   }
   st.setEmail(entrada.email);
   st.setRolActual(entrada.rol);
-  st.entrarAProyecto(entrada.proyecto, entrada.proyecto, ruta);
+  st.entrarAProyecto(entrada.proyecto, entrada.proyecto, ruta, entrada.destino);
   st.showToast(
     entrada.configurado_ahora ? `Proyecto ${entrada.proyecto} creado — eres su Administrador` : `Abriste ${entrada.proyecto}`
   );

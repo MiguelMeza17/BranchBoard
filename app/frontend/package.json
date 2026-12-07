@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test:sesion": "node scripts/probar-sesion.mjs",
     "test:usuarios": "node scripts/probar-usuarios.mjs",
+    "test:ultimo-proyecto": "node scripts/probar-ultimo-proyecto.mjs",
     "tauri": "cd ../backend && tauri"
   },
   "dependencies": {

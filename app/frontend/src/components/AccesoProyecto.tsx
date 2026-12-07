@@ -132,7 +132,7 @@ export function AccesoProyecto() {
     setEmail(entrada.email);
     setRolActual(entrada.rol);
     // Lo que se muestra es el proyecto (el repositorio), no el nombre del workspace local.
-    entrarAProyecto(entrada.proyecto, ws.nombre);
+    entrarAProyecto(entrada.proyecto, ws.nombre, undefined, entrada.destino);
     showToast(
       entrada.configurado_ahora
         ? `${entrada.proyecto} configurado con BranchBoard — eres su Administrador`
