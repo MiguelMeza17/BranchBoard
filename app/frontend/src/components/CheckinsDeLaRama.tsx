@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../store/useStore';
 import { useEntrantes } from '../lib/useEntrantes';
+import { enTauri } from '../lib/api';
 import { esTareaEnEspera } from '../lib/ui';
 import { ramaDeTarea } from './AccionesRama';
 import { DetalleCommit } from './HistorialRamas';
@@ -250,6 +251,8 @@ export function CambiosEntrantes({ tarea }: { tarea: Tarea }) {
 export function PendingChanges({ tarea }: { tarea: Tarea }) {
   const tareas = useStore((s) => s.tareas);
   const sinCheckin = useStore((s) => s.cambiosSinCheckin);
+  const errorPendientes = useStore((s) => s.errorCambiosSinCheckin);
+  const refrescarPendientes = useStore((s) => s.refrescarRamaWorkspace);
   const abrirEnUnity = useStore((s) => s.abrirEnUnity);
   const hacerCheckin = useStore((s) => s.hacerCheckin);
   const crearRamaDesdeEspera = useStore((s) => s.crearRamaDesdeEspera);
@@ -259,7 +262,7 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   const [tipo, setTipo] = useState<TipoTarea>(TIPOS_TAREA[0]);
   const rama = ramaDeTarea(tarea, tareas);
   if (!rama || tarea.estado === 'terminada') return null;
-  const n = sinCheckin[rama] ?? 0;
+  const n = sinCheckin[rama] ?? (enTauri() ? undefined : 0);
   const enEspera = esTareaEnEspera(tarea);
   const padre = tareas.find((t) => t.id === tarea.tarea_padre_id);
   const quien = (enEspera ? padre?.asignado_a : tarea.asignado_a) ?? null;
@@ -280,8 +283,12 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   };
   return (
     <div className="rounded-xl border border-border bg-surface p-3">
-      <dt className="mb-2 text-xs font-semibold text-muted">⇡ Pending changes ({n})</dt>
-      {n > 0 ? (
+      <dt className="mb-2 text-xs font-semibold text-muted">⇡ Pending changes ({errorPendientes || n === undefined ? '…' : n})</dt>
+      {errorPendientes ? (
+        <p className="text-[12px] text-warn">No se pudieron consultar los cambios locales. <button type="button" className="underline" onClick={() => void refrescarPendientes()}>Reintentar</button></p>
+      ) : n === undefined ? (
+        <p className="text-[12px] text-muted">Sin información de cambios locales para esta rama. <button type="button" className="underline" onClick={() => void refrescarPendientes()}>Actualizar</button></p>
+      ) : n > 0 ? (
         <div
           onClick={() => setAbierto(true)}
           className="cursor-pointer rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 transition hover:bg-amber-500/20"
@@ -299,7 +306,7 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
         <p className="text-[12px] text-faint">No hay cambios sin check-in en esta rama.</p>
       )}
       {abierto &&
-        n > 0 &&
+        n !== undefined && n > 0 &&
         portal(
           <Modal
             open

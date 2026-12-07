@@ -35,6 +35,7 @@ export function useEventosServidor(activo: boolean) {
 export function useSincronizacionEventos(activo: boolean) {
   const subirVersionDatos = useStore((s) => s.subirVersionDatos);
   const aplicarResumenPolling = useStore((s) => s.aplicarResumenPolling);
+  const refrescarRamaWorkspace = useStore((s) => s.refrescarRamaWorkspace);
   const mostrarAlertaRamaAjena = useStore((s) => s.mostrarAlertaRamaAjena);
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export function useSincronizacionEventos(activo: boolean) {
     let dejarUnity: (() => void) | undefined;
     let dejarAlerta: (() => void) | undefined;
     const revisar = async () => {
+      void refrescarRamaWorkspace();
       try {
         const resumen = await api.sincronizarEventos();
         if (!cancelado && resumen.aplicados > 0) subirVersionDatos();
@@ -92,5 +94,5 @@ export function useSincronizacionEventos(activo: boolean) {
       window.removeEventListener('focus', alVolver);
       document.removeEventListener('visibilitychange', alVolver);
     };
-  }, [activo, subirVersionDatos, aplicarResumenPolling, mostrarAlertaRamaAjena]);
+  }, [activo, subirVersionDatos, aplicarResumenPolling, mostrarAlertaRamaAjena, refrescarRamaWorkspace]);
 }

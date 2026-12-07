@@ -425,6 +425,7 @@ interface State {
   cambiosTraidos: CambioTraido[];
   /** Cambios sin check-in por rama (pending changes de Unity VC, simulados). */
   cambiosSinCheckin: Record<string, number>;
+  errorCambiosSinCheckin: string | null;
   /**
    * Subtareas con rama propia ya terminadas cuyo merge ya está en el workspace (cm update). Las
    * terminadas que no estén aquí salen como "Cambios entrantes" en los detalles de su padre.
@@ -583,6 +584,7 @@ function quedariaSinAdministrador(usuarios: Usuario[], email: string, rol: Rol |
 
 export const useStore = create<State>((set, get) => {
   let lecturaEquipo = 0;
+  let lecturaPendientes = 0;
   const contextoEquipo = () => {
     const s = get();
     return `${s.revisionEquipo}\n${s.proyectoActual}\n${s.currentEmail}`;
@@ -768,18 +770,27 @@ export const useStore = create<State>((set, get) => {
     }
   },
   refrescarRamaWorkspace: async () => {
-    if (!enTauri()) return;
+    if (!enTauri() || !get().proyectoActual || get().proyectoLocal !== null) return;
+    const contexto = contextoEquipo();
+    const lectura = ++lecturaPendientes;
     try {
       const res = await api.cambiosPendientes(null);
+      if (contextoEquipo() !== contexto || lectura !== lecturaPendientes) return;
       set((s) => ({
         ramaWorkspace: resolverRamaWorkspace(res.rama_actual, s.tareas, s.commits),
+        // Los pending changes son locales al workspace, no a todas las ramas.
+        cambiosSinCheckin: { [res.rama_actual]: res.archivos.length },
+        errorCambiosSinCheckin: null,
       }));
-    } catch {
-      // Si no hay workspace local configurado aún (p. ej. rol no técnico), queda en null.
+    } catch (e) {
+      if (contextoEquipo() !== contexto || lectura !== lecturaPendientes) return;
+      // Un fallo de consulta no significa que haya cero archivos modificados.
+      set({ errorCambiosSinCheckin: mensajeDeError(e) });
     }
   },
   aplicarResumenPolling: async (resumen) => {
     if (!enTauri()) return;
+    void get().refrescarRamaWorkspace();
     if (resumen.rama_actual !== undefined) {
       set((s) => ({
         ramaWorkspace: resolverRamaWorkspace(resumen.rama_actual, s.tareas, s.commits),
@@ -838,6 +849,7 @@ export const useStore = create<State>((set, get) => {
   commits: [...fx.commits],
   cambiosTraidos: [...fx.cambiosTraidos],
   cambiosSinCheckin: { ...fx.cambiosSinCheckin },
+  errorCambiosSinCheckin: null,
   entrantesRecibidos: fx.tareas
     .filter((t) => t.estado === 'terminada' && !fx.entrantesSinRecibir.includes(t.id))
     .map((t) => t.id),
@@ -1375,6 +1387,8 @@ export const useStore = create<State>((set, get) => {
             notificaciones: [],
             edicionesPendientes: [],
             ramaWorkspace: null,
+            cambiosSinCheckin: {},
+            errorCambiosSinCheckin: null,
           }
         : {}),
     });
