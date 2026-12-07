@@ -21,6 +21,7 @@ import * as ejemplo from '../data/fixtures';
 import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type CambiosEntrantes, type ConflictoMerge, type ProyectoServidor, type ResumenPolling, type UsuarioVisible } from '../lib/api';
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
+import { guardarUltimoProyecto, leerUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
 import { esLiderOAdmin, puedeTomarTarea } from '../lib/permisos';
 
 // Datos de ejemplo del mockup (el proyecto «VirusTF» inventado, sus usuarios, tareas, chat…): solo en el
@@ -303,8 +304,10 @@ interface State {
   modoSinUnityVc: boolean;
   /** Cuenta de BranchBoard con la que se inició sesión en "Bienvenido" (lib/cuentas.ts). */
   cuentaBranchBoard: Cuenta | null;
-  /** Tras iniciar sesión: se entra a BranchBoard sin proyecto, sin rol y sin datos ("No estás en ningún proyecto"). */
+  /** Tras iniciar sesión se intenta reabrir el último proyecto de esta cuenta. */
   entrarSinProyecto: (cuenta: Cuenta) => void;
+  restaurandoProyecto: boolean;
+  restaurarUltimoProyecto: () => Promise<void>;
   /** Cerrar sesión de la cuenta de BranchBoard: sale del proyecto y vuelve a "Bienvenido". La sesión de Unity VC no se toca. */
   cerrarSesionBranchBoard: () => void;
   setModoSinUnityVc: (activo: boolean) => void;
@@ -349,7 +352,7 @@ interface State {
   irAClonar: (nombre: string, repo?: string | null) => void;
   cargarWorkspacesYProyectos: () => Promise<void>;
   /** `workspace`: el workspace de Unity VC por el que se entró, si su nombre no es el del proyecto. */
-  entrarAProyecto: (nombre: string, workspace?: string, carpetaLocal?: string) => void;
+  entrarAProyecto: (nombre: string, workspace?: string, carpetaLocal?: string, destino?: DestinoProyecto) => void;
   /**
    * Sube cada vez que llegan cambios de otras máquinas (`sincronizar_eventos`). Las pantallas que leen
    * del backend lo ponen como dependencia para volver a pedir sus datos solas.
@@ -630,7 +633,8 @@ export const useStore = create<State>((set, get) => {
   cmSesionActiva: true,
   modoSinUnityVc: false,
   cuentaBranchBoard: null,
-  entrarSinProyecto: (cuenta) =>
+  restaurandoProyecto: false,
+  entrarSinProyecto: (cuenta) => {
     set({
       cuentaBranchBoard: cuenta,
       revisionEquipo: get().revisionEquipo + 1,
@@ -643,12 +647,54 @@ export const useStore = create<State>((set, get) => {
       proyectoLocal: null,
       accesoCompletado: true,
       accesoIrAWorkspaces: false,
-    }),
+    });
+    void get().restaurarUltimoProyecto();
+  },
+  restaurarUltimoProyecto: async () => {
+    const cuenta = get().cuentaBranchBoard;
+    if (!enTauri() || !cuenta || get().restaurandoProyecto) return;
+    const destino = leerUltimoProyecto(cuenta.correo);
+    if (!destino) return;
+    const revision = get().revisionEquipo;
+    const vigente = () => get().cuentaBranchBoard === cuenta && get().revisionEquipo === revision;
+    set({ restaurandoProyecto: true });
+    try {
+      const sinMockup = () => { throw new Error('Solo en la app de escritorio'); };
+      let workspace: string | undefined;
+      if (destino.tipo === 'unity') {
+        // Reabrir nunca debe inicializar un workspace nuevo o que perdió sus datos.
+        const lista = await api.listarWorkspacesLocales();
+        if (!vigente()) return;
+        const normalizar = (ruta: string) => ruta.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase();
+        const ws = lista.find((w) => normalizar(w.ruta) === normalizar(destino.ruta) && w.tiene_db_branchboard);
+        if (!ws) throw new Error('El workspace ya no está disponible o no tiene sus datos de BranchBoard.');
+        workspace = ws.nombre;
+      }
+      const entrada = destino.tipo === 'servidor'
+        ? await api.abrirProyectoServidor(destino.id, sinMockup)
+        : destino.tipo === 'local'
+          ? await api.abrirProyectoLocal(destino.ruta, sinMockup)
+          : await api.entrarAProyecto(destino.ruta, sinMockup);
+      if (!vigente()) return;
+      if (entrada.estado !== 'dentro') throw new Error('Tu acceso a ese proyecto está pendiente o ya no está autorizado.');
+      // El rol y el nombre siempre vienen de la comprobación actual del backend.
+      const [nombre, apellido = ''] = entrada.email.split('@')[0].split(/[._-]/);
+      set({ currentEmail: entrada.email, usuarios: [{ email: entrada.email, nombre, apellido, rol: entrada.rol, fecha_alta: '' }] });
+      get().setRolActual(entrada.rol);
+      get().entrarAProyecto(entrada.proyecto, workspace ?? entrada.proyecto,
+        destino.tipo === 'unity' ? undefined : destino.tipo === 'local' ? destino.ruta : '', destino);
+    } catch (e) {
+      if (vigente()) get().showToast(`No se pudo reabrir el último proyecto. ${mensajeDeError(e)}`, 'info');
+    } finally {
+      if (get().cuentaBranchBoard === cuenta) set({ restaurandoProyecto: false });
+    }
+  },
   cerrarSesionBranchBoard: () => {
     // Borra la sesión de Supabase del llavero (y avisa al servidor si hay red, #236).
     void api.cerrarSesionBranchBoard().catch(() => undefined);
     set({
       cuentaBranchBoard: null,
+      restaurandoProyecto: false,
       currentEmail: '',
       revisionEquipo: get().revisionEquipo + 1,
       usuariosVisibles: [], usuariosCargando: false, equipoOcupado: false, errorUsuarios: null,
@@ -1195,16 +1241,20 @@ export const useStore = create<State>((set, get) => {
       // Una consulta local iniciada antes del error no debe ocultar el aviso.
       if (get().sesionUnityVcCaducada) return;
       if (s.activa && s.email) {
-        set({ cmInstalado: true, cmSesionActiva: true, sesionUnityVC: s.email, currentEmail: s.email });
+        set({ cmInstalado: true, cmSesionActiva: true, sesionUnityVC: s.email,
+          ...(!get().cuentaBranchBoard ? { currentEmail: s.email } : {}) });
         void get().cargarWorkspacesYProyectos();
       } else {
-        set({ cmSesionActiva: false, sesionUnityVC: null, accesoCompletado: false });
+        set({ cmSesionActiva: false, sesionUnityVC: null,
+          ...(!get().cuentaBranchBoard ? { accesoCompletado: false } : {}) });
       }
     } catch (e) {
       if (e instanceof ErrorBackend && e.codigo === 'cm_no_instalado') {
-        set({ cmInstalado: false, cmSesionActiva: false, sesionUnityVC: null, accesoCompletado: false });
+        set({ cmInstalado: false, cmSesionActiva: false, sesionUnityVC: null,
+          ...(!get().cuentaBranchBoard ? { accesoCompletado: false } : {}) });
       } else if (e instanceof ErrorBackend && e.codigo === 'sin_sesion_unity_vc') {
-        set({ cmSesionActiva: false, sesionUnityVC: null, accesoCompletado: false });
+        set({ cmSesionActiva: false, sesionUnityVC: null,
+          ...(!get().cuentaBranchBoard ? { accesoCompletado: false } : {}) });
       }
     }
   },
@@ -1301,7 +1351,9 @@ export const useStore = create<State>((set, get) => {
       proyectoAClonar: nombre,
       proyectoRepoAClonar: repo,
     }),
-  entrarAProyecto: (nombre, workspace, carpetaLocal) => {
+  entrarAProyecto: (nombre, workspace, carpetaLocal, destino) => {
+    const cuenta = get().cuentaBranchBoard;
+    if (enTauri() && cuenta && destino) guardarUltimoProyecto(cuenta.correo, destino);
     set({
       revisionEquipo: get().revisionEquipo + 1,
       usuariosVisibles: [], usuariosCargando: false, equipoOcupado: false, errorUsuarios: null,

@@ -11,6 +11,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getVersion } from '@tauri-apps/api/app';
 import { diffEjemplo, type ArchivoDiff, type Diferencias } from './diff';
 import type { Cuenta } from './cuentas';
+import type { DestinoProyecto } from './ultimoProyecto';
 import type {
   AvanceBacklog,
   AvanceSprint,
@@ -261,6 +262,8 @@ export type EntradaProyecto =
       proyecto: string;
       configurado_ahora: boolean;
       vistos?: Record<string, string>;
+      /** Referencia para reabrirlo; añadida por el cliente después de comprobar el acceso. */
+      destino?: DestinoProyecto;
     }
   | { estado: 'pendiente' | 'no_registrado' | 'esperar_dueno'; email: string; proyecto: string };
 
@@ -436,6 +439,10 @@ export function unoPorRepo<T extends { repo: string; nombre: string }>(lista: T[
 // Cuentas del mockup del navegador (solo en memoria).
 const cuentasMockup = new Map<string, { cuenta: Cuenta; clave: string }>();
 
+function conDestino(entrada: EntradaProyecto, destino: DestinoProyecto): EntradaProyecto {
+  return entrada.estado === 'dentro' ? { ...entrada, destino } : entrada;
+}
+
 export const api = {
   listarUsuarios: (mockup: () => UsuarioVisible[]) => llamar<UsuarioVisible[]>('listar_usuarios', undefined, mockup),
   crearUsuario: (email: string, rol: Rol) => llamar<Usuario>('crear_usuario', { email, rol }, () => { throw new Error('Solo en la app de escritorio'); }),
@@ -488,22 +495,28 @@ export const api = {
    * simula lo mismo con los datos de ejemplo.
    */
   entrarAProyecto: (carpeta: string, mockup: () => EntradaProyecto) =>
-    llamar<EntradaProyecto>('entrar_a_proyecto', { carpeta }, mockup),
+    llamar<EntradaProyecto>('entrar_a_proyecto', { carpeta }, mockup).then((e) => conDestino(e, { tipo: 'unity', ruta: carpeta })),
 
   // Proyectos sin Unity VC: una carpeta con `branchboard-proyecto-local.json` (ver "Proyectos sin Unity VC"
   // en BACKEND.md). Sin contraseña desde #243.
   /** Crea la carpeta del proyecto dentro de `datos.carpeta` y lo abre como Administrador. */
   crearProyectoLocal: (datos: NuevoProyectoLocal, mockup: () => { ruta: string; entrada: EntradaProyecto }) =>
-    llamar<{ ruta: string; entrada: EntradaProyecto }>('crear_proyecto_local', { datos }, mockup),
+    llamar<{ ruta: string; entrada: EntradaProyecto }>('crear_proyecto_local', { datos }, mockup)
+      .then((r) => ({ ...r, entrada: conDestino(r.entrada, { tipo: 'local', ruta: r.ruta }) })),
   /** Abre el proyecto local de `carpeta` (si tiene la marca de BranchBoard). */
   abrirProyectoLocal: (carpeta: string, mockup: () => EntradaProyecto) =>
-    llamar<EntradaProyecto>('abrir_proyecto_local', { carpeta }, mockup),
+    llamar<EntradaProyecto>('abrir_proyecto_local', { carpeta }, mockup).then((e) => conDestino(e, { tipo: 'local', ruta: carpeta })),
   /** Crea un proyecto sin Unity VC en el servidor (la cuenta queda Administradora) y lo abre (#240). */
   crearProyectoServidor: (nombre: string, mockup: () => EntradaProyecto) =>
-    llamar<EntradaProyecto>('crear_proyecto_servidor', { nombre }, mockup),
+    llamar<EntradaProyecto>('crear_proyecto_servidor', { nombre }, mockup).then(async (e) => {
+      if (e.estado !== 'dentro') return e;
+      // El nombre no identifica al proyecto (puede cambiar o repetirse).
+      const id = await llamar<string | null>('proyecto_en_el_servidor', undefined, () => null).catch(() => null);
+      return id ? conDestino(e, { tipo: 'servidor', id }) : e;
+    }),
   /** Abre un proyecto del servidor de la cuenta; en una PC sin sus datos los crea (#240). */
   abrirProyectoServidor: (id: string, mockup: () => EntradaProyecto) =>
-    llamar<EntradaProyecto>('abrir_proyecto_servidor', { id }, mockup),
+    llamar<EntradaProyecto>('abrir_proyecto_servidor', { id }, mockup).then((e) => conDestino(e, { tipo: 'servidor', id })),
   /** Id del proyecto abierto en el servidor, o `null` si todavía no está (#245). */
   proyectoEnElServidor: () => llamar<string | null>('proyecto_en_el_servidor', undefined, () => null),
   /** Sube al servidor el proyecto abierto con su equipo, sus datos y sus documentos (solo Administrador, #245). */

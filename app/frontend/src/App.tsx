@@ -29,6 +29,7 @@ export function App() {
   const [showSplash, setShowSplash] = useState(true);
   const cmSesionActiva = useStore((s) => s.cmSesionActiva);
   const accesoCompletado = useStore((s) => s.accesoCompletado);
+  const restaurandoProyecto = useStore((s) => s.restaurandoProyecto);
   const proyectoActual = useStore((s) => s.proyectoActual);
   const revisionEquipo = useStore((s) => s.revisionEquipo);
   const cargarUsuarios = useStore((s) => s.cargarUsuarios);
@@ -94,6 +95,10 @@ export function App() {
   // entrado a un proyecto, la pantalla de acceso. Así, al desvanecerse la carga, nunca se ve la
   // interfaz de BranchBoard antes de iniciar sesión.
   const splash = showSplash && <SplashScreen onDone={() => setShowSplash(false)} />;
+
+  if (restaurandoProyecto) {
+    return <>{splash}<div className="fixed inset-0 flex items-center justify-center bg-surface text-muted" role="status">Abriendo tu último proyecto…</div></>;
+  }
 
   // Sin pantalla previa de Unity VC: lo primero es el login de BranchBoard (que también ofrece Unity VC).
   if (!accesoCompletado) {

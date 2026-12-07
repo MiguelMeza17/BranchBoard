@@ -245,7 +245,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
       // Sin carpeta compartida (#244): se entra directo.
       setEmail(res.entrada.email);
       setRolActual(res.entrada.rol);
-      entrarAProyecto(res.entrada.proyecto, res.workspace.nombre);
+      entrarAProyecto(res.entrada.proyecto, res.workspace.nombre, undefined, { tipo: 'unity', ruta: res.workspace.ruta });
       showToast(`Proyecto ${res.workspace.nombre} configurado — eres su ${res.entrada.rol}`);
       setNuevoProyecto(false);
       setNombreNuevo('');
@@ -457,7 +457,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                         }
                         setEmail(res.email);
                         setRolActual(res.rol);
-                        entrarAProyecto(res.proyecto, ws.nombre);
+                        entrarAProyecto(res.proyecto, ws.nombre, undefined, res.destino);
                         showToast(`Cambiaste al proyecto ${res.proyecto}`);
                       } catch (e) {
                         showToast(mensajeDeError(e), 'danger');
@@ -494,7 +494,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                       }
                       setEmail(res.email);
                       setRolActual(res.rol);
-                      entrarAProyecto(res.proyecto, res.proyecto, '');
+                      entrarAProyecto(res.proyecto, res.proyecto, '', res.destino);
                       showToast(`Cambiaste al proyecto ${res.proyecto}`);
                     } catch (e) {
                       showToast(mensajeDeError(e), 'danger');
@@ -732,7 +732,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                       if (res.entrada.estado === 'dentro') {
                         setEmail(res.entrada.email);
                         setRolActual(res.entrada.rol);
-                        entrarAProyecto(res.entrada.proyecto, res.workspace.nombre);
+                        entrarAProyecto(res.entrada.proyecto, res.workspace.nombre, undefined, { tipo: 'unity', ruta: res.workspace.ruta });
                         showToast(`Proyecto ${res.workspace.nombre} creado — eres su ${res.entrada.rol}`);
                         setNombreNuevo('');
                         setNuevoProyecto(false);
