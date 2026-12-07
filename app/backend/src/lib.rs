@@ -94,8 +94,8 @@ fn sincronizar_servidor(app: &tauri::AppHandle) {
     }
 }
 
-/// Con una operación de `cm` corriendo, la ventana no se cierra: se cancela el
-/// cierre y se le avisa al frontend (ver "Bloquear el cierre" en BACKEND.md).
+/// Las operaciones que modifican datos protegen el cierre. Las consultas de
+/// arranque y refresco no lo bloquean (ver "Bloquear el cierre" en BACKEND.md).
 fn manejar_evento_ventana(ventana: &tauri::Window, evento: &WindowEvent) {
     match evento {
         WindowEvent::CloseRequested { api, .. } => {

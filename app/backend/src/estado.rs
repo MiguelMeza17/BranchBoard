@@ -12,8 +12,8 @@ use crate::modelo::normalizar_email;
 
 #[derive(Debug, Default)]
 pub struct AppState {
-    /// Cuántas operaciones largas (`cm`, etc.) hay corriendo. Mientras sea mayor
-    /// que 0 no se debe cerrar la app (ver "Bloquear el cierre" en BACKEND.md).
+    /// Cuántas operaciones que modifican datos hay corriendo. Las consultas
+    /// conocidas de Unity VC y WARP no bloquean el cierre de la app.
     operaciones_en_curso: AtomicUsize,
     /// `true` mientras se escanea `ops/`: dos escaneos a la vez no tienen sentido.
     sincronizando: AtomicBool,

@@ -522,7 +522,9 @@ El caso real que sí puede pasar es cuando alguien **sale de BranchBoard y usa e
 
 ## Bloquear el cierre de la app durante una operación
 
-Igual que hace Unity Editor mientras guarda/compila: mientras hay una operación de `cm` en curso (crear rama, sincronizar, merge, etc.), no se debe poder cerrar la app a la mitad.
+**Corregido (2026-12-07)**: las consultas conocidas no bloquean ni la X ni «Salir de la app»: `cm whoami`, `version`, `status`, `find`, `workspace list`, `profile list`, `repo list` y las dos formas de consultar `warp-cli status` que usa la app. Antes, estas lecturas del arranque y del refresco automático subían el mismo contador que un check-in y provocaban avisos de «operación en curso» aunque la persona no estuviera haciendo nada. Los comandos que modifican datos (switch, check-in, update, merge, etc.), los desconocidos y las operaciones explícitas de exportación/restauración conservan la protección. El control se aplica tanto a la ejecución normal como a la que reporta progreso; una consulta nunca descuenta la protección de otra operación.
+
+Igual que hace Unity Editor mientras guarda/compila: mientras hay una operación que modifica datos de `cm` en curso (crear rama, check-in, update, merge, etc.), no se debe poder cerrar la app a la mitad. Las consultas de estado, sesión y proyectos permiten salir.
 
 - El backend mantiene una bandera en memoria `operacion_en_curso: bool` (o un contador, si puede haber más de una en paralelo), que se activa justo antes de invocar `cm` y se desactiva cuando el subproceso termina (éxito o error).
 - Comando Tauri `hay_operacion_en_curso()` para que el frontend lo consulte antes de permitir cerrar la ventana.
