@@ -516,6 +516,16 @@ pub fn revertir_rama_a_base(
 /// Archivos con cambios sin check-in en el workspace (agregados, modificados,
 /// copiados/reemplazados por shelve, borrados, movidos o desprotegidos), sin contar los privados.
 pub fn cambios_pendientes(estado: &AppState, carpeta: &Path) -> Resultado<Vec<String>> {
+    Ok(cambios_pendientes_detallados(estado, carpeta)?
+        .into_iter()
+        .map(|a| a.ruta)
+        .collect())
+}
+
+pub fn cambios_pendientes_detallados(
+    estado: &AppState,
+    carpeta: &Path,
+) -> Resultado<Vec<crate::actividad_pendiente::ArchivoPendiente>> {
     let texto = Comando::cm()
         .args([
             "status",
@@ -523,11 +533,50 @@ pub fn cambios_pendientes(estado: &AppState, carpeta: &Path) -> Resultado<Vec<St
             "--changed",
             "--localdeleted",
             "--localmoved",
-            "--short",
+            "--xml",
+            "--wkrootrelativepaths",
         ])
         .en(carpeta)
         .exigir_exito(estado)?;
-    Ok(interpretar_pendientes_en(carpeta, &texto))
+    interpretar_pendientes_xml(&texto)
+}
+
+fn interpretar_pendientes_xml(
+    texto: &str,
+) -> Resultado<Vec<crate::actividad_pendiente::ArchivoPendiente>> {
+    let documento = roxmltree::Document::parse(texto)
+        .map_err(|_| Error::Cm("Unity VC devolvió una lista de cambios no válida".into()))?;
+    let cambios = documento
+        .root_element()
+        .children()
+        .find(|n| n.has_tag_name("Changes"))
+        .ok_or_else(|| Error::Cm("Unity VC no devolvió la sección de cambios".into()))?;
+    let mut archivos = Vec::new();
+    for cambio in cambios.children().filter(|n| n.has_tag_name("Change")) {
+        let campo = |nombre: &str| {
+            cambio
+                .children()
+                .find(|n| n.has_tag_name(nombre))
+                .and_then(|n| n.text())
+                .unwrap_or_default()
+        };
+        let ruta = crate::actividad_pendiente::normalizar_ruta(campo("Path"))?;
+        let estado = campo("Type").to_string();
+        if ruta.is_empty() || estado.is_empty() {
+            return Err(Error::Cm("Cambio de Unity VC sin ruta o estado".into()));
+        }
+        let anterior = campo("OldPath");
+        archivos.push(crate::actividad_pendiente::ArchivoPendiente {
+            ruta,
+            estado,
+            ruta_anterior: if anterior.is_empty() {
+                None
+            } else {
+                Some(crate::actividad_pendiente::normalizar_ruta(anterior)?)
+            },
+        });
+    }
+    Ok(archivos)
 }
 
 fn normalizar_raiz_comparacion(ruta: &Path) -> String {
@@ -1494,6 +1543,32 @@ mod tests {
         }
         assert!(validar_destino_checkin("/main/dev/T-1-a").is_ok());
         assert!(validar_destino_checkin("/main/dev/T-1-a/T-1-1-b").is_ok());
+    }
+
+    #[test]
+    fn xml_de_pendientes_conserva_estado_ruta_y_movimientos() {
+        let xml = r#"<StatusOutput><Changes>
+            <Change><Type>CO</Type><Path>Assets\Materiales\LuzNevera.mat</Path><OldPath /></Change>
+            <Change><Type>CH</Type><Path>Assets\Scripts\Cama &amp; lluvia.cs</Path><OldPath /></Change>
+            <Change><Type>MV</Type><Path>Assets\Nuevo.cs</Path><OldPath>Assets\Anterior.cs</OldPath></Change>
+            <Change><Type>LD</Type><Path>Assets\Borrado.cs</Path><OldPath /></Change>
+        </Changes></StatusOutput>"#;
+        let archivos = interpretar_pendientes_xml(xml).unwrap();
+        assert_eq!(archivos.len(), 4);
+        assert_eq!(archivos[0].estado, "CO");
+        assert_eq!(archivos[1].ruta, "Assets/Scripts/Cama & lluvia.cs");
+        assert_eq!(
+            archivos[2].ruta_anterior.as_deref(),
+            Some("Assets/Anterior.cs")
+        );
+        assert!(
+            interpretar_pendientes_xml("<StatusOutput><Changes /></StatusOutput>")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(interpretar_pendientes_xml("salida rota").is_err());
+        assert!(interpretar_pendientes_xml("<StatusOutput />").is_err());
+        assert!(interpretar_pendientes_xml("<StatusOutput><Changes><Change><Type>CH</Type><Path>C:/fuera/secreto</Path></Change></Changes></StatusOutput>").is_err());
     }
 
     #[test]

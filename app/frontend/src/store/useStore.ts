@@ -22,6 +22,7 @@ import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type 
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
 import { guardarUltimoProyecto, leerUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
+import type { ActividadPendiente, ArchivoPendiente } from '../lib/api';
 import { esLiderOAdmin, puedeTomarTarea } from '../lib/permisos';
 
 // Datos de ejemplo del mockup (el proyecto «VirusTF» inventado, sus usuarios, tareas, chat…): solo en el
@@ -426,6 +427,8 @@ interface State {
   /** Cambios sin check-in por rama (pending changes de Unity VC, simulados). */
   cambiosSinCheckin: Record<string, number>;
   errorCambiosSinCheckin: string | null;
+  archivosPendientes: Record<string, ArchivoPendiente[]>;
+  actividadPendiente: ActividadPendiente[];
   /**
    * Subtareas con rama propia ya terminadas cuyo merge ya está en el workspace (cm update). Las
    * terminadas que no estén aquí salen como "Cambios entrantes" en los detalles de su padre.
@@ -648,6 +651,7 @@ export const useStore = create<State>((set, get) => {
       workspaceActual: null,
       proyectoLocal: null,
       accesoCompletado: true,
+      cambiosSinCheckin: {}, archivosPendientes: {}, actividadPendiente: [], errorCambiosSinCheckin: null,
       accesoIrAWorkspaces: false,
     });
     void get().restaurarUltimoProyecto();
@@ -697,6 +701,7 @@ export const useStore = create<State>((set, get) => {
     set({
       cuentaBranchBoard: null,
       restaurandoProyecto: false,
+      cambiosSinCheckin: {}, archivosPendientes: {}, actividadPendiente: [], errorCambiosSinCheckin: null,
       currentEmail: '',
       revisionEquipo: get().revisionEquipo + 1,
       usuariosVisibles: [], usuariosCargando: false, equipoOcupado: false, errorUsuarios: null,
@@ -770,16 +775,23 @@ export const useStore = create<State>((set, get) => {
     }
   },
   refrescarRamaWorkspace: async () => {
-    if (!enTauri() || !get().proyectoActual || get().proyectoLocal !== null) return;
+    if (!enTauri() || !get().proyectoActual) return;
     const contexto = contextoEquipo();
     const lectura = ++lecturaPendientes;
     try {
+      if (get().proyectoLocal !== null) {
+        const actividad = await api.listarActividadPendiente();
+        if (contextoEquipo() === contexto && lectura === lecturaPendientes) set({ actividadPendiente: actividad });
+        return;
+      }
       const res = await api.cambiosPendientes(null);
       if (contextoEquipo() !== contexto || lectura !== lecturaPendientes) return;
       set((s) => ({
         ramaWorkspace: resolverRamaWorkspace(res.rama_actual, s.tareas, s.commits),
         // Los pending changes son locales al workspace, no a todas las ramas.
         cambiosSinCheckin: { [res.rama_actual]: res.archivos.length },
+        archivosPendientes: { [res.rama_actual]: res.archivos_detallados ?? res.archivos.map((ruta) => ({ ruta, estado: 'PENDIENTE' })) },
+        actividadPendiente: res.actividad ?? [],
         errorCambiosSinCheckin: null,
       }));
     } catch (e) {
@@ -850,6 +862,8 @@ export const useStore = create<State>((set, get) => {
   cambiosTraidos: [...fx.cambiosTraidos],
   cambiosSinCheckin: { ...fx.cambiosSinCheckin },
   errorCambiosSinCheckin: null,
+  archivosPendientes: {},
+  actividadPendiente: [],
   entrantesRecibidos: fx.tareas
     .filter((t) => t.estado === 'terminada' && !fx.entrantesSinRecibir.includes(t.id))
     .map((t) => t.id),
@@ -1389,6 +1403,8 @@ export const useStore = create<State>((set, get) => {
             ramaWorkspace: null,
             cambiosSinCheckin: {},
             errorCambiosSinCheckin: null,
+            archivosPendientes: {},
+            actividadPendiente: [],
           }
         : {}),
     });

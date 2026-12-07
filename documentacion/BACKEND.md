@@ -1347,6 +1347,14 @@ Cada fila de las tres secciones abre su detalle al hacer click, con **"Abrir en 
 | **Cambios entrantes** (incoming changes) | Subtarea, rama de origen, fecha, quién la trabajó y los check-ins que trae | **"Unir todo"** (`unir_cambios_entrantes`, `cm update .`): llegan **todos juntos**, no se puede unir una subtarea sola. El detalle de cada una avisa qué más llega. Opcional |
 | **Check-ins de la rama** | Mensaje, autor, fecha, changeset | Solo "Abrir en Unity", en ese changeset |
 
+### Archivos pendientes compartidos (2026-12-07)
+
+La lista de archivos se presenta en el bloque **Pending changes de la misma tarea**, según la precisión de Miguel. `cm status --controlledchanged --changed --localdeleted --localmoved --xml --wkrootrelativepaths` entrega rutas y estados sin depender de los nombres de estado traducidos. Se comprobó en VirusTF: 16 elementos en XML y 16 con `--short` (3 CO, 9 CH y 4 AD). La respuesta de `cambios_pendientes` conserva `archivos` y agrega `archivos_detallados` y `actividad`.
+
+La migración SQLite 16 añade `actividad_pendiente`: último reporte por usuario y origen local, con rama, rutas relativas/estado y fecha de observación. `actualizar_archivos_pendientes` viaja por la bandeja y la recepción existentes. Solo se publica al cambiar la rama o la lista; una lista vacía comunica que ya no hay pendientes. El origen aleatorio de esta PC se guarda como ajuste local y se excluye de las fotos de importación; los reportes transitorios no forman parte de esas fotos. El autor lo determina el evento autenticado del servidor, y el aplicador exige que siga en el equipo; un reporte no pisa los de otra persona y los de una misma PC se ordenan por fecha de observación. Se rechazan rutas absolutas, recorridos fuera del proyecto y estados no válidos. No viaja contenido de archivos.
+
+No hace falta migración de Supabase: los tipos automáticos nuevos pueden publicarlos los miembros según la política existente de #247. `listar_actividad_pendiente` requiere pertenecer al proyecto y sirve también sin workspace local. Los reportes recibidos refrescan la lista mediante `eventos-recibidos`. Las PCs con una versión anterior dejan este tipo pendiente hasta actualizar. Si la persona cierra la app o pierde conexión, se conserva el último reporte, identificado con su fecha; no se interpreta como presencia en línea. La captura local se comprueba antes/después contra la rama y el workspace para no atribuir un escaneo a otro proyecto.
+
 ### Cambios entrantes (incoming changes)
 
 - Cuando una **subtarea pasa a "terminada"**, su rama se mergea a la rama del padre en el servidor. Quien tiene el workspace en la rama padre todavía no tiene esos cambios: en Unity VC son **incoming changes**.

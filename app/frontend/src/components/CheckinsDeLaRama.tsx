@@ -11,6 +11,7 @@ import { Avatar } from './primitives';
 import { TIPOS_TAREA } from '../types';
 import type { Commit, Tarea, TipoTarea } from '../types';
 import { Icono, IconoEnLinea } from './Icono';
+import { ArchivosPendientes } from './ArchivosPendientes';
 
 const fecha = (iso: string) => new Date(iso).toLocaleString();
 
@@ -251,6 +252,9 @@ export function CambiosEntrantes({ tarea }: { tarea: Tarea }) {
 export function PendingChanges({ tarea }: { tarea: Tarea }) {
   const tareas = useStore((s) => s.tareas);
   const sinCheckin = useStore((s) => s.cambiosSinCheckin);
+  const archivosLocales = useStore((s) => s.archivosPendientes);
+  const actividad = useStore((s) => s.actividadPendiente);
+  const correoLocal = useStore((s) => s.currentEmail);
   const errorPendientes = useStore((s) => s.errorCambiosSinCheckin);
   const refrescarPendientes = useStore((s) => s.refrescarRamaWorkspace);
   const abrirEnUnity = useStore((s) => s.abrirEnUnity);
@@ -263,9 +267,13 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   const rama = ramaDeTarea(tarea, tareas);
   if (!rama || tarea.estado === 'terminada') return null;
   const n = sinCheckin[rama] ?? (enTauri() ? undefined : 0);
+  const reportes = actividad.filter((r) => r.rama === rama);
+  const remotos = reportes.filter((r) => !r.local || n === undefined);
+  const total = (n ?? 0) + remotos.reduce((suma, r) => suma + r.archivos.length, 0);
+  const conocido = n !== undefined || remotos.length > 0;
   const enEspera = esTareaEnEspera(tarea);
   const padre = tareas.find((t) => t.id === tarea.tarea_padre_id);
-  const quien = (enEspera ? padre?.asignado_a : tarea.asignado_a) ?? null;
+  const quien = (enTauri() ? correoLocal : (enEspera ? padre?.asignado_a : tarea.asignado_a)) ?? null;
   const duena = tareas.find((t) => t.rama_asociada === rama);
   const conHijos = !!duena && tareas.some((t) => t.tarea_padre_id === duena.id && !t.eliminada);
   const espera = enEspera ? tarea : tareas.find((t) => t.tarea_padre_id === duena?.id && esTareaEnEspera(t) && !t.eliminada);
@@ -283,12 +291,12 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   };
   return (
     <div className="rounded-xl border border-border bg-surface p-3">
-      <dt className="mb-2 text-xs font-semibold text-muted">⇡ Pending changes ({errorPendientes || n === undefined ? '…' : n})</dt>
+      <dt className="mb-2 text-xs font-semibold text-muted">⇡ Pending changes ({!conocido ? '…' : total})</dt>
       {errorPendientes ? (
         <p className="text-[12px] text-warn">No se pudieron consultar los cambios locales. <button type="button" className="underline" onClick={() => void refrescarPendientes()}>Reintentar</button></p>
-      ) : n === undefined ? (
+      ) : n === undefined && remotos.length === 0 ? (
         <p className="text-[12px] text-muted">Sin información de cambios locales para esta rama. <button type="button" className="underline" onClick={() => void refrescarPendientes()}>Actualizar</button></p>
-      ) : n > 0 ? (
+      ) : n !== undefined && n > 0 ? (
         <div
           onClick={() => setAbierto(true)}
           className="cursor-pointer rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 transition hover:bg-amber-500/20"
@@ -302,9 +310,18 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
           </div>
           <p className="mt-1 text-[11px] text-muted">{quePasa}</p>
         </div>
-      ) : (
+      ) : n === 0 && remotos.length === 0 ? (
         <p className="text-[12px] text-faint">No hay cambios sin check-in en esta rama.</p>
-      )}
+      ) : null}
+      {!errorPendientes && n !== undefined && n > 0 && <ArchivosPendientes archivos={archivosLocales[rama] ?? []} />}
+      {remotos.map((reporte) => <div key={`${reporte.usuario}:${reporte.origen}`} className="mt-3 rounded-lg border border-border bg-surface-2/50 p-3">
+        <div className="flex items-center gap-2 text-[12px] text-text">
+          <Avatar email={reporte.usuario} size={20} />
+          <span><b>{reporte.usuario.split('@')[0]}</b> · {reporte.archivos.length} cambios reportados</span>
+        </div>
+        <p className="mt-1 text-[10px] text-muted">Último reporte: <time dateTime={reporte.observado_en}>{new Date(reporte.observado_en).toLocaleString()}</time></p>
+        {reporte.archivos.length > 0 ? <ArchivosPendientes archivos={reporte.archivos} /> : <p className="mt-2 text-[12px] text-faint">Sin cambios pendientes en este reporte.</p>}
+      </div>)}
       {abierto &&
         n !== undefined && n > 0 &&
         portal(
@@ -360,7 +377,7 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
                 </div>
                 <div>
                   <dt className="text-xs text-faint">Archivos</dt>
-                  <dd className="text-faint">En la app real, la lista de `cm status`.</dd>
+                  <dd><ArchivosPendientes archivos={archivosLocales[rama] ?? []} /></dd>
                 </div>
               </dl>
               <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">{quePasa}</p>

@@ -309,6 +309,10 @@ pub struct PendientesRama {
     pub rama_actual: String,
     pub en_rama_esperada: bool,
     pub archivos: Vec<String>,
+    #[serde(default)]
+    pub archivos_detallados: Vec<crate::actividad_pendiente::ArchivoPendiente>,
+    #[serde(default)]
+    pub actividad: Vec<crate::actividad_pendiente::ActividadPendiente>,
 }
 
 /// Datos para convertir una subtarea "En espera" en subtarea con rama propia (#106).

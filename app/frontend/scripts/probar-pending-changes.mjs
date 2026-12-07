@@ -3,12 +3,14 @@ import { build } from 'vite';
 
 const rama = '/main/dev/CorreccionesEtapasBasicas1-6';
 let respuesta = { rama_actual: rama, en_rama_esperada: true, archivos: Array.from({ length: 16 }, (_, i) => `Assets/archivo ${i}.cs`) };
+let reportes = [];
 globalThis.window = Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {
   invoke: async comando => {
     if (comando === 'cambios_pendientes') {
       if (respuesta instanceof Error) throw respuesta;
       return respuesta;
     }
+    if (comando === 'listar_actividad_pendiente') return reportes;
     return [];
   },
 } });
@@ -22,6 +24,14 @@ useStore.setState({ proyectoActual: 'VirusTF', proyectoLocal: null, currentEmail
 await get().refrescarRamaWorkspace();
 assert.deepEqual(get().cambiosSinCheckin, { [rama]: 16 }, 'muestra todos los archivos que devuelve cm');
 assert.equal(get().ramaWorkspace, rama);
+assert.equal(get().archivosPendientes[rama].length, 16, 'conserva las rutas para la lista, no solo el contador');
+const remoto = { usuario: 'bea@example.test', origen: 'b'.repeat(32), rama,
+  archivos: [{ ruta: 'Assets/Materiales/Luz.mat', estado: 'AD' }],
+  observado_en: '2026-12-07T20:00:00.000Z', local: false };
+respuesta = { ...respuesta, archivos_detallados: respuesta.archivos.map(ruta => ({ ruta, estado: 'CH' })), actividad: [remoto] };
+await get().refrescarRamaWorkspace();
+assert.equal(get().archivosPendientes[rama][0].estado, 'CH');
+assert.deepEqual(get().actividadPendiente, [remoto], 'carga los reportes de otras personas para el mismo bloque');
 
 respuesta = { rama_actual: rama, en_rama_esperada: true, archivos: [] };
 await get().aplicarResumenPolling({ rama_actual: rama, tareas_modificadas: [], tareas_cerradas: [] });
@@ -61,4 +71,12 @@ await proyectoAnterior;
 await new Promise(setImmediate);
 assert.equal(get().cambiosSinCheckin[rama], undefined);
 assert.equal(get().cambiosSinCheckin['/main/dev/NuevoProyecto'], 0);
+assert.equal(get().archivosPendientes[rama], undefined);
+useStore.setState({ proyectoLocal: '' });
+reportes = [remoto];
+await get().refrescarRamaWorkspace();
+assert.deepEqual(get().actividadPendiente, [remoto], 'también ve reportes quien no tiene workspace local');
+get().cerrarSesionBranchBoard();
+assert.deepEqual(get().actividadPendiente, [], 'cerrar sesión retira las listas de la cuenta anterior');
+assert.deepEqual(get().archivosPendientes, {});
 console.log('OK: archivos reales del IPC, polling sin cambios de tareas, cero real, cambio de rama/proyecto, fallos y respuestas tardías.');

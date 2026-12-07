@@ -204,6 +204,21 @@ export interface ResumenPolling {
   ramas_importadas?: string[];
 }
 
+export interface ArchivoPendiente {
+  ruta: string;
+  estado: string;
+  ruta_anterior?: string | null;
+}
+
+export interface ActividadPendiente {
+  usuario: string;
+  origen: string;
+  rama: string;
+  archivos: ArchivoPendiente[];
+  observado_en: string;
+  local: boolean;
+}
+
 /** Datos para `crear_tarea` (#95). */
 export interface DatosNuevaTarea {
   titulo: string;
@@ -744,11 +759,12 @@ export const api = {
 
   /** Lista cambios sin check-in del workspace y valida la rama esperada (#105). */
   cambiosPendientes: (rama?: string | null) =>
-    llamar<{ rama_actual: string; en_rama_esperada: boolean; archivos: string[] }>(
+    llamar<{ rama_actual: string; en_rama_esperada: boolean; archivos: string[]; archivos_detallados?: ArchivoPendiente[]; actividad?: ActividadPendiente[] }>(
       'cambios_pendientes',
       { rama: rama ?? null },
       () => ({ rama_actual: '/main/dev', en_rama_esperada: true, archivos: [] })
     ),
+  listarActividadPendiente: () => llamar<ActividadPendiente[]>('listar_actividad_pendiente', undefined, () => []),
 
   /**
    * Cambios entrantes de la rama de `tareaId` que el workspace de esta máquina no tiene (#110).

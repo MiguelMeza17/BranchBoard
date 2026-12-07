@@ -521,7 +521,7 @@ pub fn cambios_pendientes(
 
 /// Versión sin envoltorio Tauri de [`cambios_pendientes`].
 pub fn cambios_pendientes_en(estado: &AppState, rama: Option<&str>) -> Resultado<PendientesRama> {
-    let _yo = estado.exigir_permiso("cambios_pendientes")?;
+    let yo = estado.exigir_permiso("cambios_pendientes")?;
     let workspace = estado.workspace_abierto()?;
     let actual = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?;
     let en_rama_esperada = rama.map_or(true, |r| {
@@ -529,16 +529,48 @@ pub fn cambios_pendientes_en(estado: &AppState, rama: Option<&str>) -> Resultado
             .rama
             .eq_ignore_ascii_case(r.trim().trim_end_matches('/'))
     });
-    let archivos = if en_rama_esperada {
-        ramas::cambios_pendientes(estado, &workspace)?
+    let archivos_detallados = if en_rama_esperada {
+        ramas::cambios_pendientes_detallados(estado, &workspace)?
     } else {
         Vec::new()
     };
+    let despues = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?;
+    if despues.rama != actual.rama
+        || estado.workspace_abierto()? != workspace
+        || estado.usuario_actual().as_deref() != Some(&yo.email)
+    {
+        return Err(Error::Validacion(
+            "El workspace cambió durante la consulta. Vuelve a consultar.".into(),
+        ));
+    }
+    let actividad = estado.con_db(|db| {
+        if en_rama_esperada {
+            crate::actividad_pendiente::registrar(
+                db.conexion(),
+                &yo.email,
+                &actual.rama,
+                archivos_detallados.clone(),
+                &ahora_iso(),
+            )?;
+        }
+        crate::actividad_pendiente::listar(db.conexion(), &yo.email)
+    })?;
     Ok(PendientesRama {
         rama_actual: actual.rama,
         en_rama_esperada,
-        archivos,
+        archivos: archivos_detallados.iter().map(|a| a.ruta.clone()).collect(),
+        archivos_detallados,
+        actividad,
     })
+}
+
+/// Reportes del equipo recibidos del servidor; también para quien no tiene workspace.
+#[tauri::command]
+pub fn listar_actividad_pendiente(
+    estado: State<'_, AppState>,
+) -> Resultado<Vec<crate::actividad_pendiente::ActividadPendiente>> {
+    let yo = estado.exigir_permiso("listar_actividad_pendiente")?;
+    estado.con_db(|db| crate::actividad_pendiente::listar(db.conexion(), &yo.email))
 }
 
 /// Cambia el workspace local hacia la rama asociada de `id` si no hay cambios sin check-in (#105).

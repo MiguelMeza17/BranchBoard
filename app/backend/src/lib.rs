@@ -14,6 +14,7 @@
 //! - `error` — error común `{ codigo, mensaje }`.
 //! - `estado` — estado compartido de la app.
 
+pub mod actividad_pendiente;
 pub mod avance;
 pub mod cambios_directos;
 pub mod chat;
@@ -205,6 +206,7 @@ pub fn run() {
             comandos_tareas::eliminar_tarea,
             comandos_tareas::eliminar_definitivamente,
             comandos_tareas::cambios_pendientes,
+            comandos_tareas::listar_actividad_pendiente,
             comandos_tareas::cambiar_a_rama_tarea,
             comandos_tareas::hacer_checkin,
             comandos_tareas::crear_rama_desde_espera,
