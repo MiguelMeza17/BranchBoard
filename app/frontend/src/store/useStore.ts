@@ -22,8 +22,8 @@ import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type 
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
 import { guardarUltimoProyecto, leerUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
-import type { ActividadPendiente, ArchivoPendiente } from '../lib/api';
-import { esLiderOAdmin, puedeTomarTarea, motivoNoEliminarTarea, motivoNoEliminarCheckin } from '../lib/permisos';
+import type { ActividadPendiente, ArchivoPendiente, PlanDescarte } from '../lib/api';
+import { esLiderOAdmin, puedeTomarTarea, motivoNoEliminarTarea, motivoNoEliminarCheckin, motivoNoDescartarPendientes } from '../lib/permisos';
 
 // Datos de ejemplo del mockup (el proyecto «VirusTF» inventado, sus usuarios, tareas, chat…): solo en el
 // navegador. En la app de escritorio el store arranca vacío y cada pantalla lee del backend, para que
@@ -465,6 +465,8 @@ interface State {
   /** Check-in real en Tauri; el navegador conserva la demostración en memoria. */
   hacerCheckin: (rama: string, campos: { titulo: string; descripcion: string; tipo: TipoTarea }) => Promise<Commit>;
   eliminandoCheckin: boolean;
+  descartandoPendientes: boolean;
+  descartarPendientes: (plan: PlanDescarte) => Promise<void>;
   eliminarCheckin: (tareaId: string, hash: string) => Promise<void>;
   /**
    * "En espera" (cambios sin check-in hechos directo en la rama de una tarea con subtareas): se
@@ -792,7 +794,7 @@ export const useStore = create<State>((set, get) => {
         return;
       }
       const res = await api.cambiosPendientes(null);
-      if (contextoEquipo() !== contexto || lectura !== lecturaPendientes) return;
+      if (contextoEquipo() !== contexto || lectura !== lecturaPendientes || get().descartandoPendientes) return;
       set((s) => ({
         ramaWorkspace: resolverRamaWorkspace(res.rama_actual, s.tareas, s.commits),
         // Los pending changes son locales al workspace, no a todas las ramas.
@@ -802,7 +804,7 @@ export const useStore = create<State>((set, get) => {
         errorCambiosSinCheckin: null,
       }));
     } catch (e) {
-      if (contextoEquipo() !== contexto || lectura !== lecturaPendientes) return;
+      if (contextoEquipo() !== contexto || lectura !== lecturaPendientes || get().descartandoPendientes) return;
       // Un fallo de consulta no significa que haya cero archivos modificados.
       set({ errorCambiosSinCheckin: mensajeDeError(e) });
     }
@@ -1089,9 +1091,41 @@ export const useStore = create<State>((set, get) => {
   },
   checkinEnCurso: false,
   eliminandoCheckin: false,
+  descartandoPendientes: false,
+  descartarPendientes: async (plan) => {
+    const s = get();
+    if (s.descartandoPendientes || s.eliminandoCheckin || s.checkinEnCurso) throw new Error('Ya hay una operación de cambios en curso.');
+    const tarea = s.tareas.find(t => t.id === plan.tarea_id);
+    if (!tarea) throw new Error('La tarea ya no está disponible');
+    const motivo = motivoNoDescartarPendientes(s.currentUser(), tarea, s.tareas, s.ramaWorkspace);
+    if (motivo) throw new Error(motivo);
+    const contexto = contextoEquipo();
+    ++lecturaPendientes;
+    set({ descartandoPendientes: true });
+    try {
+      const resultado = await api.descartarPendientes(plan.id, () => {
+        const seleccion = new Set(plan.archivos.map(a => a.ruta));
+        const restantes = (get().archivosPendientes[plan.rama] ?? []).filter(a => !seleccion.has(a.ruta));
+        return { pendientes: { rama_actual: plan.rama, en_rama_esperada: true, archivos: restantes.map(a => a.ruta), archivos_detallados: restantes }, error: null };
+      });
+      if (contextoEquipo() !== contexto) return;
+      ++lecturaPendientes;
+      const res = resultado.pendientes;
+      set(st => ({
+        ramaWorkspace: res.rama_actual,
+        cambiosSinCheckin: { [res.rama_actual]: res.archivos.length },
+        archivosPendientes: { [res.rama_actual]: res.archivos_detallados ?? res.archivos.map(ruta => ({ ruta, estado: 'PENDIENTE' })) },
+        actividadPendiente: res.actividad ?? st.actividadPendiente,
+        errorCambiosSinCheckin: null,
+      }));
+      get().subirVersionDatos();
+      if (resultado.error) throw new Error(resultado.error);
+      get().showToast(plan.todos ? 'Cambios locales descartados' : 'Cambio local descartado', 'ok');
+    } finally { ++lecturaPendientes; set({ descartandoPendientes: false }); }
+  },
   eliminarCheckin: async (tareaId, hash) => {
     const s = get();
-    if (s.eliminandoCheckin || s.checkinEnCurso) throw new Error('Ya hay una operación de check-ins en curso.');
+    if (s.eliminandoCheckin || s.checkinEnCurso || s.descartandoPendientes) throw new Error('Ya hay una operación de check-ins en curso.');
     const tarea = s.tareas.find(t => t.id === tareaId);
     const commit = s.commits.find(c => c.tarea_id === tareaId && c.hash === hash);
     if (!tarea || !commit) throw new Error('El check-in ya no está en la lista. Actualízala.');
@@ -1108,6 +1142,7 @@ export const useStore = create<State>((set, get) => {
     } finally { set({ eliminandoCheckin: false }); }
   },
   hacerCheckin: async (rama, { titulo: mensaje, descripcion, tipo }) => {
+    if (get().descartandoPendientes) throw new Error('Espera a que termine el descarte de cambios.');
     if (get().eliminandoCheckin) throw new Error('Espera a que termine la eliminación del check-in.');
     if (!mensaje.trim()) throw new Error('Escribe el título del check-in.');
     if (enTauri()) {

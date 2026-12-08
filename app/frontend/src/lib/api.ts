@@ -239,6 +239,13 @@ export interface PlanEliminarCheckin {
   rama: string;
 }
 
+export interface PlanDescarte { id: string; tarea_id: string; rama: string; todos: boolean; archivos: ArchivoPendiente[] }
+export interface PendientesRespuesta {
+  rama_actual: string; en_rama_esperada: boolean; archivos: string[];
+  archivos_detallados?: ArchivoPendiente[]; actividad?: ActividadPendiente[];
+}
+export interface ResultadoDescarte { pendientes: PendientesRespuesta; error: string | null }
+
 /** Datos para `crear_tarea_con_subtareas` (#95). */
 export interface DatosNuevaTareaConSubtareas extends DatosNuevaTarea {
   subtareas: { tipo: TipoTarea; titulo: string; detalles?: string }[];
@@ -767,12 +774,16 @@ export const api = {
 
   /** Lista cambios sin check-in del workspace y valida la rama esperada (#105). */
   cambiosPendientes: (rama?: string | null) =>
-    llamar<{ rama_actual: string; en_rama_esperada: boolean; archivos: string[]; archivos_detallados?: ArchivoPendiente[]; actividad?: ActividadPendiente[] }>(
+    llamar<PendientesRespuesta>(
       'cambios_pendientes',
       { rama: rama ?? null },
       () => ({ rama_actual: '/main/dev', en_rama_esperada: true, archivos: [] })
     ),
   listarActividadPendiente: () => llamar<ActividadPendiente[]>('listar_actividad_pendiente', undefined, () => []),
+  prepararDescartarPendientes: (tareaId: string, ruta: string | null, mockup: () => PlanDescarte) =>
+    llamar<PlanDescarte>('preparar_descartar_pendientes', { tareaId, ruta }, mockup),
+  descartarPendientes: (planId: string, mockup: () => ResultadoDescarte) =>
+    llamar<ResultadoDescarte>('descartar_pendientes', { planId, confirmacion: 'descartar' }, mockup),
 
   /**
    * Cambios entrantes de la rama de `tareaId` que el workspace de esta máquina no tiene (#110).

@@ -520,8 +520,29 @@ pub fn cambios_pendientes(
 }
 
 /// Versión sin envoltorio Tauri de [`cambios_pendientes`].
+#[tauri::command]
+pub async fn preparar_descartar_pendientes(
+    estado: State<'_, AppState>,
+    tarea_id: String,
+    ruta: Option<String>,
+) -> Resultado<crate::descarte_pendientes::PlanDescarte> {
+    crate::descarte_pendientes::preparar_en(&estado, &tarea_id, ruta.as_deref())
+}
+
+#[tauri::command]
+pub async fn descartar_pendientes(
+    estado: State<'_, AppState>,
+    plan_id: String,
+    confirmacion: String,
+) -> Resultado<crate::descarte_pendientes::ResultadoDescarte> {
+    crate::descarte_pendientes::descartar_en(&estado, &plan_id, &confirmacion)
+}
+
+/// Versión sin envoltorio Tauri de [`cambios_pendientes`].
 pub fn cambios_pendientes_en(estado: &AppState, rama: Option<&str>) -> Resultado<PendientesRama> {
     let yo = estado.exigir_permiso("cambios_pendientes")?;
+    let carpeta = estado.con_db(|db| Ok(db.carpeta().map(std::path::Path::to_path_buf)))?;
+    let observado_en = ahora_iso();
     let workspace = estado.workspace_abierto()?;
     let actual = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?;
     let en_rama_esperada = rama.map_or(true, |r| {
@@ -544,13 +565,18 @@ pub fn cambios_pendientes_en(estado: &AppState, rama: Option<&str>) -> Resultado
         ));
     }
     let actividad = estado.con_db(|db| {
+        if db.carpeta() != carpeta.as_deref() {
+            return Err(Error::Validacion(
+                "El proyecto cambió durante la consulta de pendientes".into(),
+            ));
+        }
         if en_rama_esperada {
             crate::actividad_pendiente::registrar(
                 db.conexion(),
                 &yo.email,
                 &actual.rama,
                 archivos_detallados.clone(),
-                &ahora_iso(),
+                &observado_en,
             )?;
         }
         crate::actividad_pendiente::listar(db.conexion(), &yo.email)
@@ -618,6 +644,9 @@ pub fn hacer_checkin_en(
     tipo: TipoTarea,
 ) -> Resultado<Commit> {
     let yo = estado.exigir_permiso("hacer_checkin")?;
+    let _mutacion = estado
+        .iniciar_cambio_workspace()
+        .ok_or_else(|| Error::Validacion("Ya hay una operación de cambios en curso".into()))?;
     let workspace = estado.workspace_abierto()?;
     let autor = AutorTarea {
         email: &yo.email,
@@ -1052,6 +1081,9 @@ pub async fn eliminar_checkin(
     hash: String,
     confirmacion: String,
 ) -> Resultado<Vec<Commit>> {
+    let _mutacion = estado
+        .iniciar_cambio_workspace()
+        .ok_or_else(|| Error::Validacion("Ya hay una operación de cambios en curso".into()))?;
     // Evita que un polling iniciado antes del borrado vuelva a insertar su snapshot anterior.
     let _polling = estado.iniciar_polling().ok_or_else(|| {
         Error::Validacion(

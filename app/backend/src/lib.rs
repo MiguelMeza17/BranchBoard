@@ -22,6 +22,7 @@ pub mod checkins;
 pub mod cm;
 pub mod comandos;
 pub mod db;
+pub mod descarte_pendientes;
 pub mod diff;
 pub mod documentos;
 pub mod eliminacion_checkins;
@@ -207,6 +208,8 @@ pub fn run() {
             comandos_tareas::eliminar_tarea,
             comandos_tareas::eliminar_definitivamente,
             comandos_tareas::cambios_pendientes,
+            comandos_tareas::preparar_descartar_pendientes,
+            comandos_tareas::descartar_pendientes,
             comandos_tareas::listar_actividad_pendiente,
             comandos_tareas::cambiar_a_rama_tarea,
             comandos_tareas::hacer_checkin,

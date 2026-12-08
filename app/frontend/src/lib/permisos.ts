@@ -40,6 +40,17 @@ export function motivoNoEliminarTarea(actor: Usuario, tarea: Tarea, tareas: Tare
   return undefined;
 }
 export const puedeEliminarDefinitivo = (rol: Rol) => esLiderOAdmin(rol);
+export function motivoNoDescartarPendientes(actor: Usuario, tarea: Tarea, tareas: Tarea[], ramaWorkspace: string | null): string | undefined {
+  if (tarea.eliminada || tarea.estado === 'terminada') return 'La tarea no está activa';
+  const duena = !tarea.rama_asociada && tarea.tipo === 'Sin definir' ? tareas.find(t => t.id === tarea.tarea_padre_id) : tarea;
+  if (!duena?.rama_asociada) return 'La tarea no tiene rama';
+  if (duena.eliminada || duena.estado === 'terminada') return 'La tarea de esta rama no está activa';
+  if (!esLiderOAdmin(actor.rol) && duena.asignado_a?.trim().toLowerCase() !== actor.email.trim().toLowerCase()) {
+    return 'Solo la persona responsable de esta rama, un líder o un administrador pueden descartar sus cambios locales';
+  }
+  if (ramaWorkspace?.toLowerCase() !== duena.rama_asociada.toLowerCase()) return 'Solo puedes descartar cambios del workspace abierto en esta rama';
+  return undefined;
+}
 export function motivoNoEliminarCheckin(actor: Usuario, commit: Commit, lista: Commit[], tarea: Tarea): string | undefined {
   if (tarea.eliminada) return 'La tarea está en la Papelera';
   if (!esLiderOAdmin(actor.rol) && commit.autor.trim().toLowerCase() !== actor.email.trim().toLowerCase()) {

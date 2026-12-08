@@ -14,6 +14,8 @@ import { Icono, IconoEnLinea } from './Icono';
 import { ArchivosPendientes } from './ArchivosPendientes';
 import { HacerCheckinModal } from './HacerCheckinModal';
 import { EliminarCheckinBoton } from './EliminarCheckinBoton';
+import { DescartarPendientesModal } from './DescartarPendientesModal';
+import { motivoNoDescartarPendientes } from '../lib/permisos';
 
 const fecha = (iso: string) => new Date(iso).toLocaleString();
 
@@ -264,6 +266,10 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   const refrescarPendientes = useStore((s) => s.refrescarRamaWorkspace);
   const abrirEnUnity = useStore((s) => s.abrirEnUnity);
   const crearRamaDesdeEspera = useStore((s) => s.crearRamaDesdeEspera);
+  const usuario = useStore(s => s.currentUser());
+  const ramaWorkspace = useStore(s => s.ramaWorkspace);
+  const operando = useStore(s => s.descartandoPendientes || s.eliminandoCheckin || s.checkinEnCurso);
+  const [descarte, setDescarte] = useState<{ ruta: string | null } | null>(null);
   const [abierto, setAbierto] = useState(false);
   const [mensaje, setMensaje] = useState('');
   const [descripcion, setDescripcion] = useState('');
@@ -283,6 +289,8 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   const espera = enEspera ? tarea : tareas.find((t) => t.tarea_padre_id === duena?.id && esTareaEnEspera(t) && !t.eliminada);
   // En una rama con subtareas solo se puede crear la rama si existe su "En espera".
   const crearRama = conHijos;
+  const motivoDescarte = operando ? 'Ya hay una operación de cambios en curso' : errorPendientes ? 'Actualiza los cambios pendientes antes de descartar' : motivoNoDescartarPendientes(usuario, tarea, tareas, ramaWorkspace);
+  const motivoRemoto = 'Este reporte pertenece a otro equipo. Sus cambios solo pueden descartarse desde ese equipo.';
   const quePasa = crearRama
     ? `Es la rama de ${duena!.id}, que tiene subtareas: aquí no se hace check-in. Crea una rama con nombre, detalles y tipo; ${
         enEspera ? 'esta "En espera"' : 'su "En espera"'
@@ -295,7 +303,13 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   };
   return (
     <div className="rounded-xl border border-border bg-surface p-3">
-      <dt className="mb-2 text-xs font-semibold text-muted">⇡ Pending changes ({!conocido ? '…' : total})</dt>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <dt className="text-xs font-semibold text-muted">⇡ Pending changes ({!conocido ? '…' : total})</dt>
+        {n !== undefined && n > 0 && <span title={motivoDescarte ?? 'Descarta todos los cambios locales confirmados de esta rama'} tabIndex={motivoDescarte ? 0 : undefined}>
+          <button type="button" className="btn-ghost btn-sm text-red-300 disabled:pointer-events-none disabled:opacity-40" disabled={!!motivoDescarte}
+            onClick={() => setDescarte({ ruta: null })}>Descartar todos los locales</button>
+        </span>}
+      </div>
       {errorPendientes ? (
         <p className="text-[12px] text-warn">No se pudieron consultar los cambios locales. <button type="button" className="underline" onClick={() => void refrescarPendientes()}>Reintentar</button></p>
       ) : n === undefined && remotos.length === 0 ? (
@@ -317,15 +331,16 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
       ) : n === 0 && remotos.length === 0 ? (
         <p className="text-[12px] text-faint">No hay cambios sin check-in en esta rama.</p>
       ) : null}
-      {!errorPendientes && n !== undefined && n > 0 && <ArchivosPendientes archivos={archivosLocales[rama] ?? []} />}
+      {!errorPendientes && n !== undefined && n > 0 && <ArchivosPendientes archivos={archivosLocales[rama] ?? []} onDescartar={archivo => setDescarte({ ruta: archivo.ruta })} motivoNoDescartar={motivoDescarte} />}
       {remotos.map((reporte) => <div key={`${reporte.usuario}:${reporte.origen}`} className="mt-3 rounded-lg border border-border bg-surface-2/50 p-3">
         <div className="flex items-center gap-2 text-[12px] text-text">
           <Avatar email={reporte.usuario} size={20} />
           <span><b>{reporte.usuario.split('@')[0]}</b> · {reporte.archivos.length} cambios reportados</span>
         </div>
         <p className="mt-1 text-[10px] text-muted">Último reporte: <time dateTime={reporte.observado_en}>{new Date(reporte.observado_en).toLocaleString()}</time></p>
-        {reporte.archivos.length > 0 ? <ArchivosPendientes archivos={reporte.archivos} /> : <p className="mt-2 text-[12px] text-faint">Sin cambios pendientes en este reporte.</p>}
+        {reporte.archivos.length > 0 ? <ArchivosPendientes archivos={reporte.archivos} motivoNoDescartar={reporte.local ? 'Abre esta rama en el workspace de este equipo para descartar sus cambios actuales.' : motivoRemoto} /> : <p className="mt-2 text-[12px] text-faint">Sin cambios pendientes en este reporte.</p>}
       </div>)}
+      {descarte && <DescartarPendientesModal tarea={tarea} ruta={descarte.ruta} onClose={() => setDescarte(null)} />}
       {abierto &&
         !crearRama && <HacerCheckinModal tarea={tarea} rama={rama} onClose={cerrar} />}
       {abierto && crearRama &&
