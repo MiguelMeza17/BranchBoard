@@ -10,7 +10,7 @@ use crate::error::{Error, Resultado};
 use crate::modelo::{EstadoTarea, Rol, TipoNotificacion, TipoTarea};
 
 /// Versión del esquema a la que queda un `.db` recién abierto.
-pub const VERSION_ESQUEMA: u32 = 15;
+pub const VERSION_ESQUEMA: u32 = 16;
 
 /// Una migración por versión, en orden. La posición `i` lleva de la versión `i` a la `i + 1`.
 fn migraciones() -> Vec<String> {
@@ -290,6 +290,15 @@ fn migraciones() -> Vec<String> {
             detectado TEXT NOT NULL
         ) STRICT;"
             .to_string(),
+        // 16 — último reporte de archivos pendientes por persona y equipo.
+        "CREATE TABLE actividad_pendiente (
+            usuario TEXT NOT NULL,
+            origen TEXT NOT NULL,
+            rama TEXT NOT NULL,
+            archivos TEXT NOT NULL,
+            observado_en TEXT NOT NULL,
+            PRIMARY KEY (usuario, origen)
+        ) STRICT;".to_string(),
     ]
 }
 

@@ -520,8 +520,29 @@ pub fn cambios_pendientes(
 }
 
 /// Versión sin envoltorio Tauri de [`cambios_pendientes`].
+#[tauri::command]
+pub async fn preparar_descartar_pendientes(
+    estado: State<'_, AppState>,
+    tarea_id: String,
+    ruta: Option<String>,
+) -> Resultado<crate::descarte_pendientes::PlanDescarte> {
+    crate::descarte_pendientes::preparar_en(&estado, &tarea_id, ruta.as_deref())
+}
+
+#[tauri::command]
+pub async fn descartar_pendientes(
+    estado: State<'_, AppState>,
+    plan_id: String,
+    confirmacion: String,
+) -> Resultado<crate::descarte_pendientes::ResultadoDescarte> {
+    crate::descarte_pendientes::descartar_en(&estado, &plan_id, &confirmacion)
+}
+
+/// Versión sin envoltorio Tauri de [`cambios_pendientes`].
 pub fn cambios_pendientes_en(estado: &AppState, rama: Option<&str>) -> Resultado<PendientesRama> {
-    let _yo = estado.exigir_permiso("cambios_pendientes")?;
+    let yo = estado.exigir_permiso("cambios_pendientes")?;
+    let carpeta = estado.con_db(|db| Ok(db.carpeta().map(std::path::Path::to_path_buf)))?;
+    let observado_en = ahora_iso();
     let workspace = estado.workspace_abierto()?;
     let actual = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?;
     let en_rama_esperada = rama.map_or(true, |r| {
@@ -529,16 +550,53 @@ pub fn cambios_pendientes_en(estado: &AppState, rama: Option<&str>) -> Resultado
             .rama
             .eq_ignore_ascii_case(r.trim().trim_end_matches('/'))
     });
-    let archivos = if en_rama_esperada {
-        ramas::cambios_pendientes(estado, &workspace)?
+    let archivos_detallados = if en_rama_esperada {
+        ramas::cambios_pendientes_detallados(estado, &workspace)?
     } else {
         Vec::new()
     };
+    let despues = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?;
+    if despues.rama != actual.rama
+        || estado.workspace_abierto()? != workspace
+        || estado.usuario_actual().as_deref() != Some(&yo.email)
+    {
+        return Err(Error::Validacion(
+            "El workspace cambió durante la consulta. Vuelve a consultar.".into(),
+        ));
+    }
+    let actividad = estado.con_db(|db| {
+        if db.carpeta() != carpeta.as_deref() {
+            return Err(Error::Validacion(
+                "El proyecto cambió durante la consulta de pendientes".into(),
+            ));
+        }
+        if en_rama_esperada {
+            crate::actividad_pendiente::registrar(
+                db.conexion(),
+                &yo.email,
+                &actual.rama,
+                archivos_detallados.clone(),
+                &observado_en,
+            )?;
+        }
+        crate::actividad_pendiente::listar(db.conexion(), &yo.email)
+    })?;
     Ok(PendientesRama {
         rama_actual: actual.rama,
         en_rama_esperada,
-        archivos,
+        archivos: archivos_detallados.iter().map(|a| a.ruta.clone()).collect(),
+        archivos_detallados,
+        actividad,
     })
+}
+
+/// Reportes del equipo recibidos del servidor; también para quien no tiene workspace.
+#[tauri::command]
+pub fn listar_actividad_pendiente(
+    estado: State<'_, AppState>,
+) -> Resultado<Vec<crate::actividad_pendiente::ActividadPendiente>> {
+    let yo = estado.exigir_permiso("listar_actividad_pendiente")?;
+    estado.con_db(|db| crate::actividad_pendiente::listar(db.conexion(), &yo.email))
 }
 
 /// Cambia el workspace local hacia la rama asociada de `id` si no hay cambios sin check-in (#105).
@@ -586,6 +644,9 @@ pub fn hacer_checkin_en(
     tipo: TipoTarea,
 ) -> Resultado<Commit> {
     let yo = estado.exigir_permiso("hacer_checkin")?;
+    let _mutacion = estado
+        .iniciar_cambio_workspace()
+        .ok_or_else(|| Error::Validacion("Ya hay una operación de cambios en curso".into()))?;
     let workspace = estado.workspace_abierto()?;
     let autor = AutorTarea {
         email: &yo.email,
@@ -895,6 +956,150 @@ pub fn eliminar_cambios_ajenos_en(
             &prestamo.id,
             cs_limpio,
             &ahora_iso(),
+        )
+    })
+}
+
+struct CheckinsRemotos<'a> {
+    estado: &'a AppState,
+    cliente: &'a crate::servidor::ClienteServidor,
+    repo: &'a str,
+    repo_cm: String,
+    usuario: &'a str,
+}
+
+impl CheckinsRemotos<'_> {
+    fn validar_contexto(&self) -> Resultado<()> {
+        let actual = self.estado.repo_abierto()?;
+        if self.estado.usuario_actual().as_deref() != Some(self.usuario)
+            || format!("{}@{}@unity", actual.repo, actual.org) != self.repo_cm
+        {
+            return Err(Error::Validacion(
+                "El proyecto o la cuenta cambió. Vuelve a abrir la tarea.".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl crate::eliminacion_checkins::RepositorioCheckins for CheckinsRemotos<'_> {
+    fn listar(&self, rama: &str) -> Resultado<Vec<crate::servidor::Changeset>> {
+        self.validar_contexto()?;
+        self.cliente
+            .changesets_de_rama(self.repo, rama)?
+            .ok_or_else(|| Error::Validacion("La rama ya no existe en Unity".into()))
+    }
+
+    fn comprobar_borrable(&self, rama: &str, changeset: i64) -> Resultado<()> {
+        self.validar_contexto()?;
+        if let Ok(workspace) = self.estado.workspace_abierto() {
+            let actual = crate::cm::lectura::rama_actual_workspace(self.estado, &workspace)?;
+            if actual.rama.eq_ignore_ascii_case(rama) {
+                return Err(Error::Validacion("Cambia tu workspace a otra rama antes de eliminar este check-in. No se cambiarán ni descartarán tus archivos automáticamente.".into()));
+            }
+        }
+        let enlaces = crate::cm::Comando::cm()
+            .args(["find", "merge"])
+            .arg(format!(
+                "where srcbranch='br:{rama}' on repository '{}'",
+                self.repo_cm
+            ))
+            .args(["--format={srcchangeset}", "--nototal"])
+            .exigir_exito(self.estado)?;
+        if enlaces
+            .lines()
+            .filter_map(|l| l.trim().parse::<i64>().ok())
+            .any(|cs| cs == changeset)
+        {
+            return Err(Error::Validacion("Este check-in ya se llevó a otra rama y Unity no permite borrarlo del historial. Sus cambios deben deshacerse conservando el historial.".into()));
+        }
+        Ok(())
+    }
+
+    fn eliminar(&self, changeset: i64) -> Resultado<()> {
+        self.validar_contexto()?;
+        crate::cm::Comando::cm()
+            .args(["changeset", "delete"])
+            .arg(format!("cs:{changeset}@{}", self.repo_cm))
+            .exigir_exito(self.estado)?;
+        Ok(())
+    }
+}
+
+fn con_checkins_remotos<T>(
+    estado: &AppState,
+    comando: &str,
+    f: impl FnOnce(&rusqlite::Connection, &AutorTarea<'_>, &CheckinsRemotos<'_>) -> Resultado<T>,
+) -> Resultado<T> {
+    let yo = estado.exigir_permiso(comando)?;
+    let carpeta = estado.con_db(|db| Ok(db.carpeta().map(std::path::Path::to_path_buf)))?;
+    let repo = estado.repo_abierto()?;
+    let cliente = conectar(estado, &LlaveroSistema, &yo.email, &repo.org)?;
+    let fuente = CheckinsRemotos {
+        estado,
+        cliente: &cliente,
+        repo: &repo.repo,
+        repo_cm: format!("{}@{}@unity", repo.repo, repo.org),
+        usuario: &yo.email,
+    };
+    // Mantiene la base original durante la operación; no escribe en otro proyecto si se cambia la vista.
+    estado.con_db(|db| {
+        if db.carpeta() != carpeta.as_deref() {
+            return Err(Error::Validacion(
+                "El proyecto cambió. Vuelve a abrir la tarea.".into(),
+            ));
+        }
+        fuente.validar_contexto()?;
+        let actual = crate::identidad::permisos::usuario_actual(db.conexion(), &yo.email)?;
+        crate::identidad::permisos::exigir(comando, &actual)?;
+        f(
+            db.conexion(),
+            &AutorTarea {
+                email: &actual.email,
+                rol: actual.rol,
+            },
+            &fuente,
+        )
+    })
+}
+
+#[tauri::command]
+pub async fn preparar_eliminar_checkin(
+    estado: State<'_, AppState>,
+    tarea_id: String,
+    hash: String,
+) -> Resultado<crate::eliminacion_checkins::PlanEliminarCheckin> {
+    con_checkins_remotos(&estado, "preparar_eliminar_checkin", |c, yo, repo| {
+        crate::eliminacion_checkins::preparar(c, yo.email, yo.rol, &tarea_id, &hash, repo)
+    })
+}
+
+#[tauri::command]
+pub async fn eliminar_checkin(
+    estado: State<'_, AppState>,
+    tarea_id: String,
+    hash: String,
+    confirmacion: String,
+) -> Resultado<Vec<Commit>> {
+    let _mutacion = estado
+        .iniciar_cambio_workspace()
+        .ok_or_else(|| Error::Validacion("Ya hay una operación de cambios en curso".into()))?;
+    // Evita que un polling iniciado antes del borrado vuelva a insertar su snapshot anterior.
+    let _polling = estado.iniciar_polling().ok_or_else(|| {
+        Error::Validacion(
+            "Hay una actualización de Unity en curso. Inténtalo de nuevo en unos segundos.".into(),
+        )
+    })?;
+    let _operacion = estado.iniciar_operacion();
+    con_checkins_remotos(&estado, "eliminar_checkin", |c, yo, repo| {
+        crate::eliminacion_checkins::eliminar(
+            c,
+            yo.email,
+            yo.rol,
+            &tarea_id,
+            &hash,
+            &confirmacion,
+            repo,
         )
     })
 }

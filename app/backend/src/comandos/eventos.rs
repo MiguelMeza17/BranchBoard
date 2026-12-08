@@ -443,7 +443,10 @@ pub fn revisar_actualizaciones_en(
 
     estado.con_db(|db| {
         for (id, rama, ultimo_cs, changesets, cerrada, diffs_prestamos) in resultados {
-            let nuevos = checkins::guardar_changesets(db.conexion(), &id, &changesets)?;
+            let (nuevos, quitados) = checkins::reconciliar_rama(db.conexion(), &id, &changesets)?;
+            if quitados > 0 {
+                resumen.tareas_modificadas.push(id.clone());
+            }
             let max_cs = changesets.iter().map(|c| c.changeset_id).max();
             if max_cs > ultimo_cs || nuevos > 0 {
                 let hay_nuevos = max_cs
@@ -455,6 +458,15 @@ pub fn revisar_actualizaciones_en(
                 {
                     resumen.tareas_modificadas.push(id.clone());
                 }
+            }
+            // También repara tareas con check-ins ya cacheados y marcador actualizado.
+            // El cambio de estado viaja por el mismo evento que un check-in de la app.
+            if !cerrada
+                && !changesets.is_empty()
+                && tareas::iniciar_por_checkin_detectado(db.conexion(), &autor, &id, &ahora)?
+                && !resumen.tareas_modificadas.contains(&id)
+            {
+                resumen.tareas_modificadas.push(id.clone());
             }
             let en_esta_rama = resumen
                 .rama_actual

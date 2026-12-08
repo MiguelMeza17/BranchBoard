@@ -14,6 +14,7 @@
 //! - `error` — error común `{ codigo, mensaje }`.
 //! - `estado` — estado compartido de la app.
 
+pub mod actividad_pendiente;
 pub mod avance;
 pub mod cambios_directos;
 pub mod chat;
@@ -21,8 +22,10 @@ pub mod checkins;
 pub mod cm;
 pub mod comandos;
 pub mod db;
+pub mod descarte_pendientes;
 pub mod diff;
 pub mod documentos;
+pub mod eliminacion_checkins;
 pub mod entrantes;
 pub mod error;
 pub mod estado;
@@ -94,8 +97,8 @@ fn sincronizar_servidor(app: &tauri::AppHandle) {
     }
 }
 
-/// Con una operación de `cm` corriendo, la ventana no se cierra: se cancela el
-/// cierre y se le avisa al frontend (ver "Bloquear el cierre" en BACKEND.md).
+/// Las operaciones que modifican datos protegen el cierre. Las consultas de
+/// arranque y refresco no lo bloquean (ver "Bloquear el cierre" en BACKEND.md).
 fn manejar_evento_ventana(ventana: &tauri::Window, evento: &WindowEvent) {
     match evento {
         WindowEvent::CloseRequested { api, .. } => {
@@ -205,8 +208,13 @@ pub fn run() {
             comandos_tareas::eliminar_tarea,
             comandos_tareas::eliminar_definitivamente,
             comandos_tareas::cambios_pendientes,
+            comandos_tareas::preparar_descartar_pendientes,
+            comandos_tareas::descartar_pendientes,
+            comandos_tareas::listar_actividad_pendiente,
             comandos_tareas::cambiar_a_rama_tarea,
             comandos_tareas::hacer_checkin,
+            comandos_tareas::preparar_eliminar_checkin,
+            comandos_tareas::eliminar_checkin,
             comandos_tareas::crear_rama_desde_espera,
             comandos_tareas::listar_cambios_prestados,
             comandos_tareas::traer_cambios,

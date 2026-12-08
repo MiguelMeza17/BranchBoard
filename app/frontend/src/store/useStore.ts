@@ -22,7 +22,8 @@ import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type 
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
 import { guardarUltimoProyecto, leerUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
-import { esLiderOAdmin, puedeTomarTarea } from '../lib/permisos';
+import type { ActividadPendiente, ArchivoPendiente, PlanDescarte } from '../lib/api';
+import { esLiderOAdmin, puedeTomarTarea, motivoNoEliminarTarea, motivoNoEliminarCheckin, motivoNoDescartarPendientes } from '../lib/permisos';
 
 // Datos de ejemplo del mockup (el proyecto «VirusTF» inventado, sus usuarios, tareas, chat…): solo en el
 // navegador. En la app de escritorio el store arranca vacío y cada pantalla lee del backend, para que
@@ -425,6 +426,9 @@ interface State {
   cambiosTraidos: CambioTraido[];
   /** Cambios sin check-in por rama (pending changes de Unity VC, simulados). */
   cambiosSinCheckin: Record<string, number>;
+  errorCambiosSinCheckin: string | null;
+  archivosPendientes: Record<string, ArchivoPendiente[]>;
+  actividadPendiente: ActividadPendiente[];
   /**
    * Subtareas con rama propia ya terminadas cuyo merge ya está en el workspace (cm update). Las
    * terminadas que no estén aquí salen como "Cambios entrantes" en los detalles de su padre.
@@ -456,8 +460,14 @@ interface State {
    * automático. No es un préstamo: el cambio ya es de esta rama. Devuelve null si falló.
    */
   unirEntrantes: (destinoId: string) => Promise<CambiosEntrantes | null>;
-  /** Check-in de los pending changes de una rama sin subtareas (simulado): queda en sus check-ins. */
-  hacerCheckin: (rama: string, campos: { titulo: string; descripcion: string; tipo: TipoTarea }) => void;
+  /** Espera al check-in real y al refresco de los datos antes de permitir otro envío. */
+  checkinEnCurso: boolean;
+  /** Check-in real en Tauri; el navegador conserva la demostración en memoria. */
+  hacerCheckin: (rama: string, campos: { titulo: string; descripcion: string; tipo: TipoTarea }) => Promise<Commit>;
+  eliminandoCheckin: boolean;
+  descartandoPendientes: boolean;
+  descartarPendientes: (plan: PlanDescarte) => Promise<void>;
+  eliminarCheckin: (tareaId: string, hash: string) => Promise<void>;
   /**
    * "En espera" (cambios sin check-in hechos directo en la rama de una tarea con subtareas): se
    * convierte en una subtarea con su propia rama (nombre, detalles y tipo) y los cambios pasan a ella.
@@ -510,7 +520,7 @@ interface State {
   // "Editar tarea" desde los detalles (título y detalles): se aplica marcada como edición pendiente y
   // se envía al Administrador/Líder para aprobarla; si la rechazan, se revierte.
   proponerEdicion: (id: string, campos: { titulo: string; detalles: string }) => void;
-  eliminarTarea: (id: string, justificacion: string) => void;
+  eliminarTarea: (id: string, justificacion: string) => Promise<boolean>;
   eliminarDefinitivo: (id: string) => void;
 
   // pendientes
@@ -583,6 +593,7 @@ function quedariaSinAdministrador(usuarios: Usuario[], email: string, rol: Rol |
 
 export const useStore = create<State>((set, get) => {
   let lecturaEquipo = 0;
+  let lecturaPendientes = 0;
   const contextoEquipo = () => {
     const s = get();
     return `${s.revisionEquipo}\n${s.proyectoActual}\n${s.currentEmail}`;
@@ -646,6 +657,7 @@ export const useStore = create<State>((set, get) => {
       workspaceActual: null,
       proyectoLocal: null,
       accesoCompletado: true,
+      cambiosSinCheckin: {}, archivosPendientes: {}, actividadPendiente: [], errorCambiosSinCheckin: null,
       accesoIrAWorkspaces: false,
     });
     void get().restaurarUltimoProyecto();
@@ -695,6 +707,7 @@ export const useStore = create<State>((set, get) => {
     set({
       cuentaBranchBoard: null,
       restaurandoProyecto: false,
+      cambiosSinCheckin: {}, archivosPendientes: {}, actividadPendiente: [], errorCambiosSinCheckin: null,
       currentEmail: '',
       revisionEquipo: get().revisionEquipo + 1,
       usuariosVisibles: [], usuariosCargando: false, equipoOcupado: false, errorUsuarios: null,
@@ -757,8 +770,11 @@ export const useStore = create<State>((set, get) => {
     }
   },
   cargarCommits: async () => {
+    const contexto = contextoEquipo();
+    const revision = get().versionDatos;
     try {
       const lista = await api.listarCommits(null, () => get().commits);
+      if (contextoEquipo() !== contexto || get().eliminandoCheckin || get().versionDatos !== revision) return;
       set((s) => ({
         commits: lista,
         tareas: normalizarJerarquiaEstados(s.tareas, new Set(lista.map((c) => c.tarea_id))),
@@ -768,18 +784,34 @@ export const useStore = create<State>((set, get) => {
     }
   },
   refrescarRamaWorkspace: async () => {
-    if (!enTauri()) return;
+    if (!enTauri() || !get().proyectoActual) return;
+    const contexto = contextoEquipo();
+    const lectura = ++lecturaPendientes;
     try {
+      if (get().proyectoLocal !== null) {
+        const actividad = await api.listarActividadPendiente();
+        if (contextoEquipo() === contexto && lectura === lecturaPendientes) set({ actividadPendiente: actividad });
+        return;
+      }
       const res = await api.cambiosPendientes(null);
+      if (contextoEquipo() !== contexto || lectura !== lecturaPendientes || get().descartandoPendientes) return;
       set((s) => ({
         ramaWorkspace: resolverRamaWorkspace(res.rama_actual, s.tareas, s.commits),
+        // Los pending changes son locales al workspace, no a todas las ramas.
+        cambiosSinCheckin: { [res.rama_actual]: res.archivos.length },
+        archivosPendientes: { [res.rama_actual]: res.archivos_detallados ?? res.archivos.map((ruta) => ({ ruta, estado: 'PENDIENTE' })) },
+        actividadPendiente: res.actividad ?? [],
+        errorCambiosSinCheckin: null,
       }));
-    } catch {
-      // Si no hay workspace local configurado aún (p. ej. rol no técnico), queda en null.
+    } catch (e) {
+      if (contextoEquipo() !== contexto || lectura !== lecturaPendientes || get().descartandoPendientes) return;
+      // Un fallo de consulta no significa que haya cero archivos modificados.
+      set({ errorCambiosSinCheckin: mensajeDeError(e) });
     }
   },
   aplicarResumenPolling: async (resumen) => {
     if (!enTauri()) return;
+    void get().refrescarRamaWorkspace();
     if (resumen.rama_actual !== undefined) {
       set((s) => ({
         ramaWorkspace: resolverRamaWorkspace(resumen.rama_actual, s.tareas, s.commits),
@@ -838,6 +870,9 @@ export const useStore = create<State>((set, get) => {
   commits: [...fx.commits],
   cambiosTraidos: [...fx.cambiosTraidos],
   cambiosSinCheckin: { ...fx.cambiosSinCheckin },
+  errorCambiosSinCheckin: null,
+  archivosPendientes: {},
+  actividadPendiente: [],
   entrantesRecibidos: fx.tareas
     .filter((t) => t.estado === 'terminada' && !fx.entrantesSinRecibir.includes(t.id))
     .map((t) => t.id),
@@ -1054,12 +1089,86 @@ export const useStore = create<State>((set, get) => {
       return null;
     }
   },
-  hacerCheckin: (rama, { titulo: mensaje, descripcion, tipo }) => {
+  checkinEnCurso: false,
+  eliminandoCheckin: false,
+  descartandoPendientes: false,
+  descartarPendientes: async (plan) => {
+    const s = get();
+    if (s.descartandoPendientes || s.eliminandoCheckin || s.checkinEnCurso) throw new Error('Ya hay una operación de cambios en curso.');
+    const tarea = s.tareas.find(t => t.id === plan.tarea_id);
+    if (!tarea) throw new Error('La tarea ya no está disponible');
+    const motivo = motivoNoDescartarPendientes(s.currentUser(), tarea, s.tareas, s.ramaWorkspace);
+    if (motivo) throw new Error(motivo);
+    const contexto = contextoEquipo();
+    ++lecturaPendientes;
+    set({ descartandoPendientes: true });
+    try {
+      const resultado = await api.descartarPendientes(plan.id, () => {
+        const seleccion = new Set(plan.archivos.map(a => a.ruta));
+        const restantes = (get().archivosPendientes[plan.rama] ?? []).filter(a => !seleccion.has(a.ruta));
+        return { pendientes: { rama_actual: plan.rama, en_rama_esperada: true, archivos: restantes.map(a => a.ruta), archivos_detallados: restantes }, error: null };
+      });
+      if (contextoEquipo() !== contexto) return;
+      ++lecturaPendientes;
+      const res = resultado.pendientes;
+      set(st => ({
+        ramaWorkspace: res.rama_actual,
+        cambiosSinCheckin: { [res.rama_actual]: res.archivos.length },
+        archivosPendientes: { [res.rama_actual]: res.archivos_detallados ?? res.archivos.map(ruta => ({ ruta, estado: 'PENDIENTE' })) },
+        actividadPendiente: res.actividad ?? st.actividadPendiente,
+        errorCambiosSinCheckin: null,
+      }));
+      get().subirVersionDatos();
+      if (resultado.error) throw new Error(resultado.error);
+      get().showToast(plan.todos ? 'Cambios locales descartados' : 'Cambio local descartado', 'ok');
+    } finally { ++lecturaPendientes; set({ descartandoPendientes: false }); }
+  },
+  eliminarCheckin: async (tareaId, hash) => {
+    const s = get();
+    if (s.eliminandoCheckin || s.checkinEnCurso || s.descartandoPendientes) throw new Error('Ya hay una operación de check-ins en curso.');
+    const tarea = s.tareas.find(t => t.id === tareaId);
+    const commit = s.commits.find(c => c.tarea_id === tareaId && c.hash === hash);
+    if (!tarea || !commit) throw new Error('El check-in ya no está en la lista. Actualízala.');
+    const motivo = motivoNoEliminarCheckin(s.currentUser(), commit, s.commits, tarea);
+    if (motivo) throw new Error(motivo);
+    const contexto = contextoEquipo();
+    set({ eliminandoCheckin: true });
+    try {
+      const restantes = await api.eliminarCheckin(tareaId, hash, () => get().commits.filter(c => c.tarea_id === tareaId && c.hash !== hash));
+      if (contextoEquipo() !== contexto) return;
+      set(st => ({ commits: [...st.commits.filter(c => c.tarea_id !== tareaId), ...restantes] }));
+      get().subirVersionDatos();
+      get().showToast(`Check-in ${hash} eliminado`, 'ok');
+    } finally { set({ eliminandoCheckin: false }); }
+  },
+  hacerCheckin: async (rama, { titulo: mensaje, descripcion, tipo }) => {
+    if (get().descartandoPendientes) throw new Error('Espera a que termine el descarte de cambios.');
+    if (get().eliminandoCheckin) throw new Error('Espera a que termine la eliminación del check-in.');
+    if (!mensaje.trim()) throw new Error('Escribe el título del check-in.');
+    if (enTauri()) {
+      if (get().checkinEnCurso) throw new Error('Ya hay un check-in en curso.');
+      const contexto = contextoEquipo();
+      set({ checkinEnCurso: true });
+      try {
+        const commit = await api.hacerCheckin(rama, mensaje.trim(), descripcion.trim(), tipo);
+        if (contextoEquipo() === contexto) {
+          set((s) => ({ commits: [...s.commits.filter((c) => c.id !== commit.id), commit] }));
+          await Promise.all([get().cargarCommits(), get().cargarTareas(), get().refrescarRamaWorkspace()]);
+          if (contextoEquipo() === contexto) {
+            get().subirVersionDatos();
+            get().showToast(`Check-in ${commit.hash} en ${rama}`, 'ok');
+          }
+        }
+        return commit;
+      } finally {
+        set({ checkinEnCurso: false });
+      }
+    }
     const s = get();
     const duena = s.tareas.find((t) => t.rama_asociada === rama && !t.eliminada);
-    if (!duena || !mensaje) return;
+    if (!duena) throw new Error('No se encontró la tarea de esta rama.');
     // En una rama con subtareas no se hace check-in: se crea una rama (ver crearRamaDesdeEspera).
-    if (s.tareas.some((t) => t.tarea_padre_id === duena.id && !t.eliminada && !esTareaEnEspera(t))) return;
+    if (s.tareas.some((t) => t.tarea_padre_id === duena.id && !t.eliminada && !esTareaEnEspera(t))) throw new Error('Esta rama tiene subtareas: crea una rama desde sus cambios en espera.');
     const user = s.currentUser();
     const hash = Math.random().toString(16).slice(2, 9).padEnd(7, '0');
     const commit: Commit = {
@@ -1077,6 +1186,7 @@ export const useStore = create<State>((set, get) => {
     set({ commits: [...s.commits, commit], cambiosSinCheckin: sinCheckin });
     set({ tareas: normalizar(get().tareas) });
     get().showToast(`Check-in ${hash} en ${rama}`, 'ok');
+    return commit;
   },
   crearRamaDesdeEspera: (esperaId, { titulo, detalles, tipo }) => {
     const s = get();
@@ -1375,6 +1485,10 @@ export const useStore = create<State>((set, get) => {
             notificaciones: [],
             edicionesPendientes: [],
             ramaWorkspace: null,
+            cambiosSinCheckin: {},
+            errorCambiosSinCheckin: null,
+            archivosPendientes: {},
+            actividadPendiente: [],
           }
         : {}),
     });
@@ -1760,24 +1874,39 @@ export const useStore = create<State>((set, get) => {
     }
   },
 
-  eliminarTarea: (id, justificacion) => {
-    const tarea = get().tareas.find((t) => t.id === id);
+  eliminarTarea: async (id, justificacion) => {
+    const s = get();
+    const tarea = s.tareas.find((t) => t.id === id);
+    if (!tarea) return false;
+    const bloqueo = motivoNoEliminarTarea(s.currentUser(), tarea, s.tareas);
+    if (bloqueo) { s.showToast(bloqueo, 'danger'); return false; }
     if (enTauri()) {
-      void api
-        .eliminarTarea(id, justificacion, () => [])
-        .then((afectadas) => {
-          const mapa = new Map(afectadas.map((t) => [t.id, t]));
-          set((s) => ({
-            tareas: s.tareas.map((t) => mapa.get(t.id) ?? t),
-          }));
-          get().showToast('Tarea enviada a la Papelera', 'danger');
-        })
-        .catch((e) => get().showToast(mensajeDeError(e), 'danger'));
-      return;
+      const contexto = contextoEquipo();
+      try {
+        const afectadas = await api.eliminarTarea(id, justificacion, () => []);
+        if (contextoEquipo() !== contexto) return false;
+        const mapa = new Map(afectadas.map((t) => [t.id, t]));
+        set((s) => ({
+          tareas: s.tareas.map((t) => mapa.get(t.id) ?? t),
+          edicionesPendientes: s.edicionesPendientes.filter(e => !mapa.has(e.tarea_id)),
+        }));
+        get().subirVersionDatos();
+        get().showToast('Tarea enviada a la Papelera', 'danger');
+        return true;
+      } catch (e) {
+        if (contextoEquipo() === contexto) get().showToast(mensajeDeError(e), 'danger');
+        return false;
+      }
     }
+    const ids = new Set([id]);
+    const recolectar = (padre: string) => s.tareas.filter(t => t.tarea_padre_id === padre && !t.eliminada && t.estado !== 'terminada').forEach(t => {
+      if (!ids.has(t.id)) { ids.add(t.id); recolectar(t.id); }
+    });
+    recolectar(id);
     set((s) => ({
+      edicionesPendientes: s.edicionesPendientes.filter(e => !ids.has(e.tarea_id)),
       tareas: s.tareas.map((t) =>
-        t.id === id
+        ids.has(t.id)
           ? {
               ...t,
               eliminada: true,
@@ -1801,6 +1930,7 @@ export const useStore = create<State>((set, get) => {
         accionable: false,
       });
     }
+    return true;
   },
 
   eliminarDefinitivo: (id) => {

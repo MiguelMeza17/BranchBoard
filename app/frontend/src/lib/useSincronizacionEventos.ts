@@ -11,18 +11,22 @@ export const INTERVALO_SINCRONIZACION_MS = 2 * 60 * 1000;
 /** Los proyectos del servidor reciben cambios aunque no exista sesión ni workspace de Unity. */
 export function useEventosServidor(activo: boolean) {
   const subirVersionDatos = useStore((s) => s.subirVersionDatos);
+  const refrescarRamaWorkspace = useStore((s) => s.refrescarRamaWorkspace);
   useEffect(() => {
     if (!activo || !enTauri()) return;
     let cancelado = false;
     let dejar: (() => void) | undefined;
     void api.alEventosRecibidos((resumen) => {
-      if (!cancelado && resumen.aplicados > 0) subirVersionDatos();
+      if (!cancelado && resumen.aplicados > 0) {
+        subirVersionDatos();
+        void refrescarRamaWorkspace();
+      }
     }).then((limpiar) => {
       if (cancelado) limpiar();
       else dejar = limpiar;
     });
     return () => { cancelado = true; dejar?.(); };
-  }, [activo, subirVersionDatos]);
+  }, [activo, subirVersionDatos, refrescarRamaWorkspace]);
 }
 
 /**
@@ -35,6 +39,7 @@ export function useEventosServidor(activo: boolean) {
 export function useSincronizacionEventos(activo: boolean) {
   const subirVersionDatos = useStore((s) => s.subirVersionDatos);
   const aplicarResumenPolling = useStore((s) => s.aplicarResumenPolling);
+  const refrescarRamaWorkspace = useStore((s) => s.refrescarRamaWorkspace);
   const mostrarAlertaRamaAjena = useStore((s) => s.mostrarAlertaRamaAjena);
 
   useEffect(() => {
@@ -43,6 +48,7 @@ export function useSincronizacionEventos(activo: boolean) {
     let dejarUnity: (() => void) | undefined;
     let dejarAlerta: (() => void) | undefined;
     const revisar = async () => {
+      void refrescarRamaWorkspace();
       try {
         const resumen = await api.sincronizarEventos();
         if (!cancelado && resumen.aplicados > 0) subirVersionDatos();
@@ -92,5 +98,5 @@ export function useSincronizacionEventos(activo: boolean) {
       window.removeEventListener('focus', alVolver);
       document.removeEventListener('visibilitychange', alVolver);
     };
-  }, [activo, subirVersionDatos, aplicarResumenPolling, mostrarAlertaRamaAjena]);
+  }, [activo, subirVersionDatos, aplicarResumenPolling, mostrarAlertaRamaAjena, refrescarRamaWorkspace]);
 }

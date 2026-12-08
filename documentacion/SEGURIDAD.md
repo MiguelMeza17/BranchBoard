@@ -136,6 +136,10 @@
 | Crear reporte de Testing | — | — | — | ✅ (exclusivo) |
 | Poner permisos en tareas | ✅ | ✅ | ❌ | ❌ |
 | Eliminar tareas de otros | ✅ | ✅ | ❌ | ❌ |
+| Eliminar check-ins propios (solo el último de su rama y si Unity lo permite) | ✅ | ✅ | ✅ | ✅ |
+| Eliminar check-ins de otros (mismas restricciones de Unity y orden) | ✅ | ✅ | ❌ | ❌ |
+| Descartar Pending changes locales de una rama de tarea | ✅ | ✅ | ✅ (responsable) | ✅ (responsable) |
+| Enviar a Papelera tareas que creó (sin arrastrar subtareas activas ajenas) | ✅ | ✅ | ✅ | ✅ |
 | Ver "Revisión" — carpeta "Tareas grandes" | ✅ | ✅ | 👁️ solo lectura | 👁️ solo lectura |
 | Autorizar/rechazar — carpeta "Tareas grandes" (hacia `dev`) | ✅ | ✅ | ❌ | ❌ |
 | Mergear su propia tarea directo a `dev`, sin pasar por "en revisión" (solo si él mismo la trabajó) | ✅ | ✅ | ❌ (siempre debe mandar a revisión) | ❌ (**corregido**: sí puede trabajar tareas grandes — ej. su propia tarea de corrección de Testing — siempre debe mandar a revisión, mismo trato que Desarrollador) |

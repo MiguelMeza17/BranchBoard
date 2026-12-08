@@ -1,4 +1,4 @@
-import type { Rol, Tarea, Usuario } from '../types';
+import type { Commit, Rol, Tarea, Usuario } from '../types';
 
 // Central permission helpers — mirror of SEGURIDAD.md matrix.
 // The real backend must re-check these; here they only drive what the UI shows.
@@ -20,7 +20,48 @@ export const puedeAsignarRevision = (rol: Rol) => rol === 'Administrador';
 export const puedeAutoasignarseRevision = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeAprobarPendientes = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeEliminarTareas = (rol: Rol) => esLiderOAdmin(rol);
+/** Motivo del bloqueo del botón; el backend vuelve a comprobarlo. */
+export function motivoNoEliminarTarea(actor: Usuario, tarea: Tarea, tareas: Tarea[]): string | undefined {
+  if (tarea.eliminada) return 'Esta tarea ya está en la Papelera';
+  if (esLiderOAdmin(actor.rol)) return undefined;
+  const propio = (t: Tarea) => t.creado_por.trim().toLowerCase() === actor.email.trim().toLowerCase();
+  if (!propio(tarea)) return 'Solo puedes eliminar las tareas que creaste. Los líderes y administradores pueden eliminar cualquier tarea.';
+  const pendientes = [tarea.id];
+  const vistos = new Set<string>();
+  while (pendientes.length) {
+    const id = pendientes.pop()!;
+    if (vistos.has(id)) continue;
+    vistos.add(id);
+    for (const hija of tareas.filter(t => t.tarea_padre_id === id && !t.eliminada && t.estado !== 'terminada')) {
+      if (!propio(hija)) return 'Esta tarea contiene subtareas creadas por otra persona. Pide a un líder o administrador que la elimine.';
+      pendientes.push(hija.id);
+    }
+  }
+  return undefined;
+}
 export const puedeEliminarDefinitivo = (rol: Rol) => esLiderOAdmin(rol);
+export function motivoNoDescartarPendientes(actor: Usuario, tarea: Tarea, tareas: Tarea[], ramaWorkspace: string | null): string | undefined {
+  if (tarea.eliminada || tarea.estado === 'terminada') return 'La tarea no está activa';
+  const duena = !tarea.rama_asociada && tarea.tipo === 'Sin definir' ? tareas.find(t => t.id === tarea.tarea_padre_id) : tarea;
+  if (!duena?.rama_asociada) return 'La tarea no tiene rama';
+  if (duena.eliminada || duena.estado === 'terminada') return 'La tarea de esta rama no está activa';
+  if (!esLiderOAdmin(actor.rol) && duena.asignado_a?.trim().toLowerCase() !== actor.email.trim().toLowerCase()) {
+    return 'Solo la persona responsable de esta rama, un líder o un administrador pueden descartar sus cambios locales';
+  }
+  if (ramaWorkspace?.toLowerCase() !== duena.rama_asociada.toLowerCase()) return 'Solo puedes descartar cambios del workspace abierto en esta rama';
+  return undefined;
+}
+export function motivoNoEliminarCheckin(actor: Usuario, commit: Commit, lista: Commit[], tarea: Tarea): string | undefined {
+  if (tarea.eliminada) return 'La tarea está en la Papelera';
+  if (!esLiderOAdmin(actor.rol) && commit.autor.trim().toLowerCase() !== actor.email.trim().toLowerCase()) {
+    return 'Solo el autor del check-in, un administrador o un líder pueden eliminarlo';
+  }
+  if (!/^[1-9]\d*$/.test(commit.hash)) return 'El número de check-in no es válido';
+  if (lista.some(c => c.tarea_id === commit.tarea_id && /^[1-9]\d*$/.test(c.hash) && BigInt(c.hash) > BigInt(commit.hash))) {
+    return 'Primero elimina los check-ins posteriores de esta rama';
+  }
+  return undefined;
+}
 export const puedeAutorizarRevisionGrande = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeCrearTareaDirecta = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeMergearDirecto = (rol: Rol) => esLiderOAdmin(rol);
