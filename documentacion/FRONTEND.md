@@ -163,6 +163,8 @@ Antes de sincronizar o crear una subtarea, el backend valida que el workspace es
 
 **En pantalla desde #225 (2026-11-17).** El backend avisa con el evento `alerta-rama-ajena` cuando el workspace de esta persona tiene cambios (sin check-in o un check-in suyo reciente) en `main`, `dev` o la rama de otra persona. `AlertaRamaAjena` la muestra arriba del contenido de cualquier pantalla, en rojo, con el mensaje del backend, la rama y hasta 5 archivos (`+N` si hay más), y un botón "Cerrar". No deshace nada. La misma alerta cerrada no vuelve a salir aunque el polling la repita cada 15 s; si cambian los archivos o la rama, sale de nuevo.
 
+- **Inicio automático al hacer check-in** (corregido 2026-12-07): una tarea en «Por hacer» pasa a «En producción» al registrar un check-in en BranchBoard o detectarlo desde Unity; también se recalculan sus padres. El siguiente polling corrige tareas cuyos check-ins ya estaban cargados sin que avanzara el estado. No hace falta arrastrar la tarjeta ni repetir el check-in. Las tareas en revisión o terminadas conservan su estado.
+
 ## Confirmación al arrastrar tareas (drag & drop)
 
 En el Tablero Scrum, arrastrar una tarjeta no es un simple cambio visual — dispara acciones reales sobre Unity Version Control (crear rama, mandar a revisión, mergear a `dev`). Por eso, ciertos arrastres piden confirmación antes de ejecutarse:

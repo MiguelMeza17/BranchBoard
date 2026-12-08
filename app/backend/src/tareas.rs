@@ -1696,6 +1696,47 @@ pub fn armar_comentario_checkin(
     }
 }
 
+/// Repara tareas que siguen por hacer aunque el polling ya haya leído check-ins.
+/// Publica el último check-in confirmado con el evento existente: no ejecuta `cm`.
+/// Se llama también cuando no hay changesets nuevos, para corregir datos anteriores.
+pub fn iniciar_por_checkin_detectado(
+    c: &Connection,
+    autor: &AutorTarea<'_>,
+    id: &str,
+    ahora: &str,
+) -> Resultado<bool> {
+    let tarea = db_tareas::obtener(c, id)?;
+    if tarea.eliminada || tarea.estado != EstadoTarea::PorHacer || tarea.rama_asociada.is_none() {
+        return Ok(false);
+    }
+    let ultimo = commits::de_tarea(c, id)?
+        .into_iter()
+        .filter_map(|commit| {
+            commit
+                .hash
+                .parse::<i64>()
+                .ok()
+                .filter(|cs| *cs > 0)
+                .map(|cs| (cs, commit))
+        })
+        .max_by_key(|(cs, _)| *cs);
+    let Some((changeset, commit)) = ultimo else {
+        return Ok(false);
+    };
+    let payload = PayloadHacerCheckin { commit, changeset };
+    let mut ev = Evento::nuevo(
+        "hacer_checkin",
+        Some(id),
+        &normalizar_email(autor.email),
+        serde_json::to_value(&payload).map_err(|e| {
+            Error::Interno(format!("no se pudo serializar check-in detectado: {e}"))
+        })?,
+    );
+    ev.timestamp = ahora.to_string();
+    eventos::publicar(c, &ev, |tx| aplicar_hacer_checkin(tx, &payload))?;
+    Ok(true)
+}
+
 /// Publica en `ops/` el check-in ejecutado desde BranchBoard conservando `tipo` (#105).
 pub fn registrar_checkin(
     c: &Connection,
@@ -3980,6 +4021,11 @@ fn aplicar_hacer_checkin(c: &Connection, payload: &PayloadHacerCheckin) -> Resul
         .unwrap_or(0)
         .max(payload.changeset);
     let mut cambio = false;
+    let iniciada = tarea.estado == EstadoTarea::PorHacer;
+    if iniciada {
+        tarea.estado = EstadoTarea::EnProduccion;
+        cambio = true;
+    }
     if tarea.ultimo_changeset_visto != Some(visto) {
         tarea.ultimo_changeset_visto = Some(visto);
         cambio = true;
@@ -3990,6 +4036,9 @@ fn aplicar_hacer_checkin(c: &Connection, payload: &PayloadHacerCheckin) -> Resul
     }
     if cambio {
         db_tareas::actualizar(c, &tarea)?;
+    }
+    if iniciada {
+        recalcular_padres(c, tarea.tarea_padre_id)?;
     }
     Ok(())
 }
@@ -8487,6 +8536,12 @@ mod tests {
         .unwrap();
         assert_eq!(commit.id, "C-T-101-1-25");
         assert_eq!(commit.tipo, Some(TipoTarea::Audio));
+        for id in ["T-101-1", "T-101"] {
+            assert_eq!(
+                db_tareas::obtener(c, id).unwrap().estado,
+                EstadoTarea::EnProduccion
+            );
+        }
         assert_eq!(
             db_tareas::obtener(c, "T-101-1")
                 .unwrap()
@@ -8501,12 +8556,117 @@ mod tests {
         assert_eq!(cs_b.len(), 1);
         assert_eq!(cs_b[0].tipo, Some(TipoTarea::Audio));
         assert_eq!(cs_b[0].descripcion.as_deref(), Some("Con reverb"));
+        for id in ["T-101-1", "T-101"] {
+            assert_eq!(
+                db_tareas::obtener(e.db_b.conexion(), id).unwrap().estado,
+                EstadoTarea::EnProduccion
+            );
+        }
         assert_eq!(
             db_tareas::obtener(e.db_b.conexion(), "T-101-1")
                 .unwrap()
                 .ultimo_changeset_visto,
             Some(25)
         );
+    }
+
+    #[test]
+    fn checkins_detectados_reparan_por_hacer_y_sincronizan_sin_duplicar() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let autor = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        crear(c, &autor, &datos_base("Rama Pruebas"), AHORA, HOY).unwrap();
+        assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
+        tomar(
+            c,
+            &autor,
+            "T-101",
+            |_| {
+                Ok(vec![(
+                    "T-101".into(),
+                    Rama {
+                        id: 1,
+                        name: "/main/dev/T-101-prueba".into(),
+                        head_changeset: 127,
+                    },
+                )])
+            },
+            AHORA,
+        )
+        .unwrap();
+        assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
+        let lista: Vec<_> = [128, 129]
+            .into_iter()
+            .map(|changeset_id| crate::servidor::Changeset {
+                changeset_id,
+                owner: LIDER.into(),
+                date: "2026-11-15T15:01:00Z".into(),
+                comment: Some(format!("Check-in {changeset_id}")),
+                parent_changeset_id: None,
+            })
+            .collect();
+        crate::checkins::guardar_changesets(c, "T-101", &lista).unwrap();
+        actualizar_deteccion_local(c, "T-101", Some(129), true).unwrap();
+        assert_eq!(
+            db_tareas::obtener(c, "T-101").unwrap().estado,
+            EstadoTarea::PorHacer
+        );
+        // Exactamente el caso antiguo: los dos commits y el marcador ya existen, no hay nuevos.
+        assert_eq!(
+            crate::checkins::guardar_changesets(c, "T-101", &lista).unwrap(),
+            0
+        );
+        assert!(iniciar_por_checkin_detectado(c, &autor, "T-101", "2026-11-15T15:02:00Z").unwrap());
+        assert_eq!(
+            db_tareas::obtener(c, "T-101").unwrap().estado,
+            EstadoTarea::EnProduccion
+        );
+        assert_eq!(commits::de_tarea(c, "T-101").unwrap().len(), 2);
+        let cantidad = || {
+            c.query_row("SELECT COUNT(*) FROM eventos_aplicados", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        let antes = cantidad();
+        assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
+        assert_eq!(cantidad(), antes, "no publica de nuevo cada polling");
+        assert_eq!(e.sincronizar_b().descartados, 0);
+        assert_eq!(
+            db_tareas::obtener(e.db_b.conexion(), "T-101")
+                .unwrap()
+                .estado,
+            EstadoTarea::EnProduccion
+        );
+        assert_eq!(
+            commits::de_tarea(e.db_b.conexion(), "T-101").unwrap()[0].hash,
+            "129"
+        );
+        // Ni la reparación ni un evento de check-in tardío retroceden estados avanzados.
+        for estado in [EstadoTarea::EnRevision, EstadoTarea::Terminada] {
+            let mut tarea = db_tareas::obtener(c, "T-101").unwrap();
+            tarea.estado = estado;
+            db_tareas::actualizar(c, &tarea).unwrap();
+            assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
+            let commit = commits::de_tarea(c, "T-101").unwrap().pop().unwrap();
+            aplicar_hacer_checkin(
+                c,
+                &PayloadHacerCheckin {
+                    commit,
+                    changeset: 129,
+                },
+            )
+            .unwrap();
+            assert_eq!(db_tareas::obtener(c, "T-101").unwrap().estado, estado);
+        }
+        let mut tarea = db_tareas::obtener(c, "T-101").unwrap();
+        tarea.estado = EstadoTarea::PorHacer;
+        tarea.eliminada = true;
+        db_tareas::actualizar(c, &tarea).unwrap();
+        assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
     }
 
     #[test]

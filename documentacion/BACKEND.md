@@ -473,6 +473,8 @@ Esto evita el caso real que motivó el auto-switch: mezclar cambios de dos tarea
 
 ## Detección de cambios en Unity Version Control (polling)
 
+**Inicio automático por check-in (corregido 2026-12-07)**: registrar un check-in desde BranchBoard cambia una tarea que sigue en «por hacer» a «en producción» y recalcula sus padres. El polling hace lo mismo al confirmar check-ins de la rama en Unity, incluso si ya estaban cacheados y `ultimo_changeset_visto` estaba actualizado (repara tareas antiguas como T-104). Publica el último check-in observado mediante el evento existente `hacer_checkin`, conservando autor, fecha y tipo; no ejecuta otro check-in ni modifica el workspace. La reparación se publica una sola vez al iniciar la tarea. No inicia tareas sin check-ins ni sin rama, no toca las eliminadas y no retrocede las que están en revisión o terminadas. Las demás PCs necesitan esta versión del aplicador para reflejar la transición.
+
 Problema a resolver: un compañero sube un asset (ej. un modelo 3D) desde Unity directamente a una rama, y esa tarea debe reflejarse como "modificada" en BranchBoard.
 
 **Conceptos**: cada checkin en Unity VC genera un **changeset** (número secuencial) en la rama donde se hizo. El CLI `cm` permite consultar el historial de una rama.

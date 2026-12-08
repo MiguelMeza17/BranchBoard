@@ -456,6 +456,15 @@ pub fn revisar_actualizaciones_en(
                     resumen.tareas_modificadas.push(id.clone());
                 }
             }
+            // También repara tareas con check-ins ya cacheados y marcador actualizado.
+            // El cambio de estado viaja por el mismo evento que un check-in de la app.
+            if !cerrada
+                && !changesets.is_empty()
+                && tareas::iniciar_por_checkin_detectado(db.conexion(), &autor, &id, &ahora)?
+                && !resumen.tareas_modificadas.contains(&id)
+            {
+                resumen.tareas_modificadas.push(id.clone());
+            }
             let en_esta_rama = resumen
                 .rama_actual
                 .as_deref()
