@@ -42,6 +42,7 @@ pub const TIPOS: &[&str] = &[
     "aprobar_modificaciones",
     "rechazar_modificacion",
     "eliminar_tarea",
+    "eliminar_tarea_propia",
     "eliminar_definitivamente",
     "hacer_checkin",
     "crear_en_espera",
@@ -1495,7 +1496,8 @@ pub fn rechazar_modificacion(
 }
 
 /// Envía una tarea a la Papelera con cascada sobre sus subtareas activas (#103).
-/// Solo Líder o Administrador. Limpia `pendiente_aprobacion` y ediciones pendientes,
+/// El creador puede eliminar las suyas; Líder/Administrador, cualquiera.
+/// Limpia `pendiente_aprobacion` y ediciones pendientes,
 /// y emite notificación `tarea_eliminada` (#13) al creador de cada tarea afectada.
 /// Devuelve todas las tareas actualizadas (primero la raíz, luego las arrastradas).
 pub fn eliminar(
@@ -1511,7 +1513,11 @@ pub fn eliminar(
         justificacion: justificacion.trim().to_string(),
     };
     let mut ev = Evento::nuevo(
-        "eliminar_tarea",
+        if autor.rol.es_lider_o_admin() {
+            "eliminar_tarea"
+        } else {
+            "eliminar_tarea_propia"
+        },
         Some(id),
         &normalizar_email(autor.email),
         serde_json::to_value(&payload)
@@ -1520,7 +1526,7 @@ pub fn eliminar(
     ev.timestamp = ahora.to_string();
     let mut afectadas = Vec::new();
     eventos::publicar(c, &ev, |tx| {
-        afectadas = aplicar_eliminar_tarea(tx, Some(autor.rol), &payload, ahora)?;
+        afectadas = aplicar_eliminar_tarea(tx, Some(autor.rol), autor.email, &payload, ahora)?;
         Ok(())
     })?;
     Ok(afectadas)
@@ -2984,7 +2990,19 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
             let payload: PayloadEliminarTarea = serde_json::from_value(evento.payload.clone())
                 .map_err(|e| Error::Validacion(format!("eliminar_tarea inválido: {e}")))?;
             let rol = rol_de(c, &evento.usuario)?;
-            aplicar_eliminar_tarea(c, rol, &payload, &evento.timestamp)?;
+            exigir_lider_o_admin(rol)?;
+            aplicar_eliminar_tarea(c, rol, &evento.usuario, &payload, &evento.timestamp)?;
+            Ok(())
+        }
+        "eliminar_tarea_propia" => {
+            let payload: PayloadEliminarTarea = serde_json::from_value(evento.payload.clone())
+                .map_err(|e| Error::Validacion(format!("eliminar_tarea_propia inválido: {e}")))?;
+            let rol = rol_de(c, &evento.usuario)?;
+            let tarea = db_tareas::obtener(c, &payload.id)?;
+            if normalizar_email(&tarea.creado_por) != normalizar_email(&evento.usuario) {
+                return Err(Error::SinPermiso);
+            }
+            aplicar_eliminar_tarea(c, rol, &evento.usuario, &payload, &evento.timestamp)?;
             Ok(())
         }
         "eliminar_definitivamente" => {
@@ -3883,16 +3901,17 @@ fn recolectar_descendientes_papelera(
 fn aplicar_eliminar_tarea(
     c: &Connection,
     rol_conocido: Option<Rol>,
+    autor_email: &str,
     payload: &PayloadEliminarTarea,
     ahora: &str,
 ) -> Resultado<Vec<Tarea>> {
-    exigir_lider_o_admin(rol_conocido)?;
+    let rol = rol_conocido.ok_or(Error::SinPermiso)?;
     let justificacion = payload.justificacion.trim();
-    if justificacion.is_empty() {
-        return Err(Error::Validacion(
-            "Escribe la justificación para eliminar la tarea".into(),
-        ));
-    }
+    let justificacion = if justificacion.is_empty() {
+        "Enviada a la Papelera"
+    } else {
+        justificacion
+    };
     let raiz = db_tareas::obtener(c, &payload.id)?;
     if raiz.eliminada {
         return Err(Error::Validacion(format!(
@@ -3905,6 +3924,14 @@ fn aplicar_eliminar_tarea(
 
     let mut cola = vec![raiz];
     recolectar_descendientes_activas(c, &raiz_id, &mut cola)?;
+    // Eliminar un padre no permite borrar subtareas creadas por otra persona.
+    if !rol.es_lider_o_admin()
+        && cola
+            .iter()
+            .any(|t| normalizar_email(&t.creado_por) != normalizar_email(autor_email))
+    {
+        return Err(Error::SinPermiso);
+    }
 
     let mut actualizadas = Vec::with_capacity(cola.len());
     for (idx, mut tarea) in cola.into_iter().enumerate() {
@@ -7654,6 +7681,87 @@ mod tests {
     }
 
     #[test]
+    fn creador_elimina_sus_tareas_y_retira_aprobaciones_en_dos_bases() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        for (email, rol) in [
+            (DEV, Rol::Desarrollador),
+            (TESTER, Rol::Tester),
+            (COLAB, Rol::ColaboradorExterno),
+        ] {
+            let autor = AutorTarea { email, rol };
+            let tarea = crear(c, &autor, &datos_base("Propia pendiente"), AHORA, HOY).unwrap();
+            assert!(tarea.pendiente_aprobacion);
+            proponer_edicion(
+                c,
+                &autor,
+                &tarea.id,
+                "Propia editada",
+                "Detalles",
+                None,
+                "2026-11-15T15:01:00Z",
+                HOY,
+            )
+            .unwrap();
+            assert!(ediciones::de_tarea(c, &tarea.id).unwrap().is_some());
+            let ajeno = AutorTarea {
+                email: LIDER,
+                rol: Rol::Desarrollador,
+            };
+            assert!(matches!(
+                eliminar(c, &ajeno, &tarea.id, "", AHORA),
+                Err(Error::SinPermiso)
+            ));
+            assert!(!db_tareas::obtener(c, &tarea.id).unwrap().eliminada);
+            // El autor real viene de la sesión/evento, nunca de un campo del payload.
+            let forjado = Evento::nuevo(
+                "eliminar_tarea_propia",
+                Some(&tarea.id),
+                LIDER,
+                serde_json::json!({ "id": tarea.id, "justificacion": "" }),
+            );
+            assert!(matches!(
+                aplicar_evento(c, &forjado),
+                Err(Error::SinPermiso)
+            ));
+            let afectadas = eliminar(c, &autor, &tarea.id, "", "2026-11-15T15:02:00Z").unwrap();
+            assert_eq!(afectadas.len(), 1);
+            assert!(afectadas[0].eliminada);
+            assert!(!afectadas[0].pendiente_aprobacion);
+            assert!(ediciones::de_tarea(c, &tarea.id).unwrap().is_none());
+            assert_eq!(e.sincronizar_b().descartados, 0);
+            let b = db_tareas::obtener(e.db_b.conexion(), &tarea.id).unwrap();
+            assert!(b.eliminada && !b.pendiente_aprobacion);
+            assert!(ediciones::de_tarea(e.db_b.conexion(), &tarea.id)
+                .unwrap()
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn lider_y_admin_eliminan_tareas_ajenas_en_revision_sin_justificacion() {
+        for (email, rol) in [(LIDER, Rol::Lider), (ADMIN, Rol::Administrador)] {
+            let e = Escenario::nuevo();
+            let c = e.db_a.conexion();
+            let creador = AutorTarea {
+                email: DEV,
+                rol: Rol::Desarrollador,
+            };
+            let tarea = crear(c, &creador, &datos_base("Ajena en revisión"), AHORA, HOY).unwrap();
+            let mut revision = tarea.clone();
+            revision.estado = EstadoTarea::EnRevision;
+            db_tareas::actualizar(c, &revision).unwrap();
+            let gestor = AutorTarea { email, rol };
+            assert!(eliminar(c, &gestor, &tarea.id, "", AHORA).unwrap()[0].eliminada);
+            assert!(listar(c)
+                .unwrap()
+                .iter()
+                .all(|t| t.id != tarea.id || t.eliminada));
+            assert_eq!(listar_papelera(c).unwrap()[0].id, tarea.id);
+        }
+    }
+
+    #[test]
     fn eliminar_y_papelera_con_cascada_notificaciones_y_purga() {
         let e = Escenario::nuevo();
         let c = e.db_a.conexion();
@@ -7703,15 +7811,30 @@ mod tests {
         )
         .unwrap();
 
-        // Desarrollador no puede eliminar; justificación vacía rechazada.
+        // Ni el creador puede arrastrar subtareas de otra persona; sin rol se rechaza.
+        let mut ajena = db_tareas::obtener(c, "T-101-1").unwrap();
+        ajena.creado_por = LIDER.into();
+        db_tareas::actualizar(c, &ajena).unwrap();
         assert!(matches!(
             eliminar(c, &autor_dev, "T-101", "Motivo", "2026-11-15T15:00:06Z").unwrap_err(),
             Error::SinPermiso
         ));
         assert!(matches!(
-            eliminar(c, &autor_lider, "T-101", "   ", "2026-11-15T15:00:06Z").unwrap_err(),
-            Error::Validacion(_)
+            aplicar_eliminar_tarea(
+                c,
+                None,
+                DEV,
+                &PayloadEliminarTarea {
+                    id: "T-101".into(),
+                    justificacion: String::new()
+                },
+                AHORA
+            )
+            .unwrap_err(),
+            Error::SinPermiso
         ));
+        ajena.creado_por = DEV.into();
+        db_tareas::actualizar(c, &ajena).unwrap();
 
         // No se puede purgar definitivamente una tarea que no está en Papelera.
         assert!(matches!(

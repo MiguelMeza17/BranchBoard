@@ -23,7 +23,7 @@ import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
 import { guardarUltimoProyecto, leerUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
 import type { ActividadPendiente, ArchivoPendiente } from '../lib/api';
-import { esLiderOAdmin, puedeTomarTarea } from '../lib/permisos';
+import { esLiderOAdmin, puedeTomarTarea, motivoNoEliminarTarea } from '../lib/permisos';
 
 // Datos de ejemplo del mockup (el proyecto «VirusTF» inventado, sus usuarios, tareas, chat…): solo en el
 // navegador. En la app de escritorio el store arranca vacío y cada pantalla lee del backend, para que
@@ -516,7 +516,7 @@ interface State {
   // "Editar tarea" desde los detalles (título y detalles): se aplica marcada como edición pendiente y
   // se envía al Administrador/Líder para aprobarla; si la rechazan, se revierte.
   proponerEdicion: (id: string, campos: { titulo: string; detalles: string }) => void;
-  eliminarTarea: (id: string, justificacion: string) => void;
+  eliminarTarea: (id: string, justificacion: string) => Promise<boolean>;
   eliminarDefinitivo: (id: string) => void;
 
   // pendientes
@@ -1814,24 +1814,39 @@ export const useStore = create<State>((set, get) => {
     }
   },
 
-  eliminarTarea: (id, justificacion) => {
-    const tarea = get().tareas.find((t) => t.id === id);
+  eliminarTarea: async (id, justificacion) => {
+    const s = get();
+    const tarea = s.tareas.find((t) => t.id === id);
+    if (!tarea) return false;
+    const bloqueo = motivoNoEliminarTarea(s.currentUser(), tarea, s.tareas);
+    if (bloqueo) { s.showToast(bloqueo, 'danger'); return false; }
     if (enTauri()) {
-      void api
-        .eliminarTarea(id, justificacion, () => [])
-        .then((afectadas) => {
-          const mapa = new Map(afectadas.map((t) => [t.id, t]));
-          set((s) => ({
-            tareas: s.tareas.map((t) => mapa.get(t.id) ?? t),
-          }));
-          get().showToast('Tarea enviada a la Papelera', 'danger');
-        })
-        .catch((e) => get().showToast(mensajeDeError(e), 'danger'));
-      return;
+      const contexto = contextoEquipo();
+      try {
+        const afectadas = await api.eliminarTarea(id, justificacion, () => []);
+        if (contextoEquipo() !== contexto) return false;
+        const mapa = new Map(afectadas.map((t) => [t.id, t]));
+        set((s) => ({
+          tareas: s.tareas.map((t) => mapa.get(t.id) ?? t),
+          edicionesPendientes: s.edicionesPendientes.filter(e => !mapa.has(e.tarea_id)),
+        }));
+        get().subirVersionDatos();
+        get().showToast('Tarea enviada a la Papelera', 'danger');
+        return true;
+      } catch (e) {
+        if (contextoEquipo() === contexto) get().showToast(mensajeDeError(e), 'danger');
+        return false;
+      }
     }
+    const ids = new Set([id]);
+    const recolectar = (padre: string) => s.tareas.filter(t => t.tarea_padre_id === padre && !t.eliminada && t.estado !== 'terminada').forEach(t => {
+      if (!ids.has(t.id)) { ids.add(t.id); recolectar(t.id); }
+    });
+    recolectar(id);
     set((s) => ({
+      edicionesPendientes: s.edicionesPendientes.filter(e => !ids.has(e.tarea_id)),
       tareas: s.tareas.map((t) =>
-        t.id === id
+        ids.has(t.id)
           ? {
               ...t,
               eliminada: true,
@@ -1855,6 +1870,7 @@ export const useStore = create<State>((set, get) => {
         accionable: false,
       });
     }
+    return true;
   },
 
   eliminarDefinitivo: (id) => {

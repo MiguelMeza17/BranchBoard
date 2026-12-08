@@ -20,6 +20,25 @@ export const puedeAsignarRevision = (rol: Rol) => rol === 'Administrador';
 export const puedeAutoasignarseRevision = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeAprobarPendientes = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeEliminarTareas = (rol: Rol) => esLiderOAdmin(rol);
+/** Motivo del bloqueo del botón; el backend vuelve a comprobarlo. */
+export function motivoNoEliminarTarea(actor: Usuario, tarea: Tarea, tareas: Tarea[]): string | undefined {
+  if (tarea.eliminada) return 'Esta tarea ya está en la Papelera';
+  if (esLiderOAdmin(actor.rol)) return undefined;
+  const propio = (t: Tarea) => t.creado_por.trim().toLowerCase() === actor.email.trim().toLowerCase();
+  if (!propio(tarea)) return 'Solo puedes eliminar las tareas que creaste. Los líderes y administradores pueden eliminar cualquier tarea.';
+  const pendientes = [tarea.id];
+  const vistos = new Set<string>();
+  while (pendientes.length) {
+    const id = pendientes.pop()!;
+    if (vistos.has(id)) continue;
+    vistos.add(id);
+    for (const hija of tareas.filter(t => t.tarea_padre_id === id && !t.eliminada && t.estado !== 'terminada')) {
+      if (!propio(hija)) return 'Esta tarea contiene subtareas creadas por otra persona. Pide a un líder o administrador que la elimine.';
+      pendientes.push(hija.id);
+    }
+  }
+  return undefined;
+}
 export const puedeEliminarDefinitivo = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeAutorizarRevisionGrande = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeCrearTareaDirecta = (rol: Rol) => esLiderOAdmin(rol);

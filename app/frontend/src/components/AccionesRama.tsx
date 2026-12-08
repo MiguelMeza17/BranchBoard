@@ -11,6 +11,7 @@ import type { Tarea } from '../types';
 import { Avatar } from './primitives';
 import { Icono, IconoEnLinea } from './Icono';
 import { HacerCheckinModal } from './HacerCheckinModal';
+import { EliminarTareaBoton } from './EliminarTareaBoton';
 import { enTauri } from '../lib/api';
 
 // Rama de la tarea, arriba en la ventana de detalles: la suya, la de su padre (check-in) o "Sin rama".
@@ -234,6 +235,7 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
       >
         <Icono nombre="lapiz" className="h-4 w-4" /> Editar tarea
       </button>
+      <EliminarTareaBoton tarea={tarea} onEliminada={onCerrar} />
       <button type="button" className="btn-outline btn-sm" disabled={!!motivoNoCheckin || checkinEnCurso}
         title={motivoNoCheckin} onClick={() => setCheckin(true)}>
         ⇡ Hacer check-in

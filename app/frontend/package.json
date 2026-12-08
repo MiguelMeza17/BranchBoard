@@ -13,6 +13,7 @@
     "test:ultimo-proyecto": "node scripts/probar-ultimo-proyecto.mjs",
     "test:pending-changes": "node scripts/probar-pending-changes.mjs",
     "test:checkin": "node scripts/probar-checkin.mjs",
+    "test:eliminar-tarea": "node scripts/probar-eliminar-tarea.mjs",
     "tauri": "cd ../backend && tauri"
   },
   "dependencies": {

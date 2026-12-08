@@ -167,6 +167,8 @@ Antes de sincronizar o crear una subtarea, el backend valida que el workspace es
 
 ## Confirmación al arrastrar tareas (drag & drop)
 
+**Eliminar tarea (2026-12-07)**: botón junto a «Editar tarea» en los detalles compartidos de Scrum, categorías y Lista, también en las filas de tareas nuevas de Pendientes. Siempre visible; apagado y con explicación al pasar el cursor si la tarea no fue creada por quien la ve. Líder/Administrador pueden eliminar cualquier tarea. El creador de una tarea general necesita intervención de un gestor si arrastraría subtareas activas creadas por otras personas. El botón abre una confirmación que solo pide escribir «eliminar» y envía a Papelera; espera la respuesta del backend y conserva la ventana si falla. Al completarse, las tareas afectadas salen del tablero, de Pendientes y de Revisión, y se quitan las ediciones pendientes y sus contadores. No se borran archivos ni check-ins de Unity.
+
 En el Tablero Scrum, arrastrar una tarjeta no es un simple cambio visual — dispara acciones reales sobre Unity Version Control (crear rama, mandar a revisión, mergear a `dev`). Por eso, ciertos arrastres piden confirmación antes de ejecutarse:
 
 - **Palabras de confirmación** ("asignar", "autorizar", "rechazar", "eliminar", "traer"…) — **definido 2026-10-31**: **no distinguen mayúsculas/minúsculas ni tildes** (y se ignoran los espacios al inicio y al final): "Traer", "TRAER" o "tráer" valen igual que "traer". Aplica a todas las confirmaciones de la app.
