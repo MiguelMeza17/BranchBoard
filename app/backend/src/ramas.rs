@@ -546,11 +546,32 @@ fn interpretar_pendientes_xml(
 ) -> Resultado<Vec<crate::actividad_pendiente::ArchivoPendiente>> {
     let documento = roxmltree::Document::parse(texto)
         .map_err(|_| Error::Cm("Unity VC devolvió una lista de cambios no válida".into()))?;
-    let cambios = documento
-        .root_element()
-        .children()
-        .find(|n| n.has_tag_name("Changes"))
-        .ok_or_else(|| Error::Cm("Unity VC no devolvió la sección de cambios".into()))?;
+    let raiz = documento.root_element();
+    if !raiz.has_tag_name("StatusOutput") {
+        return Err(Error::Cm("Unity VC devolvió un estado no válido".into()));
+    }
+    let cambios = match raiz.children().find(|n| n.has_tag_name("Changes")) {
+        Some(cambios) => cambios,
+        None => {
+            // Tras un check-in, cm omite Changes por completo cuando el
+            // workspace está limpio. La cabecera válida distingue este caso
+            // de una respuesta incompleta o de otro formato.
+            let changeset = raiz
+                .children()
+                .find(|n| n.has_tag_name("WorkspaceStatus"))
+                .and_then(|n| n.children().find(|n| n.has_tag_name("Status")))
+                .and_then(|n| n.children().find(|n| n.has_tag_name("Changeset")))
+                .and_then(|n| n.text())
+                .and_then(|t| t.parse::<i64>().ok());
+            return if changeset.is_some() {
+                Ok(Vec::new())
+            } else {
+                Err(Error::Cm(
+                    "Unity VC no devolvió un estado completo del workspace".into(),
+                ))
+            };
+        }
+    };
     let mut archivos = Vec::new();
     for cambio in cambios.children().filter(|n| n.has_tag_name("Change")) {
         let campo = |nombre: &str| {
@@ -1569,6 +1590,23 @@ mod tests {
         assert!(interpretar_pendientes_xml("salida rota").is_err());
         assert!(interpretar_pendientes_xml("<StatusOutput />").is_err());
         assert!(interpretar_pendientes_xml("<StatusOutput><Changes><Change><Type>CH</Type><Path>C:/fuera/secreto</Path></Change></Changes></StatusOutput>").is_err());
+    }
+
+    #[test]
+    fn xml_limpio_despues_de_checkin_puede_omitir_changes() {
+        // Forma real de cm status --xml tras completar un check-in.
+        let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<StatusOutput>
+  <WorkspaceStatus><Status><RepSpec><Server>prueba@cloud</Server><Name>Prueba</Name></RepSpec><Changeset>127</Changeset></Status></WorkspaceStatus>
+  <WkConfigType>Rama</WkConfigType>
+  <WkConfigName>/main/dev/T-1@Prueba@prueba@cloud</WkConfigName>
+</StatusOutput>"#;
+        assert!(interpretar_pendientes_xml(xml).unwrap().is_empty());
+        for invalido in ["<StatusOutput />", "<StatusOutput><WorkspaceStatus /></StatusOutput>",
+            "<Otro><Changes /></Otro>",
+            "<StatusOutput><WorkspaceStatus><Status><Changeset>no</Changeset></Status></WorkspaceStatus></StatusOutput>"] {
+            assert!(interpretar_pendientes_xml(invalido).is_err(), "{invalido}");
+        }
     }
 
     #[test]
