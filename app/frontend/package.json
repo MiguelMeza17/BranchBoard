@@ -14,6 +14,7 @@
     "test:pending-changes": "node scripts/probar-pending-changes.mjs",
     "test:checkin": "node scripts/probar-checkin.mjs",
     "test:eliminar-tarea": "node scripts/probar-eliminar-tarea.mjs",
+    "test:eliminar-checkin": "node scripts/probar-eliminar-checkin.mjs",
     "tauri": "cd ../backend && tauri"
   },
   "dependencies": {

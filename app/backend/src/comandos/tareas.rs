@@ -931,6 +931,147 @@ pub fn eliminar_cambios_ajenos_en(
     })
 }
 
+struct CheckinsRemotos<'a> {
+    estado: &'a AppState,
+    cliente: &'a crate::servidor::ClienteServidor,
+    repo: &'a str,
+    repo_cm: String,
+    usuario: &'a str,
+}
+
+impl CheckinsRemotos<'_> {
+    fn validar_contexto(&self) -> Resultado<()> {
+        let actual = self.estado.repo_abierto()?;
+        if self.estado.usuario_actual().as_deref() != Some(self.usuario)
+            || format!("{}@{}@unity", actual.repo, actual.org) != self.repo_cm
+        {
+            return Err(Error::Validacion(
+                "El proyecto o la cuenta cambió. Vuelve a abrir la tarea.".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl crate::eliminacion_checkins::RepositorioCheckins for CheckinsRemotos<'_> {
+    fn listar(&self, rama: &str) -> Resultado<Vec<crate::servidor::Changeset>> {
+        self.validar_contexto()?;
+        self.cliente
+            .changesets_de_rama(self.repo, rama)?
+            .ok_or_else(|| Error::Validacion("La rama ya no existe en Unity".into()))
+    }
+
+    fn comprobar_borrable(&self, rama: &str, changeset: i64) -> Resultado<()> {
+        self.validar_contexto()?;
+        if let Ok(workspace) = self.estado.workspace_abierto() {
+            let actual = crate::cm::lectura::rama_actual_workspace(self.estado, &workspace)?;
+            if actual.rama.eq_ignore_ascii_case(rama) {
+                return Err(Error::Validacion("Cambia tu workspace a otra rama antes de eliminar este check-in. No se cambiarán ni descartarán tus archivos automáticamente.".into()));
+            }
+        }
+        let enlaces = crate::cm::Comando::cm()
+            .args(["find", "merge"])
+            .arg(format!(
+                "where srcbranch='br:{rama}' on repository '{}'",
+                self.repo_cm
+            ))
+            .args(["--format={srcchangeset}", "--nototal"])
+            .exigir_exito(self.estado)?;
+        if enlaces
+            .lines()
+            .filter_map(|l| l.trim().parse::<i64>().ok())
+            .any(|cs| cs == changeset)
+        {
+            return Err(Error::Validacion("Este check-in ya se llevó a otra rama y Unity no permite borrarlo del historial. Sus cambios deben deshacerse conservando el historial.".into()));
+        }
+        Ok(())
+    }
+
+    fn eliminar(&self, changeset: i64) -> Resultado<()> {
+        self.validar_contexto()?;
+        crate::cm::Comando::cm()
+            .args(["changeset", "delete"])
+            .arg(format!("cs:{changeset}@{}", self.repo_cm))
+            .exigir_exito(self.estado)?;
+        Ok(())
+    }
+}
+
+fn con_checkins_remotos<T>(
+    estado: &AppState,
+    comando: &str,
+    f: impl FnOnce(&rusqlite::Connection, &AutorTarea<'_>, &CheckinsRemotos<'_>) -> Resultado<T>,
+) -> Resultado<T> {
+    let yo = estado.exigir_permiso(comando)?;
+    let carpeta = estado.con_db(|db| Ok(db.carpeta().map(std::path::Path::to_path_buf)))?;
+    let repo = estado.repo_abierto()?;
+    let cliente = conectar(estado, &LlaveroSistema, &yo.email, &repo.org)?;
+    let fuente = CheckinsRemotos {
+        estado,
+        cliente: &cliente,
+        repo: &repo.repo,
+        repo_cm: format!("{}@{}@unity", repo.repo, repo.org),
+        usuario: &yo.email,
+    };
+    // Mantiene la base original durante la operación; no escribe en otro proyecto si se cambia la vista.
+    estado.con_db(|db| {
+        if db.carpeta() != carpeta.as_deref() {
+            return Err(Error::Validacion(
+                "El proyecto cambió. Vuelve a abrir la tarea.".into(),
+            ));
+        }
+        fuente.validar_contexto()?;
+        let actual = crate::identidad::permisos::usuario_actual(db.conexion(), &yo.email)?;
+        crate::identidad::permisos::exigir(comando, &actual)?;
+        f(
+            db.conexion(),
+            &AutorTarea {
+                email: &actual.email,
+                rol: actual.rol,
+            },
+            &fuente,
+        )
+    })
+}
+
+#[tauri::command]
+pub async fn preparar_eliminar_checkin(
+    estado: State<'_, AppState>,
+    tarea_id: String,
+    hash: String,
+) -> Resultado<crate::eliminacion_checkins::PlanEliminarCheckin> {
+    con_checkins_remotos(&estado, "preparar_eliminar_checkin", |c, yo, repo| {
+        crate::eliminacion_checkins::preparar(c, yo.email, yo.rol, &tarea_id, &hash, repo)
+    })
+}
+
+#[tauri::command]
+pub async fn eliminar_checkin(
+    estado: State<'_, AppState>,
+    tarea_id: String,
+    hash: String,
+    confirmacion: String,
+) -> Resultado<Vec<Commit>> {
+    // Evita que un polling iniciado antes del borrado vuelva a insertar su snapshot anterior.
+    let _polling = estado.iniciar_polling().ok_or_else(|| {
+        Error::Validacion(
+            "Hay una actualización de Unity en curso. Inténtalo de nuevo en unos segundos.".into(),
+        )
+    })?;
+    let _operacion = estado.iniciar_operacion();
+    con_checkins_remotos(&estado, "eliminar_checkin", |c, yo, repo| {
+        crate::eliminacion_checkins::eliminar(
+            c,
+            yo.email,
+            yo.rol,
+            &tarea_id,
+            &hash,
+            &confirmacion,
+            repo,
+        )
+    })
+}
+
 /// Lista los check-ins cacheados en SQLite de una tarea o de todo el proyecto (#112).
 #[tauri::command]
 pub fn listar_commits(

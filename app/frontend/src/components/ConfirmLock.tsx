@@ -14,6 +14,8 @@ interface Props {
   tone?: 'danger' | 'primary';
   /** si true, muestra un campo de justificación obligatorio antes del candado */
   requiereJustificacion?: boolean;
+  /** Bloquea la confirmación mientras una comprobación externa no permite continuar. */
+  bloqueado?: boolean;
   justificacionLabel?: string;
   /** Para nombres de proyecto: conserva mayúsculas, tildes y espacios. */
   exacta?: boolean;
@@ -31,6 +33,7 @@ export function ConfirmLock({
   confirmLabel = 'Confirmar',
   tone = 'danger',
   requiereJustificacion = false,
+  bloqueado = false,
   justificacionLabel = 'Justificación',
   exacta = false,
   ocupado = false,
@@ -48,7 +51,7 @@ export function ConfirmLock({
 
   const palabraOk = exacta ? texto === palabra : coincidePalabra(texto, palabra);
   const justifOk = !requiereJustificacion || justif.trim().length >= 3;
-  const enabled = palabraOk && justifOk && !ocupado;
+  const enabled = palabraOk && justifOk && !ocupado && !bloqueado;
 
   return (
     <Modal
@@ -120,9 +123,11 @@ export function ConfirmLock({
           />
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-faint">
             <span
-              className={`h-1.5 w-1.5 rounded-full ${palabraOk ? 'bg-done' : 'bg-faint'}`}
+              className={`h-1.5 w-1.5 rounded-full ${palabraOk && !bloqueado ? 'bg-done' : 'bg-faint'}`}
             />
-            Doble candado — el botón se habilita solo cuando el texto coincide exactamente.
+            {bloqueado
+              ? 'El botón seguirá bloqueado hasta resolver la comprobación indicada arriba.'
+              : 'Doble candado — el botón se habilita solo cuando el texto coincide exactamente.'}
           </p>
         </div>
       </div>

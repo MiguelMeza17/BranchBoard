@@ -110,6 +110,8 @@ pub const PERMISOS: &[(&str, Acceso)] = &[
     ("cambios_entrantes", Acceso::Roles(TODOS)),
     ("unir_cambios_entrantes", Acceso::Roles(TODOS)),
     ("hacer_checkin", Acceso::Roles(TODOS)),
+    ("preparar_eliminar_checkin", Acceso::Roles(TODOS)),
+    ("eliminar_checkin", Acceso::Roles(TODOS)),
     ("crear_rama_desde_espera", Acceso::Roles(TODOS)),
     ("listar_cambios_prestados", Acceso::Roles(TODOS)),
     ("traer_cambios", Acceso::Roles(TODOS)),

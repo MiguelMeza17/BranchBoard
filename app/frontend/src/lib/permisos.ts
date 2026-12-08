@@ -1,4 +1,4 @@
-import type { Rol, Tarea, Usuario } from '../types';
+import type { Commit, Rol, Tarea, Usuario } from '../types';
 
 // Central permission helpers — mirror of SEGURIDAD.md matrix.
 // The real backend must re-check these; here they only drive what the UI shows.
@@ -40,6 +40,17 @@ export function motivoNoEliminarTarea(actor: Usuario, tarea: Tarea, tareas: Tare
   return undefined;
 }
 export const puedeEliminarDefinitivo = (rol: Rol) => esLiderOAdmin(rol);
+export function motivoNoEliminarCheckin(actor: Usuario, commit: Commit, lista: Commit[], tarea: Tarea): string | undefined {
+  if (tarea.eliminada) return 'La tarea está en la Papelera';
+  if (!esLiderOAdmin(actor.rol) && commit.autor.trim().toLowerCase() !== actor.email.trim().toLowerCase()) {
+    return 'Solo el autor del check-in, un administrador o un líder pueden eliminarlo';
+  }
+  if (!/^[1-9]\d*$/.test(commit.hash)) return 'El número de check-in no es válido';
+  if (lista.some(c => c.tarea_id === commit.tarea_id && /^[1-9]\d*$/.test(c.hash) && BigInt(c.hash) > BigInt(commit.hash))) {
+    return 'Primero elimina los check-ins posteriores de esta rama';
+  }
+  return undefined;
+}
 export const puedeAutorizarRevisionGrande = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeCrearTareaDirecta = (rol: Rol) => esLiderOAdmin(rol);
 export const puedeMergearDirecto = (rol: Rol) => esLiderOAdmin(rol);

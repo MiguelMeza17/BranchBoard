@@ -13,6 +13,7 @@ import type { Commit, Tarea, TipoTarea } from '../types';
 import { Icono, IconoEnLinea } from './Icono';
 import { ArchivosPendientes } from './ArchivosPendientes';
 import { HacerCheckinModal } from './HacerCheckinModal';
+import { EliminarCheckinBoton } from './EliminarCheckinBoton';
 
 const fecha = (iso: string) => new Date(iso).toLocaleString();
 
@@ -33,7 +34,9 @@ export function CheckinsDeLaRama({ tarea }: { tarea: Tarea }) {
   if (esTareaEnEspera(tarea) || !rama) return null;
   const lista: Commit[] = commits
     .filter((c) => c.tarea_id === tarea.id)
-    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+    .sort((a, b) => /^[1-9]\d*$/.test(a.hash) && /^[1-9]\d*$/.test(b.hash)
+      ? (BigInt(a.hash) < BigInt(b.hash) ? 1 : BigInt(a.hash) > BigInt(b.hash) ? -1 : 0)
+      : b.fecha.localeCompare(a.fecha));
   const viendo = ver !== null ? lista[ver] : undefined;
   return (
     <div className="rounded-xl border border-border bg-surface p-3">
@@ -50,6 +53,7 @@ export function CheckinsDeLaRama({ tarea }: { tarea: Tarea }) {
             <span className="min-w-0 flex-1 truncate text-[12px] text-text">{c.mensaje}</span>
             <span className="text-[11px] text-faint">{fecha(c.fecha)}</span>
             <Avatar email={c.autor} size={18} />
+            <EliminarCheckinBoton commit={c} tarea={tarea} />
           </li>
         ))}
       </ul>

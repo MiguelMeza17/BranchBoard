@@ -231,6 +231,14 @@ export interface DatosNuevaTarea {
   fecha_limite: string | null;
 }
 
+export interface PlanEliminarCheckin {
+  tarea_id: string;
+  changeset: number;
+  titulo: string;
+  autor: string;
+  rama: string;
+}
+
 /** Datos para `crear_tarea_con_subtareas` (#95). */
 export interface DatosNuevaTareaConSubtareas extends DatosNuevaTarea {
   subtareas: { tipo: TipoTarea; titulo: string; detalles?: string }[];
@@ -783,6 +791,13 @@ export const api = {
   /** Cambia el workspace local hacia la rama de `id` (#105). */
   cambiarARamaTarea: (id: string) =>
     llamar<string>('cambiar_a_rama_tarea', { id }, () => '/main/dev'),
+
+  /** Comprueba el autor, el orden y las restricciones reales antes de confirmar. */
+  prepararEliminarCheckin: (tareaId: string, hash: string, mockup: () => PlanEliminarCheckin) =>
+    llamar<PlanEliminarCheckin>('preparar_eliminar_checkin', { tareaId, hash }, mockup),
+
+  eliminarCheckin: (tareaId: string, hash: string, mockup: () => Commit[]) =>
+    llamar<Commit[]>('eliminar_checkin', { tareaId, hash, confirmacion: 'eliminar' }, mockup),
 
   /** Lista check-ins cacheados de una tarea o de todo el proyecto (#112). */
   listarCommits: (tareaId?: string | null, mockup?: () => Commit[]) =>

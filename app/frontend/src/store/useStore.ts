@@ -23,7 +23,7 @@ import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
 import { guardarUltimoProyecto, leerUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
 import type { ActividadPendiente, ArchivoPendiente } from '../lib/api';
-import { esLiderOAdmin, puedeTomarTarea, motivoNoEliminarTarea } from '../lib/permisos';
+import { esLiderOAdmin, puedeTomarTarea, motivoNoEliminarTarea, motivoNoEliminarCheckin } from '../lib/permisos';
 
 // Datos de ejemplo del mockup (el proyecto «VirusTF» inventado, sus usuarios, tareas, chat…): solo en el
 // navegador. En la app de escritorio el store arranca vacío y cada pantalla lee del backend, para que
@@ -464,6 +464,8 @@ interface State {
   checkinEnCurso: boolean;
   /** Check-in real en Tauri; el navegador conserva la demostración en memoria. */
   hacerCheckin: (rama: string, campos: { titulo: string; descripcion: string; tipo: TipoTarea }) => Promise<Commit>;
+  eliminandoCheckin: boolean;
+  eliminarCheckin: (tareaId: string, hash: string) => Promise<void>;
   /**
    * "En espera" (cambios sin check-in hechos directo en la rama de una tarea con subtareas): se
    * convierte en una subtarea con su propia rama (nombre, detalles y tipo) y los cambios pasan a ella.
@@ -766,8 +768,11 @@ export const useStore = create<State>((set, get) => {
     }
   },
   cargarCommits: async () => {
+    const contexto = contextoEquipo();
+    const revision = get().versionDatos;
     try {
       const lista = await api.listarCommits(null, () => get().commits);
+      if (contextoEquipo() !== contexto || get().eliminandoCheckin || get().versionDatos !== revision) return;
       set((s) => ({
         commits: lista,
         tareas: normalizarJerarquiaEstados(s.tareas, new Set(lista.map((c) => c.tarea_id))),
@@ -1083,7 +1088,27 @@ export const useStore = create<State>((set, get) => {
     }
   },
   checkinEnCurso: false,
+  eliminandoCheckin: false,
+  eliminarCheckin: async (tareaId, hash) => {
+    const s = get();
+    if (s.eliminandoCheckin || s.checkinEnCurso) throw new Error('Ya hay una operación de check-ins en curso.');
+    const tarea = s.tareas.find(t => t.id === tareaId);
+    const commit = s.commits.find(c => c.tarea_id === tareaId && c.hash === hash);
+    if (!tarea || !commit) throw new Error('El check-in ya no está en la lista. Actualízala.');
+    const motivo = motivoNoEliminarCheckin(s.currentUser(), commit, s.commits, tarea);
+    if (motivo) throw new Error(motivo);
+    const contexto = contextoEquipo();
+    set({ eliminandoCheckin: true });
+    try {
+      const restantes = await api.eliminarCheckin(tareaId, hash, () => get().commits.filter(c => c.tarea_id === tareaId && c.hash !== hash));
+      if (contextoEquipo() !== contexto) return;
+      set(st => ({ commits: [...st.commits.filter(c => c.tarea_id !== tareaId), ...restantes] }));
+      get().subirVersionDatos();
+      get().showToast(`Check-in ${hash} eliminado`, 'ok');
+    } finally { set({ eliminandoCheckin: false }); }
+  },
   hacerCheckin: async (rama, { titulo: mensaje, descripcion, tipo }) => {
+    if (get().eliminandoCheckin) throw new Error('Espera a que termine la eliminación del check-in.');
     if (!mensaje.trim()) throw new Error('Escribe el título del check-in.');
     if (enTauri()) {
       if (get().checkinEnCurso) throw new Error('Ya hay un check-in en curso.');

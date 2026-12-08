@@ -24,6 +24,7 @@ pub mod comandos;
 pub mod db;
 pub mod diff;
 pub mod documentos;
+pub mod eliminacion_checkins;
 pub mod entrantes;
 pub mod error;
 pub mod estado;
@@ -209,6 +210,8 @@ pub fn run() {
             comandos_tareas::listar_actividad_pendiente,
             comandos_tareas::cambiar_a_rama_tarea,
             comandos_tareas::hacer_checkin,
+            comandos_tareas::preparar_eliminar_checkin,
+            comandos_tareas::eliminar_checkin,
             comandos_tareas::crear_rama_desde_espera,
             comandos_tareas::listar_cambios_prestados,
             comandos_tareas::traer_cambios,

@@ -136,6 +136,8 @@
 | Crear reporte de Testing | — | — | — | ✅ (exclusivo) |
 | Poner permisos en tareas | ✅ | ✅ | ❌ | ❌ |
 | Eliminar tareas de otros | ✅ | ✅ | ❌ | ❌ |
+| Eliminar check-ins propios (solo el último de su rama y si Unity lo permite) | ✅ | ✅ | ✅ | ✅ |
+| Eliminar check-ins de otros (mismas restricciones de Unity y orden) | ✅ | ✅ | ❌ | ❌ |
 | Enviar a Papelera tareas que creó (sin arrastrar subtareas activas ajenas) | ✅ | ✅ | ✅ | ✅ |
 | Ver "Revisión" — carpeta "Tareas grandes" | ✅ | ✅ | 👁️ solo lectura | 👁️ solo lectura |
 | Autorizar/rechazar — carpeta "Tareas grandes" (hacia `dev`) | ✅ | ✅ | ❌ | ❌ |
