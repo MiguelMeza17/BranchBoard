@@ -12,6 +12,7 @@ import { TIPOS_TAREA } from '../types';
 import type { Commit, Tarea, TipoTarea } from '../types';
 import { Icono, IconoEnLinea } from './Icono';
 import { ArchivosPendientes } from './ArchivosPendientes';
+import { HacerCheckinModal } from './HacerCheckinModal';
 
 const fecha = (iso: string) => new Date(iso).toLocaleString();
 
@@ -258,7 +259,6 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   const errorPendientes = useStore((s) => s.errorCambiosSinCheckin);
   const refrescarPendientes = useStore((s) => s.refrescarRamaWorkspace);
   const abrirEnUnity = useStore((s) => s.abrirEnUnity);
-  const hacerCheckin = useStore((s) => s.hacerCheckin);
   const crearRamaDesdeEspera = useStore((s) => s.crearRamaDesdeEspera);
   const [abierto, setAbierto] = useState(false);
   const [mensaje, setMensaje] = useState('');
@@ -323,6 +323,8 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
         {reporte.archivos.length > 0 ? <ArchivosPendientes archivos={reporte.archivos} /> : <p className="mt-2 text-[12px] text-faint">Sin cambios pendientes en este reporte.</p>}
       </div>)}
       {abierto &&
+        !crearRama && <HacerCheckinModal tarea={tarea} rama={rama} onClose={cerrar} />}
+      {abierto && crearRama &&
         n !== undefined && n > 0 &&
         portal(
           <Modal
@@ -350,8 +352,6 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
                   onClick={() => {
                     if (crearRama) {
                       if (espera) crearRamaDesdeEspera(espera.id, { titulo: mensaje.trim(), detalles: descripcion.trim(), tipo });
-                    } else {
-                      hacerCheckin(rama, { titulo: mensaje.trim(), descripcion: descripcion.trim(), tipo });
                     }
                     cerrar();
                   }}

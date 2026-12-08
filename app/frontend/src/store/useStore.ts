@@ -460,8 +460,10 @@ interface State {
    * automático. No es un préstamo: el cambio ya es de esta rama. Devuelve null si falló.
    */
   unirEntrantes: (destinoId: string) => Promise<CambiosEntrantes | null>;
-  /** Check-in de los pending changes de una rama sin subtareas (simulado): queda en sus check-ins. */
-  hacerCheckin: (rama: string, campos: { titulo: string; descripcion: string; tipo: TipoTarea }) => void;
+  /** Espera al check-in real y al refresco de los datos antes de permitir otro envío. */
+  checkinEnCurso: boolean;
+  /** Check-in real en Tauri; el navegador conserva la demostración en memoria. */
+  hacerCheckin: (rama: string, campos: { titulo: string; descripcion: string; tipo: TipoTarea }) => Promise<Commit>;
   /**
    * "En espera" (cambios sin check-in hechos directo en la rama de una tarea con subtareas): se
    * convierte en una subtarea con su propia rama (nombre, detalles y tipo) y los cambios pasan a ella.
@@ -1080,12 +1082,33 @@ export const useStore = create<State>((set, get) => {
       return null;
     }
   },
-  hacerCheckin: (rama, { titulo: mensaje, descripcion, tipo }) => {
+  checkinEnCurso: false,
+  hacerCheckin: async (rama, { titulo: mensaje, descripcion, tipo }) => {
+    if (!mensaje.trim()) throw new Error('Escribe el título del check-in.');
+    if (enTauri()) {
+      if (get().checkinEnCurso) throw new Error('Ya hay un check-in en curso.');
+      const contexto = contextoEquipo();
+      set({ checkinEnCurso: true });
+      try {
+        const commit = await api.hacerCheckin(rama, mensaje.trim(), descripcion.trim(), tipo);
+        if (contextoEquipo() === contexto) {
+          set((s) => ({ commits: [...s.commits.filter((c) => c.id !== commit.id), commit] }));
+          await Promise.all([get().cargarCommits(), get().cargarTareas(), get().refrescarRamaWorkspace()]);
+          if (contextoEquipo() === contexto) {
+            get().subirVersionDatos();
+            get().showToast(`Check-in ${commit.hash} en ${rama}`, 'ok');
+          }
+        }
+        return commit;
+      } finally {
+        set({ checkinEnCurso: false });
+      }
+    }
     const s = get();
     const duena = s.tareas.find((t) => t.rama_asociada === rama && !t.eliminada);
-    if (!duena || !mensaje) return;
+    if (!duena) throw new Error('No se encontró la tarea de esta rama.');
     // En una rama con subtareas no se hace check-in: se crea una rama (ver crearRamaDesdeEspera).
-    if (s.tareas.some((t) => t.tarea_padre_id === duena.id && !t.eliminada && !esTareaEnEspera(t))) return;
+    if (s.tareas.some((t) => t.tarea_padre_id === duena.id && !t.eliminada && !esTareaEnEspera(t))) throw new Error('Esta rama tiene subtareas: crea una rama desde sus cambios en espera.');
     const user = s.currentUser();
     const hash = Math.random().toString(16).slice(2, 9).padEnd(7, '0');
     const commit: Commit = {
@@ -1103,6 +1126,7 @@ export const useStore = create<State>((set, get) => {
     set({ commits: [...s.commits, commit], cambiosSinCheckin: sinCheckin });
     set({ tareas: normalizar(get().tareas) });
     get().showToast(`Check-in ${hash} en ${rama}`, 'ok');
+    return commit;
   },
   crearRamaDesdeEspera: (esperaId, { titulo, detalles, tipo }) => {
     const s = get();

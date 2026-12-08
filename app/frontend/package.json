@@ -12,6 +12,7 @@
     "test:usuarios": "node scripts/probar-usuarios.mjs",
     "test:ultimo-proyecto": "node scripts/probar-ultimo-proyecto.mjs",
     "test:pending-changes": "node scripts/probar-pending-changes.mjs",
+    "test:checkin": "node scripts/probar-checkin.mjs",
     "tauri": "cd ../backend && tauri"
   },
   "dependencies": {

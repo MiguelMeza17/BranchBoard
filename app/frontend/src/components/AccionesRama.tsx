@@ -10,6 +10,8 @@ import type { Commit } from '../types';
 import type { Tarea } from '../types';
 import { Avatar } from './primitives';
 import { Icono, IconoEnLinea } from './Icono';
+import { HacerCheckinModal } from './HacerCheckinModal';
+import { enTauri } from '../lib/api';
 
 // Rama de la tarea, arriba en la ventana de detalles: la suya, la de su padre (check-in) o "Sin rama".
 export function RamaDeLaTarea({ tarea }: { tarea: Tarea }) {
@@ -167,7 +169,7 @@ export function CambiosTraidos({ tarea }: { tarea: Tarea }) {
   );
 }
 
-// Acciones de la rama en la ventana de detalles de una tarea (solo frontend, simulado):
+// Acciones de la rama en la ventana de detalles de una tarea:
 // - "Abrir en Unity": cambia el workspace a la rama de la tarea (un check-in usa la de su padre) y
 //   abre Unity ahí.
 // - "Traer cambios": trae a esta rama los cambios de otra rama o check-in del proyecto que esté
@@ -184,6 +186,10 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
   const sinCheckinPorRama = useStore((s) => s.cambiosSinCheckin);
   const rol = useStore((s) => s.currentUser().rol);
   const [editar, setEditar] = useState(false);
+  const [checkin, setCheckin] = useState(false);
+  const checkinEnCurso = useStore((s) => s.checkinEnCurso);
+  const ramaActual = useStore((s) => s.ramaWorkspace);
+  const correo = useStore((s) => s.currentEmail);
   const rama = ramaDeTarea(tarea, tareas);
   const enEspera = esTareaEnEspera(tarea);
   // Traer cambios: en "Por hacer" (ya tomada, con rama) o "En producción" cualquier rol; en "En
@@ -196,6 +202,14 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
     tarea.estado === 'en producción' ||
     (tarea.estado === 'en revisión' && esLider);
   const sinCheckin = rama ? sinCheckinPorRama[rama] ?? 0 : 0;
+  const conHijos = tareas.some((t) => t.tarea_padre_id === tarea.id && !t.eliminada);
+  const motivoNoCheckin = !rama ? 'Esta tarea no tiene rama'
+    : enEspera || conHijos ? 'Esta rama tiene subtareas: crea una rama desde sus cambios en espera'
+    : tarea.estado === 'terminada' ? 'La tarea ya está terminada'
+    : enTauri() && tarea.asignado_a?.toLowerCase() !== correo.toLowerCase() ? 'Solo la persona responsable puede hacer check-in'
+    : enTauri() && ramaActual?.toLowerCase() !== rama.toLowerCase() ? 'Abre esta rama en tu workspace antes de hacer check-in'
+    : sinCheckin === 0 ? 'No hay cambios locales pendientes en esta rama'
+    : undefined;
   const motivoNoTraer = enEspera
     ? 'No se puede traer cambios: esta tarea todavía tiene cambios sin guardar (sin check-in)'
     : rama && !estadoPermite
@@ -220,6 +234,10 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
       >
         <Icono nombre="lapiz" className="h-4 w-4" /> Editar tarea
       </button>
+      <button type="button" className="btn-outline btn-sm" disabled={!!motivoNoCheckin || checkinEnCurso}
+        title={motivoNoCheckin} onClick={() => setCheckin(true)}>
+        ⇡ Hacer check-in
+      </button>
       {/* "En espera" tiene cambios sin guardar (aún no hay check-in): traerle cambios encima no se permite. */}
       <button
         type="button"
@@ -243,6 +261,7 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
         <Icono nombre="unity" className="h-4 w-4" /> Abrir en Unity
       </button>
       {editar && <EditarTareaModal tarea={tarea} onClose={() => setEditar(false)} />}
+      {checkin && rama && <HacerCheckinModal tarea={tarea} rama={rama} onClose={() => setCheckin(false)} />}
       {avisoCheckin && rama && (
         <Modal
           open
@@ -271,7 +290,7 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
         >
           <p className="text-sm leading-relaxed text-text">
             Esta rama tiene <span className="font-semibold text-amber-300">{sinCheckin} {sinCheckin === 1 ? 'cambio' : 'cambios'} sin check-in</span>.
-            Haz el check-in en Unity antes de traer cambios: así tu trabajo queda guardado aparte y lo que traigas
+            Haz el check-in antes de traer cambios: así tu trabajo queda guardado aparte y lo que traigas
             no se mezcla con él.
           </p>
         </Modal>
