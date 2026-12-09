@@ -1081,24 +1081,38 @@ pub async fn eliminar_checkin(
     hash: String,
     confirmacion: String,
 ) -> Resultado<Vec<Commit>> {
+    eliminar_checkin_en(&estado, &tarea_id, &hash, &confirmacion)
+}
+
+/// Versión sin envoltorio Tauri de [`eliminar_checkin`].
+pub fn eliminar_checkin_en(
+    estado: &AppState,
+    tarea_id: &str,
+    hash: &str,
+    confirmacion: &str,
+) -> Resultado<Vec<Commit>> {
     let _mutacion = estado
         .iniciar_cambio_workspace()
         .ok_or_else(|| Error::Validacion("Ya hay una operación de cambios en curso".into()))?;
     // Evita que un polling iniciado antes del borrado vuelva a insertar su snapshot anterior.
-    let _polling = estado.iniciar_polling().ok_or_else(|| {
-        Error::Validacion(
-            "Hay una actualización de Unity en curso. Inténtalo de nuevo en unos segundos.".into(),
-        )
-    })?;
+    // Si la revisión está corriendo, se espera a que termine en vez de fallar (#298).
+    let _polling = estado
+        .esperar_polling(crate::estado::ESPERA_MAXIMA_REVISION)
+        .ok_or_else(|| {
+            Error::Validacion(
+                "La revisión de Unity VC sigue en curso. Vuelve a intentarlo en unos segundos."
+                    .into(),
+            )
+        })?;
     let _operacion = estado.iniciar_operacion();
-    con_checkins_remotos(&estado, "eliminar_checkin", |c, yo, repo| {
+    con_checkins_remotos(estado, "eliminar_checkin", |c, yo, repo| {
         crate::eliminacion_checkins::eliminar(
             c,
             yo.email,
             yo.rol,
-            &tarea_id,
-            &hash,
-            &confirmacion,
+            tarea_id,
+            hash,
+            confirmacion,
             repo,
         )
     })

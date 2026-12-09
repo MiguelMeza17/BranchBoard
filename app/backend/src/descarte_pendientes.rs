@@ -427,9 +427,15 @@ pub fn descartar_en(
     if confirmacion.trim().to_lowercase() != "descartar" {
         return Err(Error::Validacion("Escribe descartar para confirmar".into()));
     }
-    let _polling = estado.iniciar_polling().ok_or_else(|| {
-        Error::Validacion("Hay una actualización en curso. Vuelve a intentarlo.".into())
-    })?;
+    // Si la revisión de Unity VC está corriendo, se espera a que termine (#298).
+    let _polling = estado
+        .esperar_polling(crate::estado::ESPERA_MAXIMA_REVISION)
+        .ok_or_else(|| {
+            Error::Validacion(
+                "La revisión de Unity VC sigue en curso. Vuelve a intentarlo en unos segundos."
+                    .into(),
+            )
+        })?;
     let _operacion = estado.iniciar_operacion();
     let guardado = estado
         .planes_descarte
@@ -741,6 +747,44 @@ mod tests {
             estado.iniciar_polling().is_some(),
             "las guardas se liberan también si la confirmación falla"
         );
+    }
+
+    #[test]
+    fn espera_a_que_termine_la_revision_en_curso() {
+        // #298: con una revisión de Unity VC corriendo, descartar espera a que termine
+        // en vez de fallar con "actualización en curso".
+        let estado = AppState::default();
+        let db = Db::en_memoria().unwrap();
+        db::usuarios::insertar(
+            db.conexion(),
+            &db::usuarios::Usuario {
+                email: AUTOR.into(),
+                nombre: "Prueba".into(),
+                apellido: String::new(),
+                rol: Rol::Desarrollador,
+                fecha_alta: "2026-12-08".into(),
+            },
+        )
+        .unwrap();
+        estado.abrir_proyecto(db);
+        estado.fijar_usuario(Some(AUTOR));
+        let revision = estado.iniciar_polling().unwrap();
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(revision);
+            });
+            let inicio = Instant::now();
+            let error = descartar_en(&estado, "sin-plan", "descartar")
+                .unwrap_err()
+                .to_string();
+            assert!(inicio.elapsed() >= Duration::from_millis(250), "esperó");
+            assert!(
+                error.contains("caducó o ya se usó"),
+                "pasó la espera y siguió con el plan: {error}"
+            );
+        });
+        assert!(estado.iniciar_polling().is_some(), "la guarda se suelta");
     }
 
     #[test]

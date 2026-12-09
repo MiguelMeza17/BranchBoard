@@ -52,6 +52,7 @@ export function DescartarPendientesModal({ tarea, ruta, onClose }: { tarea: Tare
         </>}
         <p>Escribe «descartar» y después pulsa «{etiqueta}».</p>
         {cargando && <p role="status">Comprobando rama, archivos y contenido…</p>}
+        {enviando && <p role="status">Esperando la revisión de Unity VC y descartando…</p>}
         {!cargando && !plan && <button type="button" className="btn-outline btn-sm" onClick={() => setRevision(r => r + 1)}>Volver a comprobar</button>}
       </div>} />,
     document.body

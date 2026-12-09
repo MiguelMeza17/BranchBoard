@@ -11191,4 +11191,89 @@ mod tests {
                 .any(|n| n.tipo == TipoNotificacion::TareaRechazada));
         });
     }
+
+    #[test]
+    #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
+    fn entorno_real_espera_revision_al_descartar_y_eliminar_checkin() {
+        use crate::comandos::eventos::revisar_actualizaciones_en;
+        use crate::comandos::tareas::{eliminar_checkin_en, listar_commits_en, tomar_en};
+        use crate::descarte_pendientes::{descartar_en, preparar_en};
+        use std::time::{Duration, Instant};
+
+        correr_entorno_real("298", |env| {
+            let admin_email = env.admin_fila.email.clone();
+            let tarea = env.crear_tarea(
+                &admin_email,
+                Rol::Administrador,
+                "Tarea espera revision 298",
+            );
+            let tomadas = tomar_en(&env.estado_a, &tarea.id).unwrap();
+            env.registrar_ramas_de(&tomadas);
+
+            // 1) Primer check-in real y modificación local sin check-in.
+            env.commit_real("archivo_298.txt", "contenido v1", "Commit 1 #298");
+            let ruta_archivo = env.ws_ruta.join("archivo_298.txt");
+            std::fs::write(&ruta_archivo, "contenido v2 local").unwrap();
+            let plan = preparar_en(&env.estado_a, &tarea.id, None).unwrap();
+            assert_eq!(plan.archivos.len(), 1);
+
+            // 2) Arranca una revisión real de Unity VC y, mientras está corriendo,
+            //    descartar espera a que termine y ejecuta `cm undo` sin error (#298).
+            let estado = &env.estado_a;
+            let tarea_id = tarea.id.as_str();
+            let plan_id = plan.id.as_str();
+            std::thread::scope(|s| {
+                let hilo_polling =
+                    s.spawn(|| revisar_actualizaciones_en(estado, Some(tarea_id)).unwrap());
+                let inicio_espera = Instant::now();
+                while !estado.polling_en_curso() {
+                    assert!(
+                        inicio_espera.elapsed() < Duration::from_secs(10),
+                        "el polling real no llegó a tomar la guarda"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let res = descartar_en(estado, plan_id, "descartar").unwrap();
+                assert!(res.pendientes.archivos.is_empty());
+                hilo_polling.join().unwrap();
+            });
+            assert_eq!(
+                std::fs::read_to_string(&ruta_archivo).unwrap(),
+                "contenido v1"
+            );
+
+            // 3) Segundo check-in real; se vuelve a /main/dev y se elimina mientras
+            //    otra revisión real de Unity VC está corriendo (#298).
+            env.commit_real("archivo_298_b.txt", "segundo", "Commit 2 #298");
+            revisar_actualizaciones_en(&env.estado_a, Some(&tarea.id)).unwrap();
+            let commits_antes = listar_commits_en(&env.estado_a, Some(&tarea.id)).unwrap();
+            let segundo = commits_antes
+                .iter()
+                .find(|c| c.mensaje.contains("Commit 2 #298"))
+                .expect("segundo check-in en caché")
+                .hash
+                .clone();
+
+            env.volver_a_dev();
+            let estado = &env.estado_a;
+            let tarea_id = tarea.id.as_str();
+            let hash_segundo = segundo.as_str();
+            std::thread::scope(|s| {
+                let hilo_polling =
+                    s.spawn(|| revisar_actualizaciones_en(estado, Some(tarea_id)).unwrap());
+                let inicio_espera = Instant::now();
+                while !estado.polling_en_curso() {
+                    assert!(
+                        inicio_espera.elapsed() < Duration::from_secs(10),
+                        "el polling real no llegó a tomar la guarda"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let restantes =
+                    eliminar_checkin_en(estado, tarea_id, hash_segundo, "eliminar").unwrap();
+                assert!(!restantes.iter().any(|c| c.hash == hash_segundo));
+                hilo_polling.join().unwrap();
+            });
+        });
+    }
 }

@@ -60,7 +60,7 @@ export function EliminarCheckinBoton({ commit, tarea }: { commit: Commit; tarea:
         <ConfirmLock open onClose={cerrar} onConfirm={() => void confirmar()} title={titulo}
           palabra="eliminar" confirmLabel="Eliminar" tone="danger" ocupado={enviando} error={error}
           bloqueado={!plan || cargando || !!motivo || (operando && !enviando)}
-          description={<><b>{plan?.titulo ?? commit.mensaje}</b><p className="mt-2">Se eliminará el check-in {commit.hash} de la rama {plan?.rama ?? tarea.rama_asociada}. Se perderán los cambios guardados en él. Esta acción no se puede deshacer.</p><p className="mt-2">Escribe «eliminar» y después pulsa «Eliminar».</p>{cargando && <p role="status" className="mt-2">Comprobando el check-in en Unity…</p>}</>} />,
+          description={<><b>{plan?.titulo ?? commit.mensaje}</b><p className="mt-2">Se eliminará el check-in {commit.hash} de la rama {plan?.rama ?? tarea.rama_asociada}. Se perderán los cambios guardados en él. Esta acción no se puede deshacer.</p><p className="mt-2">Escribe «eliminar» y después pulsa «Eliminar».</p>{cargando && <p role="status" className="mt-2">Comprobando el check-in en Unity…</p>}{enviando && <p role="status" className="mt-2">Esperando la revisión de Unity VC y eliminando…</p>}</>} />,
         document.body)}
     </span>
   );

@@ -3,12 +3,19 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use crate::db::Db;
 use crate::error::{Error, Resultado};
 use crate::identidad::acceso::RepoUnityVc;
 use crate::identidad::permisos::{self, Acceso, UsuarioActual};
 use crate::modelo::normalizar_email;
+
+/// Cuánto espera una acción del usuario (descartar pendientes, eliminar check-in) a que
+/// termine la revisión de Unity VC en curso antes de rendirse (#298).
+pub const ESPERA_MAXIMA_REVISION: Duration = Duration::from_secs(30);
+/// Cada cuánto se vuelve a mirar si la revisión ya terminó.
+const INTERVALO_ESPERA_REVISION: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Default)]
 pub struct AppState {
@@ -148,6 +155,31 @@ impl AppState {
             .map(|_| GuardaPolling { estado: self })
     }
 
+    /// Como [`iniciar_polling`](Self::iniciar_polling), pero si hay una revisión en curso
+    /// espera a que termine (hasta `maximo`) en vez de fallar en el acto (#298). Lo usan las
+    /// acciones que el usuario confirma a mano: la revisión se dispara cada 15 s y al volver
+    /// el foco a la ventana, así que chocar con ella es lo normal. La exclusión no cambia: la
+    /// acción nunca corre a la vez que una revisión, y el polling automático se salta su turno
+    /// mientras la acción tiene la guarda. `None` si se agotó la espera.
+    pub fn esperar_polling(&self, maximo: Duration) -> Option<GuardaPolling<'_>> {
+        let inicio = Instant::now();
+        loop {
+            if let Some(guarda) = self.iniciar_polling() {
+                return Some(guarda);
+            }
+            let transcurrido = inicio.elapsed();
+            if transcurrido >= maximo {
+                return None;
+            }
+            std::thread::sleep(INTERVALO_ESPERA_REVISION.min(maximo - transcurrido));
+        }
+    }
+
+    #[cfg(test)]
+    pub fn polling_en_curso(&self) -> bool {
+        self.en_polling.load(Ordering::SeqCst)
+    }
+
     pub fn iniciar_cambio_workspace(&self) -> Option<GuardaCambioWorkspace<'_>> {
         self.cambiando_workspace
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -216,6 +248,45 @@ mod tests {
             estado.iniciar_sincronizacion().is_some(),
             "al terminar se puede otra vez"
         );
+    }
+
+    #[test]
+    fn esperar_polling_espera_a_que_termine_la_revision() {
+        let estado = AppState::default();
+        let revision = estado.iniciar_polling().unwrap();
+        std::thread::scope(|s| {
+            s.spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(revision);
+            });
+            let inicio = Instant::now();
+            let guarda = estado.esperar_polling(Duration::from_secs(5));
+            assert!(guarda.is_some(), "toma el turno cuando la revisión termina");
+            assert!(inicio.elapsed() >= Duration::from_millis(250), "esperó");
+            assert!(
+                estado.iniciar_polling().is_none(),
+                "mientras la acción tiene la guarda, el polling se salta su turno"
+            );
+        });
+        assert!(estado.iniciar_polling().is_some(), "la guarda se suelta");
+    }
+
+    #[test]
+    fn esperar_polling_se_rinde_si_la_revision_no_termina() {
+        let estado = AppState::default();
+        let _revision = estado.iniciar_polling().unwrap();
+        let inicio = Instant::now();
+        assert!(estado.esperar_polling(Duration::from_millis(200)).is_none());
+        assert!(inicio.elapsed() >= Duration::from_millis(200));
+        assert!(inicio.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn esperar_polling_sin_revision_entra_en_el_acto() {
+        let estado = AppState::default();
+        let inicio = Instant::now();
+        assert!(estado.esperar_polling(Duration::from_secs(5)).is_some());
+        assert!(inicio.elapsed() < Duration::from_millis(100));
     }
 
     #[test]
