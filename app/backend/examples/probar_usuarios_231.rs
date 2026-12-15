@@ -85,14 +85,14 @@ fn base(proyecto: &str, correo: &str, rol: Rol) -> AppState {
 fn datos_prueba(ensayo: State<'_, Ensayo>) -> Value {
     json!({"a":ensayo.correo_a,"b":ensayo.correo_b,"invitado":ensayo.invitado,"proyecto":ensayo.proyecto})
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn listar_usuarios(
     estado: State<'_, AppState>,
     ensayo: State<'_, Ensayo>,
 ) -> Resultado<Vec<UsuarioVisible>> {
     usuarios::listar_en(&estado, &ensayo.a)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn crear_usuario(
     estado: State<'_, AppState>,
     ensayo: State<'_, Ensayo>,
@@ -102,7 +102,7 @@ fn crear_usuario(
     let u = usuarios::crear_en(&estado, &ensayo.a, &email, rol)?;
     Ok(json!({"email":u.email,"rol":u.rol}))
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn cambiar_rol(
     estado: State<'_, AppState>,
     ensayo: State<'_, Ensayo>,
@@ -111,7 +111,7 @@ fn cambiar_rol(
 ) -> Resultado<()> {
     usuarios::cambiar_rol_en(&estado, &ensayo.a, &email, rol)
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn eliminar_usuario(
     estado: State<'_, AppState>,
     ensayo: State<'_, Ensayo>,

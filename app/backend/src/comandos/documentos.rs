@@ -2,6 +2,7 @@
 //! el proyecto ya está en el servidor (#242); si no, pide vincularlo primero (#244).
 
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "windows"))]
 use std::process::Command;
 
 use tauri::State;
@@ -65,7 +66,9 @@ pub fn listar_documentos_en(estado: &AppState) -> Resultado<Vec<Documento>> {
 }
 
 /// Sube archivos locales al proyecto y publica el evento (#120, #242).
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn subir_documentos(
     estado: State<'_, AppState>,
     archivos: Vec<String>,
@@ -113,7 +116,9 @@ pub fn aprobar_documento_en(estado: &AppState, id: &str) -> Resultado<Documento>
 }
 
 /// Elimina un documento del proyecto y su archivo (Líder o Administrador, #120, #242).
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn eliminar_documento(estado: State<'_, AppState>, id: String) -> Resultado<Documento> {
     eliminar_documento_en(&estado, &id)
 }
@@ -151,7 +156,9 @@ pub fn resolver_documento_en(estado: &AppState, id: &str) -> Resultado<PathBuf> 
 }
 
 /// Abre el documento con la aplicación predeterminada del sistema (local, #120).
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn abrir_documento(estado: State<'_, AppState>, id: String) -> Resultado<()> {
     let ruta = resolver_documento_en(&estado, &id)?;
     abrir_en_sistema(&ruta)
@@ -160,14 +167,7 @@ pub fn abrir_documento(estado: State<'_, AppState>, id: String) -> Resultado<()>
 fn abrir_en_sistema(ruta: &Path) -> Resultado<()> {
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        Command::new("cmd")
-            .args(["/C", "start", ""])
-            .arg(ruta)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()?;
-        Ok(())
+        abrir_con_shell_execute(&sin_prefijo_verbatim(ruta))
     }
     #[cfg(target_os = "macos")]
     {
@@ -178,5 +178,102 @@ fn abrir_en_sistema(ruta: &Path) -> Resultado<()> {
     {
         Command::new("xdg-open").arg(ruta).spawn()?;
         Ok(())
+    }
+}
+
+/// Abre `ruta` con su programa predeterminado por `ShellExecuteW`, sin pasar por `cmd`: ningún
+/// carácter de la ruta (`&`, `^`, `%`, `!`…) se interpreta, ni en el nombre ni en la carpeta del
+/// proyecto (antes `cmd /C start` ejecutaba lo que viniera después de un `&`).
+#[cfg(target_os = "windows")]
+fn abrir_con_shell_execute(ruta: &Path) -> Resultado<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    };
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    const SW_SHOWNORMAL: i32 = 1;
+
+    let archivo: Vec<u16> = ruta.as_os_str().encode_wide().chain(Some(0)).collect();
+    let verbo: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
+    // SAFETY: las dos cadenas son UTF-16 terminadas en 0 y viven hasta que vuelve la llamada; los
+    // demás punteros nulos están permitidos. Windows pide COM iniciado en el hilo para ShellExecute.
+    let codigo = unsafe {
+        let com = CoInitializeEx(
+            std::ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        );
+        let r = ShellExecuteW(
+            std::ptr::null_mut(),
+            verbo.as_ptr(),
+            archivo.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        ) as isize;
+        if com >= 0 {
+            CoUninitialize();
+        }
+        r
+    };
+    // ShellExecuteW devuelve un valor mayor que 32 si pudo abrirlo.
+    if codigo <= 32 {
+        return Err(Error::Interno(format!(
+            "Windows no pudo abrir el documento (código {codigo})"
+        )));
+    }
+    Ok(())
+}
+
+/// `fs::canonicalize` da rutas `\\?\C:\…`, que algunos programas no saben abrir: se quita el
+/// prefijo (`\\?\UNC\servidor\…` queda `\\servidor\…`).
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn sin_prefijo_verbatim(ruta: &Path) -> PathBuf {
+    let texto = ruta.to_string_lossy();
+    if let Some(resto) = texto.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{resto}"))
+    } else if let Some(resto) = texto.strip_prefix(r"\\?\") {
+        PathBuf::from(resto)
+    } else {
+        ruta.to_path_buf()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quita_el_prefijo_verbatim_de_canonicalize() {
+        assert_eq!(
+            sin_prefijo_verbatim(Path::new(r"\\?\C:\Proyectos\R&D\D-1.pdf")),
+            PathBuf::from(r"C:\Proyectos\R&D\D-1.pdf")
+        );
+        assert_eq!(
+            sin_prefijo_verbatim(Path::new(r"\\?\UNC\servidor\equipo\D-1.pdf")),
+            PathBuf::from(r"\\servidor\equipo\D-1.pdf")
+        );
+        assert_eq!(
+            sin_prefijo_verbatim(Path::new(r"C:\Juan!\D-1.pdf")),
+            PathBuf::from(r"C:\Juan!\D-1.pdf")
+        );
+    }
+
+    /// Manual: abre de verdad un `.txt` (se ve una ventana del editor) dentro de una carpeta con
+    /// `& ! % ^` y espacios, por la misma ruta canónica que usa `abrir_documento`. Con `cmd /C start`
+    /// esa carpeta se cortaba en el `&`; con `ShellExecuteW` se abre tal cual.
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore]
+    fn entorno_real_abrir_documento_en_carpeta_con_caracteres_de_cmd() {
+        let dir = tempfile::tempdir().unwrap();
+        let carpeta = dir.path().join("R&D Juan! 100% ^x");
+        std::fs::create_dir_all(&carpeta).unwrap();
+        let archivo = carpeta.join("D-0a1b2c.txt");
+        std::fs::write(&archivo, "BranchBoard: prueba de abrir documento").unwrap();
+        let canonica = std::fs::canonicalize(&archivo).unwrap();
+        abrir_en_sistema(&canonica).unwrap();
+        // El editor necesita leer el archivo antes de que se borre la carpeta temporal.
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert!(abrir_en_sistema(&carpeta.join("no-existe.txt")).is_err());
     }
 }

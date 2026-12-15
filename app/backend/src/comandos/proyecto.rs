@@ -27,7 +27,9 @@ pub async fn eliminar_proyecto(
 }
 
 /// El nombre y la imagen del proyecto abierto.
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn obtener_configuracion_proyecto(
     estado: State<'_, AppState>,
 ) -> Resultado<ConfiguracionProyecto> {
@@ -97,7 +99,9 @@ pub fn actualizar_configuracion_proyecto_en(
 
 /// Pone la imagen elegida (PNG, JPG o WebP) como imagen del proyecto, en 256×256.
 /// Devuelve la imagen nueva como `data:image/png;base64,…`.
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn subir_imagen_proyecto(estado: State<'_, AppState>, ruta: String) -> Resultado<String> {
     subir_imagen_proyecto_en(&estado, &ruta)
 }

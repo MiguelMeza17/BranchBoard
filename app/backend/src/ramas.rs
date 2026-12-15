@@ -12,7 +12,9 @@
 //! - Crear la rama va por la API REST (no necesita workspace); cambiar de rama
 //!   (`cm switch`) va por `cm`, en el workspace de quien trabaja.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 use crate::cm::lectura::{rama_actual_workspace, EstadoWorkspace};
 use crate::cm::Comando;
@@ -952,8 +954,34 @@ pub fn archivos_changeset(
     if let Some(ws) = workspace {
         cmd = cmd.en(ws);
     }
+    let clave = (repo_cm.to_string(), changeset);
+    if let Some(ya) = cache_archivos_changeset()
+        .lock()
+        .ok()
+        .and_then(|c| c.get(&clave).cloned())
+    {
+        return Ok(ya);
+    }
     let salida = cmd.exigir_exito(estado)?;
-    Ok(parsear_archivos_diff(&salida))
+    let archivos = parsear_archivos_diff(&salida);
+    if let Ok(mut cache) = cache_archivos_changeset().lock() {
+        if cache.len() >= MAX_CACHE_ARCHIVOS_CHANGESET {
+            cache.clear();
+        }
+        cache.insert(clave, archivos.clone());
+    }
+    Ok(archivos)
+}
+
+/// Lo que tocó un changeset no cambia nunca (los números no se reusan en el repositorio), así que
+/// se guarda en memoria: el polling de cada 15 s lo pedía otra vez por cada préstamo vigente y
+/// cada `cm diff` es un subproceso.
+type CacheArchivosChangeset = HashMap<(String, i64), Vec<String>>;
+const MAX_CACHE_ARCHIVOS_CHANGESET: usize = 4096;
+
+fn cache_archivos_changeset() -> &'static Mutex<CacheArchivosChangeset> {
+    static CACHE: OnceLock<Mutex<CacheArchivosChangeset>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Restaura `archivos_tocados` de la rama `rama_destino` a su revisión exacta en `cs_merge`
@@ -1090,29 +1118,41 @@ pub fn eliminar_cambios_ajenos_workspace(
         .or(actual.changeset))
 }
 
+/// Todos los merges del repositorio en **una** llamada a `cm` (`{srcbranch}|{type}|{srcchangeset}|{dstbranch}`).
+/// El polling pedía un `cm find merge` por cada tarea activa (~1,5–2 s cada uno, verificado contra
+/// BranchBoard-Pruebas): con varias tareas la vuelta duraba más que el intervalo de 15 s. Se lee una
+/// vez y cada tarea busca lo suyo con [`ultimo_merge_en`].
+pub fn merges_del_repo(estado: &AppState, repo_cm: &str) -> Resultado<String> {
+    Comando::cm()
+        .args(["find", "merge"])
+        .arg(format!("on repository '{repo_cm}'"))
+        .args([
+            "--format={srcbranch}|{type}|{srcchangeset}|{dstbranch}",
+            "--nototal",
+        ])
+        .exigir_exito(estado)
+}
+
 /// Último changeset de `rama` que se unió con un merge real (`merge`, nunca préstamos
 /// `cherrypick`) hacia `rama_padre` en Unity VC (`cm find merge`, #104). `None` si nunca se unió.
 /// La rama está cerrada solo si ese changeset es su último check-in (#283): si después siguió
 /// recibiendo trabajo, no.
-pub fn ultimo_merge_hacia_padre(
-    estado: &AppState,
-    repo_cm: &str,
-    rama: &str,
-    rama_padre: &str,
-) -> Resultado<Option<i64>> {
+///
+/// Trabaja sobre la salida de [`merges_del_repo`].
+pub fn ultimo_merge_en(merges: &str, rama: &str, rama_padre: &str) -> Option<i64> {
     let rama = rama.trim().trim_end_matches('/');
-    let rama_padre = rama_padre.trim().trim_end_matches('/');
     if !rama.starts_with(&format!("{RAMA_DEV}/")) {
-        return Ok(None);
+        return None;
     }
-    let salida = Comando::cm()
-        .args(["find", "merge"])
-        .arg(format!(
-            "where srcbranch='br:{rama}' on repository '{repo_cm}'"
-        ))
-        .args(["--format={type}|{srcchangeset}|{dstbranch}", "--nototal"])
-        .exigir_exito(estado)?;
-    Ok(parsear_ultimo_merge(&salida, rama_padre))
+    let de_la_rama: String = merges
+        .lines()
+        .filter_map(|linea| {
+            let (src, resto) = linea.split_once('|')?;
+            let src = src.trim().trim_start_matches("br:").trim_end_matches('/');
+            src.eq_ignore_ascii_case(rama).then(|| format!("{resto}\n"))
+        })
+        .collect();
+    parsear_ultimo_merge(&de_la_rama, rama_padre)
 }
 
 fn parsear_ultimo_merge(salida: &str, rama_padre: &str) -> Option<i64> {
@@ -1721,6 +1761,36 @@ mod tests {
             parsear_ultimo_merge("merge|3|br:/main/dev/\nmerge|9|br:/main/dev\n", "/main/dev"),
             Some(9)
         );
+    }
+
+    #[test]
+    fn el_ultimo_merge_sale_de_la_lista_de_todo_el_repo() {
+        // Salida real de `merges_del_repo` en BranchBoard-Pruebas, más casos inventados de borde.
+        let todos = "br:/main/dev/T-101|merge|1|br:/main/dev\n\
+                     br:/main/dev/T-102|merge|3|br:/main/dev\n\
+                     br:/main/dev/T-104|merge|7|br:/main/dev\n\
+                     br:/main/dev/T-104|merge|9|br:/main/dev\n\
+                     br:/main/dev/T-104/Sub|merge|11|br:/main/dev/T-104\n\
+                     br:/main/dev/T-105|cherrypick|12|br:/main/dev\n";
+        assert_eq!(
+            ultimo_merge_en(todos, "/main/dev/T-101", "/main/dev"),
+            Some(1)
+        );
+        assert_eq!(
+            ultimo_merge_en(todos, "/main/dev/t-104/", "/main/dev"),
+            Some(9)
+        );
+        assert_eq!(
+            ultimo_merge_en(todos, "/main/dev/T-104/Sub", "/main/dev/T-104"),
+            Some(11)
+        );
+        assert_eq!(
+            ultimo_merge_en(todos, "/main/dev/T-104/Sub", "/main/dev"),
+            None
+        );
+        assert_eq!(ultimo_merge_en(todos, "/main/dev/T-105", "/main/dev"), None);
+        assert_eq!(ultimo_merge_en(todos, "/main/dev/T-103", "/main/dev"), None);
+        assert_eq!(ultimo_merge_en(todos, "/main/otra", "/main"), None);
     }
 
     #[test]

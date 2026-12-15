@@ -511,7 +511,9 @@ pub fn eliminar_definitivamente_en(estado: &AppState, id: &str) -> Resultado<Vec
 
 /// Lista los cambios sin check-in del workspace (`cm status`) indicando si el workspace
 /// apunta a `rama` (guardia de rama, #105).
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn cambios_pendientes(
     estado: State<'_, AppState>,
     rama: Option<String>,

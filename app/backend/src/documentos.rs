@@ -83,7 +83,13 @@ struct PayloadIdDocumento {
 
 fn validar_ruta_interna(ruta: &str) -> Resultado<String> {
     let limpia = ruta.trim();
-    if limpia.is_empty() || limpia.contains('/') || limpia.contains('\\') {
+    // La ruta interna la genera la app (`D-<hex>.<ext>`), pero también llega en eventos de otros
+    // miembros: solo se aceptan letras, números, `-`, `_` y `.` (sin `&`, `^`, `%`… que `cmd`
+    // interpretaría al abrir el documento, ver `comandos::documentos::abrir_en_sistema`).
+    let caracteres_validos = limpia
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if limpia.is_empty() || limpia.len() > 128 || !caracteres_validos || limpia.starts_with('.') {
         return Err(Error::Validacion(
             "Ruta interna de documento no válida".into(),
         ));
@@ -662,6 +668,31 @@ mod tests {
     const DEV: &str = "dev@estudio.com";
     const AHORA: &str = "2026-11-16T10:00:00.000Z";
     const HOY: &str = "2026-11-16";
+
+    #[test]
+    fn la_ruta_interna_no_acepta_caracteres_que_cmd_interpreta() {
+        assert!(validar_ruta_interna("D-0a1b2c.pdf").is_ok());
+        assert!(validar_ruta_interna("D-0a1b2c").is_ok());
+        for mala in [
+            "D-x&calc.exe",
+            "D-x|calc",
+            "D-%PATH%.txt",
+            "D-x^y",
+            "D-x>y",
+            "D-x y.txt",
+            ".oculto",
+            "..",
+            "sub/a.txt",
+            "a\\b",
+            "",
+        ] {
+            assert!(
+                validar_ruta_interna(mala).is_err(),
+                "debió rechazar {mala:?}"
+            );
+        }
+        assert!(validar_ruta_interna(&"a".repeat(129)).is_err());
+    }
 
     struct Escenario {
         tmp: TempDir,
