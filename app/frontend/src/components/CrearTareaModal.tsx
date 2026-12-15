@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TIPOS_TAREA, type Rol, type Sprint, type TipoTarea } from '../types';
 import { tipoMeta } from '../lib/ui';
+import { inferirTipo } from '../lib/inferirTipo';
 import { esLiderOAdmin } from '../lib/permisos';
 import { Modal } from './Modal';
 import { Icono } from './Icono';
@@ -53,7 +54,10 @@ export function CrearTareaModal({
 
   const [titulo, setTitulo] = useState('');
   const [detalles, setDetalles] = useState('');
-  const [tipo, setTipo] = useState<TipoTarea>(tipoFijo ?? 'Scripting');
+  // Mientras no se elija a mano, el tipo se deduce del título y los detalles (#297); sin pistas, Scripting.
+  const [tipoElegido, setTipoElegido] = useState<TipoTarea | null>(null);
+  const deducido = tipoFijo || tipoElegido ? null : inferirTipo(titulo, detalles);
+  const tipo: TipoTarea = tipoFijo ?? tipoElegido ?? deducido?.tipo ?? 'Scripting';
   const [subtareas, setSubtareas] = useState<SubtareaEntry[]>([]);
   const subUidRef = useRef(0);
   const [conFecha, setConFecha] = useState(false);
@@ -197,14 +201,24 @@ export function CrearTareaModal({
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
-                <label className="label">Tipo</label>
+                <label className="label flex items-center gap-1.5">
+                  Tipo
+                  {deducido && (
+                    <span
+                      className="chip border border-border bg-surface-2 px-1.5 py-0 text-[10px] text-faint"
+                      title={`«${deducido.palabra}»`}
+                    >
+                      auto
+                    </span>
+                  )}
+                </label>
                 {tipoFijo ? (
                   <div className="input flex items-center gap-1.5 bg-surface-3 text-muted">
                     <Icono nombre={tipoMeta[tipoFijo].icono} className="h-4 w-4" color={tipoMeta[tipoFijo].color} />
                     {tipoFijo}
                   </div>
                 ) : (
-                  <select className="input" value={tipo} onChange={(e) => setTipo(e.target.value as TipoTarea)}>
+                  <select className="input" value={tipo} onChange={(e) => setTipoElegido(e.target.value as TipoTarea)}>
                     {TIPOS_TAREA.map((tp) => (
                       <option key={tp} value={tp}>{tp}</option>
                     ))}

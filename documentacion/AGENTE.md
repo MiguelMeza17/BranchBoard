@@ -53,6 +53,12 @@ Explicaciones que el agente debería poder dar (diseño en [FRONTEND.md](./FRONT
 
 - **¿Por qué me sale un aviso rojo arriba?** Tu workspace está en `main`, `dev` o en la rama de otra persona, y tienes cambios ahí (sin check-in, o un check-in tuyo reciente). No se borró nada: el aviso es para que te cambies a la rama de tu tarea antes de seguir. Si el cambio ya quedó en otra rama, se puede llevar a la tuya con "Mover cambios entre ramas".
 
+### Nueva tarea: tipo "auto" (#297)
+
+- **¿Qué significa el "auto" junto a Tipo?** BranchBoard dedujo el tipo por las palabras del título (y de los detalles). Por ejemplo, "corrección" o "arreglar" → Corrección; "ajustes" o "retocar" → Ajustes; "modelo" o "fbx" → Modelado 3D; "sonido" → Audio. Pasa el cursor por encima para ver qué palabra lo decidió.
+- **¿Y si no es el tipo correcto?** Elige otro en el selector: desde ahí se respeta tu elección y deja de deducirse.
+- **¿Por qué quedó en Scripting?** El título no tenía ninguna palabra clave; Scripting es el tipo por defecto.
+
 ### Usuarios
 
 Textos que estaban en pantalla y se quitaron:
