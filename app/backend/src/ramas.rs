@@ -12,7 +12,9 @@
 //! - Crear la rama va por la API REST (no necesita workspace); cambiar de rama
 //!   (`cm switch`) va por `cm`, en el workspace de quien trabaja.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 use crate::cm::lectura::{rama_actual_workspace, EstadoWorkspace};
 use crate::cm::Comando;
@@ -952,8 +954,34 @@ pub fn archivos_changeset(
     if let Some(ws) = workspace {
         cmd = cmd.en(ws);
     }
+    let clave = (repo_cm.to_string(), changeset);
+    if let Some(ya) = cache_archivos_changeset()
+        .lock()
+        .ok()
+        .and_then(|c| c.get(&clave).cloned())
+    {
+        return Ok(ya);
+    }
     let salida = cmd.exigir_exito(estado)?;
-    Ok(parsear_archivos_diff(&salida))
+    let archivos = parsear_archivos_diff(&salida);
+    if let Ok(mut cache) = cache_archivos_changeset().lock() {
+        if cache.len() >= MAX_CACHE_ARCHIVOS_CHANGESET {
+            cache.clear();
+        }
+        cache.insert(clave, archivos.clone());
+    }
+    Ok(archivos)
+}
+
+/// Lo que tocó un changeset no cambia nunca (los números no se reusan en el repositorio), así que
+/// se guarda en memoria: el polling de cada 15 s lo pedía otra vez por cada préstamo vigente y
+/// cada `cm diff` es un subproceso.
+type CacheArchivosChangeset = HashMap<(String, i64), Vec<String>>;
+const MAX_CACHE_ARCHIVOS_CHANGESET: usize = 4096;
+
+fn cache_archivos_changeset() -> &'static Mutex<CacheArchivosChangeset> {
+    static CACHE: OnceLock<Mutex<CacheArchivosChangeset>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Restaura `archivos_tocados` de la rama `rama_destino` a su revisión exacta en `cs_merge`
