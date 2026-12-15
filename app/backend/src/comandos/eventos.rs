@@ -22,7 +22,9 @@ use crate::tareas::{self, AlertaRamaAjena, AutorTarea, InfoDobleToma};
 /// El frontend lo llama al entrar al proyecto, al volver a primer plano y cada 2 minutos; además el
 /// backend consulta el servidor cada 5 s (ver `lib.rs`). Si ya hay una sincronización en curso, no hace
 /// nada. Hasta #244 también leía `ops/` de la carpeta compartida.
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn sincronizar_eventos(estado: State<'_, AppState>) -> Resultado<ResumenSincronizacion> {
     let yo = estado.exigir_permiso("sincronizar_eventos")?;
     let Some(_escaneo) = estado.iniciar_sincronizacion() else {

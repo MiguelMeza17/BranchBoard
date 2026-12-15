@@ -68,7 +68,9 @@ fn solo_con_servidor() -> Error {
 }
 
 /// Todos los del proyecto. Sin correos para quien no es Líder ni Administrador.
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn listar_usuarios(estado: State<'_, AppState>) -> Resultado<Vec<UsuarioVisible>> {
     listar_en(
         &estado,
@@ -103,7 +105,9 @@ pub fn listar_en<L: Llavero>(
     estado.con_db(|db| equipo::listar_para(db.conexion(), yo.rol, Some(&yo.email)))
 }
 
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn crear_usuario(estado: State<'_, AppState>, email: String, rol: Rol) -> Resultado<Usuario> {
     crear_en(
         &estado,
@@ -125,7 +129,9 @@ pub fn crear_en<L: Llavero>(
     .unwrap_or_else(|| Err(solo_con_servidor()))
 }
 
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn cambiar_rol(estado: State<'_, AppState>, email: String, rol: Rol) -> Resultado<()> {
     cambiar_rol_en(
         &estado,
@@ -148,7 +154,9 @@ pub fn cambiar_rol_en<L: Llavero>(
 }
 
 /// Lo quita del proyecto (pierde el acceso de inmediato) o cancela su invitación.
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn eliminar_usuario(estado: State<'_, AppState>, email: String) -> Resultado<()> {
     eliminar_en(
         &estado,

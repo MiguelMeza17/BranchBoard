@@ -65,7 +65,9 @@ pub fn listar_documentos_en(estado: &AppState) -> Resultado<Vec<Documento>> {
 }
 
 /// Sube archivos locales al proyecto y publica el evento (#120, #242).
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn subir_documentos(
     estado: State<'_, AppState>,
     archivos: Vec<String>,
@@ -113,7 +115,9 @@ pub fn aprobar_documento_en(estado: &AppState, id: &str) -> Resultado<Documento>
 }
 
 /// Elimina un documento del proyecto y su archivo (Líder o Administrador, #120, #242).
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn eliminar_documento(estado: State<'_, AppState>, id: String) -> Resultado<Documento> {
     eliminar_documento_en(&estado, &id)
 }
@@ -151,7 +155,9 @@ pub fn resolver_documento_en(estado: &AppState, id: &str) -> Resultado<PathBuf> 
 }
 
 /// Abre el documento con la aplicación predeterminada del sistema (local, #120).
-#[tauri::command]
+// Red o `cm`: corre en un hilo aparte para no congelar la ventana (un comando síncrono de Tauri
+// corre en el hilo principal).
+#[tauri::command(async)]
 pub fn abrir_documento(estado: State<'_, AppState>, id: String) -> Resultado<()> {
     let ruta = resolver_documento_en(&estado, &id)?;
     abrir_en_sistema(&ruta)
