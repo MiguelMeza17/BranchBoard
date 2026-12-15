@@ -157,9 +157,25 @@ pub fn abrir_documento(estado: State<'_, AppState>, id: String) -> Resultado<()>
     abrir_en_sistema(&ruta)
 }
 
+/// `cmd` interpreta estos caracteres aunque vayan como argumento aparte: una ruta con ellos
+/// podría ejecutar otro comando al abrir el documento.
+fn ruta_segura_para_cmd(ruta: &Path) -> bool {
+    !ruta.to_string_lossy().chars().any(|c| {
+        matches!(
+            c,
+            '&' | '|' | '<' | '>' | '^' | '%' | '!' | '"' | '\n' | '\r'
+        )
+    })
+}
+
 fn abrir_en_sistema(ruta: &Path) -> Resultado<()> {
     #[cfg(target_os = "windows")]
     {
+        if !ruta_segura_para_cmd(ruta) {
+            return Err(crate::error::Error::Validacion(
+                "La ruta del documento tiene caracteres no permitidos".into(),
+            ));
+        }
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         Command::new("cmd")
