@@ -369,6 +369,9 @@ pub fn revisar_actualizaciones_en(
     if !candidatas.is_empty() {
         let cliente = conectar(estado, &LlaveroSistema, &yo.email, &repo.org)?;
         let repo_cm = format!("{}@{}@unity", repo.repo, repo.org);
+        // Una sola llamada a `cm` para los merges de todas las tareas (antes, una por tarea). Si
+        // falla, ninguna se da por cerrada en esta vuelta, igual que antes con cada error.
+        let merges = ramas::merges_del_repo(estado, &repo_cm).ok();
         for (id, rama, ultimo_cs, rama_padre, piso_prestamos) in candidatas {
             let changesets = cliente
                 .changesets_de_rama(&repo.repo, &rama)?
@@ -376,9 +379,9 @@ pub fn revisar_actualizaciones_en(
             // Cerrada solo si después del merge no hubo trabajo (#283): ni check-ins ni cambios
             // sin check-in en esta PC. Si no, una rama unida a dev y que se sigue usando se
             // cerraría en cada vuelta.
-            let ultimo_merge =
-                ramas::ultimo_merge_hacia_padre(estado, &repo_cm, &rama, &rama_padre)
-                    .unwrap_or(None);
+            let ultimo_merge = merges
+                .as_deref()
+                .and_then(|m| ramas::ultimo_merge_en(m, &rama, &rama_padre));
             let con_pendientes_aqui = !pendientes_ws.is_empty()
                 && resumen
                     .rama_actual
