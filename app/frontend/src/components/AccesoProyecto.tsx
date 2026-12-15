@@ -143,11 +143,12 @@ export function AccesoProyecto() {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 overflow-y-auto bg-surface p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <FondoRamas />
-      <div className="mb-10 flex items-baseline text-5xl font-bold tracking-tight [filter:drop-shadow(0_6px_18px_rgba(74,222,128,0.35))_drop-shadow(0_2px_4px_rgba(0,0,0,0.9))]">
+      <div className="aparece mb-10 flex items-baseline text-5xl font-bold tracking-tight [filter:drop-shadow(0_6px_18px_rgba(74,222,128,0.35))_drop-shadow(0_2px_4px_rgba(0,0,0,0.9))]">
         <span className="text-text">Branch</span>
         <span className="text-green-400">Board</span>
       </div>
-      <div className="card flex w-full max-w-lg flex-col gap-5 p-8">
+      {/* key: cada paso (login, registro, workspaces…) entra con un fundido y una leve subida. */}
+      <div key={paso} className="aparece card flex w-full max-w-lg flex-col gap-5 p-8 [animation-delay:60ms]">
         {paso !== 'inicio' && paso !== 'registro' && paso !== 'recuperar' && (
           <div className="flex justify-end">
             <button
@@ -485,7 +486,7 @@ function PasoLogin({
           }}
         />
         {verRecientes && sugeridos.length > 0 && (
-          <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-border bg-surface-2 py-1 shadow-pop">
+          <div className="absolute inset-x-0 top-full z-20 mt-1 origin-top animate-scale-in overflow-hidden rounded-lg border border-border bg-surface-2 py-1 shadow-pop">
             <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-faint">Usados en este equipo</div>
             {sugeridos.map((c) => (
               <div key={c} className="group flex items-center hover:bg-surface-3">
@@ -545,7 +546,14 @@ function PasoLogin({
         disabled={enviando}
         className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
       >
-        {enviando ? 'Ingresando…' : 'Ingresar'}
+        {enviando ? (
+          <span className="inline-flex items-center justify-center gap-2">
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-hidden="true" />
+            Ingresando…
+          </span>
+        ) : (
+          'Ingresar'
+        )}
       </button>
       <div className="flex items-center gap-3 text-[11px] uppercase tracking-wide text-faint">
         <span className="h-px flex-1 bg-border" />o<span className="h-px flex-1 bg-border" />

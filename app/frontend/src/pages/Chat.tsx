@@ -502,7 +502,7 @@ function MenuOpciones({ onEliminar }: { onEliminar: () => void }) {
         ⋮
       </button>
       {abierto && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-44 overflow-hidden rounded-xl border border-border bg-surface-2 py-1 shadow-pop">
+        <div className="absolute right-0 top-full z-20 mt-1 w-44 origin-top-right animate-scale-in overflow-hidden rounded-xl border border-border bg-surface-2 py-1 shadow-pop">
           <button
             type="button"
             onClick={() => {

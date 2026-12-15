@@ -125,14 +125,14 @@ function ListaUsuarios({ gestiona }: { gestiona: boolean }) {
               {gestiona && <th className="px-4 py-2.5 text-right font-medium">Acciones</th>}
             </tr>
           </thead>
-          <tbody>
+          <tbody className="escalonado">
             {usuarios.map((u, indice) => {
               const correo = u.email ?? (u.propio ? user.email : null);
               const invitado = !!u.invitado;
               // A un invitado no se le cambia el rol: se quita la invitación y se vuelve a invitar.
               const rolesPosibles = !gestiona || invitado || !correo || u.propio ? [] : rolesAsignablesA(user.rol, u.rol);
               return (
-                <tr key={correo ?? `usuario-${indice}`} className="border-b border-border/50 last:border-0">
+                <tr key={correo ?? `usuario-${indice}`} className="aparece border-b border-border/50 last:border-0">
                   <td className="px-4 py-2.5">
                     <div className="flex items-center gap-2">
                       {correo && !invitado ? <Avatar email={correo} size={26} /> : <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surface text-xs">{u.nombre.slice(0, 1)}{u.apellido.slice(0, 1)}</span>}

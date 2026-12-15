@@ -73,7 +73,7 @@ function DraggableCard({
     <div
       ref={setNodeRef}
       id={`scrum-tarea-${tarea.id}`}
-      className={`rounded-xl transition-shadow duration-300 ${isDragging ? 'opacity-40' : atenuada ? 'opacity-50 grayscale' : ''}`}
+      className={`aparece rounded-xl transition-shadow duration-300 ${isDragging ? 'opacity-40' : atenuada ? 'opacity-50 grayscale' : ''}`}
       style={resaltada ? { boxShadow: '0 0 0 2px rgb(99 102 241 / 0.8), 0 0 18px 4px rgb(99 102 241 / 0.45)' } : undefined}
     >
       <TaskCard
@@ -115,7 +115,7 @@ function Column({
       </div>
       <div
         ref={setNodeRef}
-        className={`acotado flex-1 space-y-3 rounded-2xl border p-3 transition-colors ${col.bg} ${
+        className={`acotado escalonado flex-1 space-y-3 rounded-2xl border p-3 transition-colors ${col.bg} ${
           col.dashed ? 'border-dashed' : ''
         } ${isOver ? 'border-primary ring-2 ring-primary/30' : col.border}`}
         style={{ minHeight: 200 }}
