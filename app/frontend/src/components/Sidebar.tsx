@@ -414,7 +414,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
         </div>
         {menuProyecto && (
           <div
-            className={`absolute top-full z-50 mt-1 w-64 overflow-hidden rounded-xl border border-border bg-surface-2 py-1 shadow-pop ${
+            className={`absolute top-full z-50 mt-1 w-64 origin-top animate-scale-in overflow-hidden rounded-xl border border-border bg-surface-2 py-1 shadow-pop ${
               colapsado ? 'left-2' : 'left-3'
             }`}
           >

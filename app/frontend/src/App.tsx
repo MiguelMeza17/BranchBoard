@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, useEffect, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useStore } from './store/useStore';
 import { api, enTauri, EVENTO_SESION_CADUCADA } from './lib/api';
@@ -8,22 +8,25 @@ import { Layout } from './components/Layout';
 import { SplashScreen } from './components/SplashScreen';
 import { AccesoProyecto } from './components/AccesoProyecto';
 import { ScrumBoard } from './pages/ScrumBoard';
-import { Resumen } from './pages/Resumen';
 import { ListaTareas } from './pages/ListaTareas';
 import { Planificacion } from './pages/Planificacion';
-import { Avance } from './pages/Avance';
-import { Branches } from './pages/Branches';
 import { Revision } from './pages/Revision';
 import { Pendientes } from './pages/Pendientes';
 import { Papelera } from './pages/Papelera';
 import { Categorias } from './pages/Categorias';
 import { CategoriaScrum } from './pages/CategoriaScrum';
-import { Reportes } from './pages/Reportes';
 import { Ajustes } from './pages/Ajustes';
 import { PerfilUsuario } from './pages/PerfilUsuario';
 import { Usuarios } from './pages/Usuarios';
 import { DocumentosProyecto } from './pages/DocumentosProyecto';
 import { Chat } from './pages/Chat';
+
+// Pantallas pesadas (gráficas de chart.js, árbol de ramas de reactflow): se descargan la primera vez que
+// se abren, así la app arranca con menos código. Mientras tanto, Layout muestra un esqueleto (Suspense).
+const Resumen = lazy(() => import('./pages/Resumen').then((m) => ({ default: m.Resumen })));
+const Avance = lazy(() => import('./pages/Avance').then((m) => ({ default: m.Avance })));
+const Branches = lazy(() => import('./pages/Branches').then((m) => ({ default: m.Branches })));
+const Reportes = lazy(() => import('./pages/Reportes').then((m) => ({ default: m.Reportes })));
 
 export function App() {
   const [showSplash, setShowSplash] = useState(true);

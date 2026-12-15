@@ -58,7 +58,7 @@ export function TaskCard({
   });
   return (
     <div
-      className={`group relative cursor-grab rounded-xl border bg-surface-2 shadow-card transition-all duration-200 active:cursor-grabbing hover:border-border-strong hover:shadow-pop ${
+      className={`group relative cursor-grab rounded-xl border bg-surface-2 shadow-card transition-[border-color,box-shadow,background-color] duration-200 active:cursor-grabbing hover:border-border-strong hover:shadow-pop ${
         roja
           ? 'border-red-500/80 bg-red-500/10 ring-1 ring-red-500/40'
           : tarea.edicion_pendiente

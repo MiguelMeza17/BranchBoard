@@ -91,6 +91,28 @@ function tituloParaRama(titulo: string): string {
   return i > 0 ? corto.slice(0, i) : corto;
 }
 
+/**
+ * Rendimiento: lo que llega del backend se compara con lo que ya hay. Los elementos iguales conservan
+ * el mismo objeto y, si no cambió nada, se devuelve el arreglo anterior: así zustand no avisa a nadie
+ * y las pantallas no se vuelven a pintar cada vez que el servidor revisa (cada 5 s) sin novedades.
+ */
+function conservarIguales<T>(previo: T[], nuevo: T[]): T[] {
+  if (previo === nuevo) return previo;
+  const porContenido = new Map<string, T>();
+  for (const p of previo) porContenido.set(JSON.stringify(p), p);
+  let igual = previo.length === nuevo.length;
+  const resultado = nuevo.map((n, i) => {
+    const viejo = porContenido.get(JSON.stringify(n));
+    if (viejo === undefined) {
+      igual = false;
+      return n;
+    }
+    if (viejo !== previo[i]) igual = false;
+    return viejo;
+  });
+  return igual ? previo : resultado;
+}
+
 /** Normaliza lo que devuelve `cm status --header`: `/main`/`/main/dev` -> `null`, `cs:<n>` -> `<rama> @ <n>`. */
 function resolverRamaWorkspace(ramaRaw: string | null, tareas: Tarea[], commits: Commit[]): string | null {
   if (!ramaRaw) return null;
@@ -358,6 +380,8 @@ interface State {
    * del backend lo ponen como dependencia para volver a pedir sus datos solas.
    */
   versionDatos: number;
+  /** Lecturas del backend en curso (tareas, commits, sprints, documentos): el indicador «Actualizando…» las espera. */
+  cargasEnCurso: number;
   subirVersionDatos: () => void;
   /** Recarga la lista de tareas desde el backend (`listar_tareas`, #95). */
   cargarTareas: () => Promise<void>;
@@ -618,6 +642,15 @@ export const useStore = create<State>((set, get) => {
     const destinatarios = get().usuarios.filter((u) => u.rol === 'Líder' || u.rol === 'Administrador');
     destinatarios.forEach((u) => notificar({ ...n, para: u.email }));
   };
+  /** Cuenta la lectura en `cargasEnCurso` mientras dura, para el indicador de sincronización. */
+  const conCarga = async (leer: () => Promise<void>) => {
+    set((s) => ({ cargasEnCurso: s.cargasEnCurso + 1 }));
+    try {
+      await leer();
+    } finally {
+      set((s) => ({ cargasEnCurso: s.cargasEnCurso - 1 }));
+    }
+  };
   // Normaliza los estados de la jerarquía con los commits actuales (progreso = commits).
   const normalizar = (tareas: Tarea[]) =>
     normalizarJerarquiaEstados(tareas, new Set(get().commits.map((c) => c.tarea_id)));
@@ -728,9 +761,10 @@ export const useStore = create<State>((set, get) => {
   proyectoAClonar: null,
   proyectoRepoAClonar: null,
   versionDatos: 0,
+  cargasEnCurso: 0,
   subirVersionDatos: () => set((s) => ({ versionDatos: s.versionDatos + 1 })),
   tareasCargadas: true,
-  cargarTareas: async () => {
+  cargarTareas: () => conCarga(async () => {
     try {
       const lista = await api.listarTareas(() => get().tareas);
       let ediciones = get().edicionesPendientes;
@@ -741,32 +775,38 @@ export const useStore = create<State>((set, get) => {
           // Si no está listo o falla, mantener lo existente
         }
       }
-      set({ tareas: normalizar(lista), edicionesPendientes: ediciones });
+      set((s) => {
+        const tareas = conservarIguales(s.tareas, normalizar(lista));
+        const edicionesPendientes = conservarIguales(s.edicionesPendientes, ediciones);
+        return tareas === s.tareas && edicionesPendientes === s.edicionesPendientes ? s : { tareas, edicionesPendientes };
+      });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
     } finally {
       if (!get().tareasCargadas) set({ tareasCargadas: true });
     }
-  },
-  cargarSprints: async () => {
+  }),
+  cargarSprints: () => conCarga(async () => {
     try {
       const lista = await api.listarSprints(() => get().sprints);
-      set({ sprints: lista });
+      const sprints = conservarIguales(get().sprints, lista);
+      if (sprints !== get().sprints) set({ sprints });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
     }
-  },
-  cargarCommits: async () => {
+  }),
+  cargarCommits: () => conCarga(async () => {
     try {
       const lista = await api.listarCommits(null, () => get().commits);
-      set((s) => ({
-        commits: lista,
-        tareas: normalizarJerarquiaEstados(s.tareas, new Set(lista.map((c) => c.tarea_id))),
-      }));
+      set((s) => {
+        const commits = conservarIguales(s.commits, lista);
+        const tareas = conservarIguales(s.tareas, normalizarJerarquiaEstados(s.tareas, new Set(commits.map((c) => c.tarea_id))));
+        return commits === s.commits && tareas === s.tareas ? s : { commits, tareas };
+      });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
     }
-  },
+  }),
   refrescarRamaWorkspace: async () => {
     if (!enTauri()) return;
     try {
@@ -919,14 +959,16 @@ export const useStore = create<State>((set, get) => {
       get().showToast(mensajeDeError(e), 'danger');
     }
   },
-  cargarDocumentos: async () => {
+  cargarDocumentos: () => conCarga(async () => {
     if (!enTauri()) return;
     try {
-      set({ documentos: await api.listarDocumentos() });
+      const lista = await api.listarDocumentos();
+      const documentos = conservarIguales(get().documentos, lista);
+      if (documentos !== get().documentos) set({ documentos });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
     }
-  },
+  }),
   eliminarDocumento: (id) => {
     if (enTauri()) {
       void (async () => {
