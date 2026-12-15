@@ -269,6 +269,18 @@ Pantalla que agrupa las acciones administrativas que quedan. **Actualizado (2026
 
 El panel **"Permisos de subtareas simples"** se eliminó: los colaboradores externos ahora son un **rol** ("Colaborador externo"), ver [Roles y permisos](#roles-y-permisos-ui).
 
+## Animaciones de carga y sincronización (2026-12-14)
+
+Cortas (150–300 ms), solo `opacity`/`transform` (nada que mueva el layout) y en CSS, sin librerías. Con **`prefers-reduced-motion`** activo en el sistema se apagan todas (las cosas aparecen de una; los giros quedan quietos). Clases en `index.css`: `aparece`, `escalonado`, `esqueleto`, `barra-sincronizacion`.
+
+- **Login**: el logo y el panel entran con un fundido y una leve subida; cada paso (login, registro, workspaces…) vuelve a entrar así. El botón muestra un giro con "Ingresando…" mientras espera. Al pasar a la app, la app entra con un fundido.
+- **Entrar a un proyecto**: en vez del giro "Cargando el proyecto…", un **esqueleto del tablero** (columnas con tarjetas grises que brillan), del mismo tamaño que el tablero. Las tarjetas llegan con **aparición escalonada** (las primeras 6 de cada columna, 30 ms entre una y otra). En el Scrum y en Categorías una tarjeta que pasa a otra columna aparece ahí con la misma animación, sin salto. Lista de tareas y Usuarios hacen lo mismo con sus filas.
+- **Cambio de pantalla**: la pantalla nueva entra con un fundido. Branches, Resumen, Avance y Reportes se descargan la primera vez que se abren (código aparte); mientras, un esqueleto.
+- **Menús**: el menú del proyecto, el de la cuenta en el login y el del chat se abren con un fundido y escala desde donde salen (como las notificaciones y los modales).
+- **Indicador «Actualizando…»**: cuando llegan cambios (del servidor cada 5 s, de Unity VC cada 15 s, o de una acción) aparece una barrita de color en el borde de arriba del contenido y una pastilla pequeña "Actualizando…" arriba a la derecha, mientras las pantallas vuelven a leer (mínimo 600 ms, para que no parpadee). No tapa ni empuja nada. Si el servidor revisó y no había nada nuevo, no aparece.
+
+**Rendimiento**: lo que llega del backend se compara con lo que ya hay (`conservarIguales` en el store): las tareas, commits, sprints y documentos iguales conservan el mismo objeto y, si no cambió nada, el arreglo no se reemplaza, así ninguna pantalla se vuelve a pintar. Antes, 20 recargas sin cambios reemplazaban `tareas` 40 veces; ahora 0 (`npm run test:recargas`). Si cambia una tarea, solo esa es un objeto nuevo.
+
 ## Animación de inicio (splash)
 
 Al abrir BranchBoard, antes de mostrar la Pantalla inicial, se muestra una **animación de splash** (logo animado) mientras corren en paralelo las verificaciones de arranque: `estado_warp()`, y si WARP está conectado, `cm whoami` + listar workspaces (ver [Autenticación / acceso al proyecto](#autenticación--acceso-al-proyecto)). Sirve para no mostrar una pantalla en blanco/congelada mientras esas llamadas async resuelven.

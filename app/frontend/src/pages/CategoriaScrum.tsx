@@ -61,7 +61,7 @@ function DraggableCard({
     <div
       id={`categoria-tarea-${tarea.id}`}
       ref={setNodeRef}
-      className={`rounded-xl transition-shadow duration-500 ${isDragging ? 'opacity-40' : ''}`}
+      className={`aparece rounded-xl transition-shadow duration-500 ${isDragging ? 'opacity-40' : ''}`}
       style={resaltada ? { boxShadow: `0 0 18px 4px ${colorTipo}8c` } : undefined}
     >
       <TaskCard
@@ -88,7 +88,7 @@ function Column({ col, children, count }: { col: (typeof COLUMNAS)[number]; chil
       </div>
       <div
         ref={setNodeRef}
-        className={`acotado flex-1 space-y-3 rounded-2xl border p-3 transition-colors ${col.bg} ${
+        className={`acotado escalonado flex-1 space-y-3 rounded-2xl border p-3 transition-colors ${col.bg} ${
           col.dashed ? 'border-dashed' : ''
         } ${isOver ? 'border-primary ring-2 ring-primary/30' : col.border}`}
         style={{ minHeight: 200 }}

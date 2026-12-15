@@ -182,7 +182,7 @@ export function ListaTareas() {
       const fila = (
         <tr
           key={t.id}
-          className={`cursor-pointer border-b border-border/50 transition-colors hover:bg-surface-2 ${
+          className={`aparece cursor-pointer border-b border-border/50 transition-colors hover:bg-surface-2 ${
             filtrando && !coincide.has(t.id) ? 'opacity-50' : ''
           }`}
           // Fuera de las celdas con acción propia: con subtareas despliega/oculta la carpeta; sin
@@ -368,7 +368,7 @@ export function ListaTareas() {
                 <th className="px-4 py-3 font-medium">Fecha límite</th>
               </tr>
             </thead>
-            <tbody>{filas(raices, 0)}</tbody>
+            <tbody className="escalonado">{filas(raices, 0)}</tbody>
           </table>
         </div>
       )}
