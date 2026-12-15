@@ -91,7 +91,6 @@ function tituloParaRama(titulo: string): string {
   return i > 0 ? corto.slice(0, i) : corto;
 }
 
-/** Normaliza lo que devuelve `cm status --header`: `/main`/`/main/dev` -> `null`, `cs:<n>` -> `<rama> @ <n>`. */
 /**
  * Rendimiento: lo que llega del backend se compara con lo que ya hay. Los elementos iguales conservan
  * el mismo objeto y, si no cambió nada, se devuelve el arreglo anterior: así zustand no avisa a nadie
@@ -114,6 +113,7 @@ function conservarIguales<T>(previo: T[], nuevo: T[]): T[] {
   return igual ? previo : resultado;
 }
 
+/** Normaliza lo que devuelve `cm status --header`: `/main`/`/main/dev` -> `null`, `cs:<n>` -> `<rama> @ <n>`. */
 function resolverRamaWorkspace(ramaRaw: string | null, tareas: Tarea[], commits: Commit[]): string | null {
   if (!ramaRaw) return null;
   const limpia = ramaRaw.trim().replace(/\/+$/, '');
@@ -642,7 +642,6 @@ export const useStore = create<State>((set, get) => {
     const destinatarios = get().usuarios.filter((u) => u.rol === 'Líder' || u.rol === 'Administrador');
     destinatarios.forEach((u) => notificar({ ...n, para: u.email }));
   };
-  // Normaliza los estados de la jerarquía con los commits actuales (progreso = commits).
   /** Cuenta la lectura en `cargasEnCurso` mientras dura, para el indicador de sincronización. */
   const conCarga = async (leer: () => Promise<void>) => {
     set((s) => ({ cargasEnCurso: s.cargasEnCurso + 1 }));
@@ -652,6 +651,7 @@ export const useStore = create<State>((set, get) => {
       set((s) => ({ cargasEnCurso: s.cargasEnCurso - 1 }));
     }
   };
+  // Normaliza los estados de la jerarquía con los commits actuales (progreso = commits).
   const normalizar = (tareas: Tarea[]) =>
     normalizarJerarquiaEstados(tareas, new Set(get().commits.map((c) => c.tarea_id)));
 
