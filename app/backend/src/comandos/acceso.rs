@@ -28,13 +28,14 @@ pub async fn entrar_a_proyecto(
     entrar_en(&estado, &datos, Path::new(&carpeta))
 }
 
-/// `%LocalAppData%\BranchBoard` (ver "Base de datos local" en BACKEND.md).
+/// `%LocalAppData%\BranchBoard` (ver "Base de datos local" en BACKEND.md); con el servidor de
+/// pruebas, `%LocalAppData%\BranchBoard-pruebas`.
 pub fn carpeta_datos(app: &AppHandle) -> Resultado<PathBuf> {
     let base = app
         .path()
         .local_data_dir()
         .map_err(|e| Error::Archivos(e.to_string()))?;
-    Ok(base.join("BranchBoard"))
+    Ok(base.join(crate::supabase::Entorno::actual().carpeta_datos()))
 }
 
 /// Lo mismo que el comando, sin Tauri (para la prueba en el entorno real).
