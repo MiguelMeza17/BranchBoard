@@ -12,6 +12,7 @@ pub mod entorno;
 pub mod login_unity;
 pub mod miembros;
 pub mod proyectos;
+pub mod solicitudes;
 pub mod storage;
 
 pub use cliente::{ClienteSupabase, Sesion};

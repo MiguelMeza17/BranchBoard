@@ -80,6 +80,15 @@ pub enum Entrada {
     NoRegistrado { email: String, proyecto: String },
     /// El proyecto no tiene datos de BranchBoard y quien entra no es su dueño.
     EsperarDueno { email: String, proyecto: String },
+    /// El proyecto ya está en el servidor y la cuenta no es del equipo: puede pedir acceso a los
+    /// Líderes y Administradores. `pendiente` = ya lo pidió y espera respuesta.
+    SolicitarAcceso {
+        email: String,
+        proyecto: String,
+        org: String,
+        repo: String,
+        pendiente: bool,
+    },
 }
 
 /// Decide qué ve `email` en el proyecto `repo`. Si entra (o se configura),

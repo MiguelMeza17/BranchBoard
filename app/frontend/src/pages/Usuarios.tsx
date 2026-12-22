@@ -11,7 +11,8 @@ import { ROLES, type Rol } from '../types';
 import { PageHeader, Card, Avatar } from '../components/primitives';
 import { ConfirmLock } from '../components/ConfirmLock';
 import { Seccion } from '../components/Seccion';
-import { enTauri } from '../lib/api';
+import { enTauri, type SolicitudAcceso } from '../lib/api';
+import { useSolicitudes } from '../store/useSolicitudes';
 
 // Usuarios del proyecto. Todos ven la lista (nombre y rol) y pueden entrar al perfil de cada uno.
 // Líder y Administrador además ven el correo, agregan (o invitan, si la persona aún no tiene cuenta),
@@ -46,10 +47,59 @@ export function Usuarios() {
           {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
           <button className="btn-outline btn-sm" disabled={cargando || ocupado} onClick={() => void cargar()}>{cargando ? 'Actualizando…' : 'Actualizar'}</button>
         </div>
+        {gestiona && <SeccionSolicitudes />}
         {puedeCrearUsuarios(user.rol) && <SeccionCrearUsuario />}
         <ListaUsuarios key={revision} gestiona={gestiona} />
       </div>
     </div>
+  );
+}
+
+// Un Líder no puede agregar Líderes ni Administradores; el Administrador puede agregar otros Administradores.
+const rolesParaAgregar = (rol: Rol) =>
+  ROLES.filter((r) => (rol === 'Líder' ? r !== 'Líder' && r !== 'Administrador' : true));
+
+/** Personas que pidieron entrar al proyecto: se aprueban eligiendo su rol, o se rechazan. */
+function SeccionSolicitudes() {
+  const lista = useSolicitudes((s) => s.lista);
+  const cargar = useSolicitudes((s) => s.cargar);
+  useEffect(() => void cargar(), [cargar]);
+  if (lista.length === 0) return null;
+  return (
+    <Seccion title={`Solicitudes de acceso (${lista.length})`}>
+      <ul className="divide-y divide-border/60">
+        {lista.map((s) => <FilaSolicitud key={s.usuario_id} solicitud={s} />)}
+      </ul>
+    </Seccion>
+  );
+}
+
+function FilaSolicitud({ solicitud: s }: { solicitud: SolicitudAcceso }) {
+  const miRol = useStore((e) => e.currentUser().rol);
+  const ocupada = useSolicitudes((e) => e.ocupada !== null);
+  const aprobar = useSolicitudes((e) => e.aprobar);
+  const rechazar = useSolicitudes((e) => e.rechazar);
+  const [rol, setRol] = useState<Rol>('Desarrollador');
+  const nombre = `${s.nombre} ${s.apellido}`.trim();
+  return (
+    <li className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+      <div className="min-w-[14rem] flex-1">
+        <p className="text-sm font-medium text-text">{nombre || s.correo}</p>
+        {nombre && <p className="break-all text-xs text-muted">{s.correo}</p>}
+        {s.mensaje && <p className="mt-1 break-words text-xs text-muted">“{s.mensaje}”</p>}
+      </div>
+      <select
+        className="input w-auto"
+        aria-label={`Rol para ${s.correo}`}
+        disabled={ocupada}
+        value={rol}
+        onChange={(e) => setRol(e.target.value as Rol)}
+      >
+        {rolesParaAgregar(miRol).map((r) => <option key={r} value={r}>{r}</option>)}
+      </select>
+      <button className="btn-primary btn-sm" disabled={ocupada} onClick={() => void aprobar(s, rol)}>Aprobar</button>
+      <button className="btn-ghost btn-sm" disabled={ocupada} onClick={() => void rechazar(s)}>Rechazar</button>
+    </li>
   );
 }
 
@@ -61,8 +111,7 @@ function SeccionCrearUsuario() {
   const [correo, setCorreo] = useState('');
   const [rol, setRol] = useState<Rol>('Desarrollador');
   const correoOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim());
-  // Un Líder no puede agregar Líderes ni Administradores; el Administrador puede agregar otros Administradores.
-  const rolesAsignables = ROLES.filter((r) => (user.rol === 'Líder' ? r !== 'Líder' && r !== 'Administrador' : true));
+  const rolesAsignables = rolesParaAgregar(user.rol);
 
   return (
     <Seccion title="Agregar usuario">

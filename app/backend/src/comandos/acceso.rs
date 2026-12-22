@@ -13,6 +13,7 @@ use crate::identidad::acceso::{self, Entrada, RepoUnityVc};
 use crate::modelo::{ahora_iso, hoy_local, normalizar_email, Rol};
 use crate::servidor::{conectar, LlaveroSistema};
 use crate::supabase::proyectos::{self, ProyectoDeLaCuenta, Vinculo};
+use crate::supabase::solicitudes::{self, EstadoAcceso};
 use crate::supabase::{login_unity, ClienteSupabase, Entorno};
 
 /// `entrar_a_proyecto(carpeta)`: libre (todavía no hay rol). Si la persona
@@ -69,11 +70,25 @@ fn entrar_con(
     let repo = RepoUnityVc::desde_especificacion(&especificacion)
         .ok_or_else(|| acceso::error_repo_no_cloud(&especificacion))?;
     let cliente = ClienteSupabase::new(Entorno::actual().proyecto(), LlaveroSistema);
+    // Qué dice el servidor de esta cuenta y este repositorio (solicitar acceso). Se pregunta una vez.
+    let acceso_servidor = std::cell::OnceCell::new();
+    let consultar =
+        || *acceso_servidor.get_or_init(|| consultar_acceso(estado, &cliente, &repo, &email));
     let (entrada, db) = acceso::entrar_con_servidor(
         datos,
         &repo,
         &email,
-        || es_dueno(estado, &repo, &email),
+        || {
+            // Si el proyecto ya está en el servidor y la cuenta no es del equipo, no se configura aquí
+            // (ni se le pregunta a Unity VC por el dueño, que falla a quien no tiene permisos ahí).
+            if matches!(
+                consultar(),
+                Some(EstadoAcceso::Pendiente | EstadoAcceso::SinSolicitud)
+            ) {
+                return Ok(false);
+            }
+            es_dueno(estado, &repo, &email)
+        },
         || buscar_en_servidor(estado, &cliente, &repo, &email),
         |db, proyecto| {
             login_unity::asegurar_sesion_servidor_del_equipo(estado, &email)?;
@@ -82,6 +97,7 @@ fn entrar_con(
         &ahora_iso(),
         &hoy_local(),
     )?;
+    let entrada = ofrecer_solicitud(entrada, &repo, consultar);
     if let Some(db) = db {
         estado.abrir_proyecto(db);
         estado.fijar_workspace(Some(workspace.to_path_buf()), Some(repo));
@@ -110,6 +126,44 @@ fn buscar_en_servidor<L: crate::servidor::pat::Llavero>(
         )
         .ok()
         .and_then(|j| proyectos::id_desde_json(&j))
+}
+
+/// Estado de la cuenta en el proyecto del servidor de `repo`. Sin internet o sin sesión: `None`.
+fn consultar_acceso<L: crate::servidor::pat::Llavero>(
+    estado: &AppState,
+    cliente: &ClienteSupabase<L>,
+    repo: &RepoUnityVc,
+    email: &str,
+) -> Option<EstadoAcceso> {
+    login_unity::asegurar_sesion_servidor_del_equipo(estado, email).ok()?;
+    solicitudes::estado(cliente, &repo.org, &repo.repo).ok()
+}
+
+/// Quien no está en el equipo de un proyecto que ya está en el servidor no ve un error: se le ofrece
+/// pedir acceso (o ve que su solicitud está pendiente).
+pub(crate) fn ofrecer_solicitud(
+    entrada: Entrada,
+    repo: &RepoUnityVc,
+    consultar: impl FnOnce() -> Option<EstadoAcceso>,
+) -> Entrada {
+    let (email, proyecto) = match &entrada {
+        Entrada::EsperarDueno { email, proyecto } | Entrada::NoRegistrado { email, proyecto } => {
+            (email.clone(), proyecto.clone())
+        }
+        _ => return entrada,
+    };
+    let pendiente = match consultar() {
+        Some(EstadoAcceso::Pendiente) => true,
+        Some(EstadoAcceso::SinSolicitud) => false,
+        _ => return entrada,
+    };
+    Entrada::SolicitarAcceso {
+        email,
+        proyecto,
+        org: repo.org.clone(),
+        repo: repo.repo.clone(),
+        pendiente,
+    }
 }
 
 /// Rehace la copia local de `miembros` del `proyecto` en `db` (#241).
@@ -238,6 +292,31 @@ fn es_dueno_del_repo(estado: &AppState, repo: &RepoUnityVc, email: &str) -> Resu
 mod tests {
     use super::*;
     use crate::cm::Comando;
+
+    #[test]
+    fn quien_no_es_del_equipo_puede_pedir_acceso_si_el_proyecto_esta_en_el_servidor() {
+        let repo = RepoUnityVc {
+            repo: "VirusTF/VirusTF".into(),
+            org: "org".into(),
+        };
+        let esperar = || Entrada::EsperarDueno {
+            email: "ana@virustf.dev".into(),
+            proyecto: "VirusTF".into(),
+        };
+        for (estado, esperado) in [
+            (EstadoAcceso::SinSolicitud, false),
+            (EstadoAcceso::Pendiente, true),
+        ] {
+            assert!(matches!(
+                ofrecer_solicitud(esperar(), &repo, || Some(estado)),
+                Entrada::SolicitarAcceso { pendiente, .. } if pendiente == esperado
+            ));
+        }
+        // Sin proyecto en el servidor o sin internet, queda el aviso de siempre.
+        for estado in [Some(EstadoAcceso::SinProyecto), None] {
+            assert_eq!(ofrecer_solicitud(esperar(), &repo, || estado), esperar());
+        }
+    }
 
     #[derive(Clone, Default)]
     struct LlaveroCompartido(

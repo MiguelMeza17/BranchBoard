@@ -79,6 +79,12 @@ pub const PERMISOS: &[(&str, Acceso)] = &[
     // Usuarios (issue #90). El detalle de quién cambia a quién está en `identidad::equipo`.
     ("listar_usuarios", Acceso::Roles(TODOS)),
     ("crear_usuario", Acceso::Roles(LIDER_O_ADMIN)),
+    // Quien pide acceso todavía no tiene rol; el servidor solo le deja tocar su solicitud.
+    ("solicitar_acceso", Acceso::Libre),
+    ("retirar_solicitud_acceso", Acceso::Libre),
+    ("listar_solicitudes_acceso", Acceso::Roles(LIDER_O_ADMIN)),
+    ("aprobar_solicitud_acceso", Acceso::Roles(LIDER_O_ADMIN)),
+    ("rechazar_solicitud_acceso", Acceso::Roles(LIDER_O_ADMIN)),
     ("cambiar_rol", Acceso::Roles(LIDER_O_ADMIN)),
     ("eliminar_usuario", Acceso::Roles(LIDER_O_ADMIN)),
     // Tareas (issues #95, #96, #97, #98). El detalle de quién puede editar, tomar o asignar qué tarea está en `tareas`.
