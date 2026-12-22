@@ -22,7 +22,7 @@ export function Ajustes() {
         {puedeEliminarProyecto(user.rol) && <SeccionSubirAlServidor />}
         {puedeEliminarProyecto(user.rol) && <SeccionExportarProyecto carpeta={proyectoLocal} />}
         <SeccionBackups />
-        {puedeEliminarProyecto(user.rol) && !proyectoLocal && <SeccionProyecto />}
+        <SeccionProyecto admin={puedeEliminarProyecto(user.rol) && !proyectoLocal} />
         {!esLiderOAdmin(user.rol) && (
           <EmptyState icon="candado" title="Sin acciones administrativas" desc="Con tu rol actual no hay ajustes que gestionar aparte de reportar problemas de BD." />
         )}
@@ -215,8 +215,10 @@ function SeccionBackups() {
   );
 }
 
-function SeccionProyecto() {
+// Nombre y eliminación: solo el Administrador, en proyectos con Unity VC. Cerrar el proyecto: todos.
+function SeccionProyecto({ admin }: { admin: boolean }) {
   const proyecto = useStore((s) => s.proyectoActual);
+  const cerrarProyecto = useStore((s) => s.cerrarProyecto);
   const renombrar = useStore((s) => s.renombrarProyecto);
   const showToast = useStore((s) => s.showToast);
   const [nombre, setNombre] = useState(proyecto);
@@ -228,6 +230,23 @@ function SeccionProyecto() {
   const setWorkspaces = useStore((s) => s.setWorkspaces);
   const cambiarDeProyecto = useStore((s) => s.cambiarDeProyecto);
   const cambio = nombre.trim() && nombre.trim() !== proyecto;
+
+  const botonCerrar = (
+    <button className="btn-primary" onClick={() => void cerrarProyecto()}>
+      Cerrar proyecto
+    </button>
+  );
+
+  if (!admin) {
+    return (
+      <Seccion title="Proyecto">
+        <p className="text-sm text-muted">
+          Sales de {proyecto} y vuelves a la pantalla para elegir otro proyecto. No se borra nada.
+        </p>
+        <div className="mt-3">{botonCerrar}</div>
+      </Seccion>
+    );
+  }
 
   return (
     <Seccion title="Proyecto" danger>
@@ -246,7 +265,10 @@ function SeccionProyecto() {
           <span className="font-mono">rmrepository</span> en Unity Version Control.
         </p>
         <p className="mt-2 text-xs text-muted">Las carpetas del equipo y las copias locales no se borran.</p>
-        <button className="btn-danger mt-3" onClick={() => { setError(null); setOpen(true); }}>Eliminar proyecto completo</button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className="btn-danger" onClick={() => { setError(null); setOpen(true); }}>Eliminar proyecto completo</button>
+          {botonCerrar}
+        </div>
       </div>
       <ConfirmLock
         open={open}

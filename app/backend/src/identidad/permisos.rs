@@ -40,6 +40,7 @@ pub const PERMISOS: &[(&str, Acceso)] = &[
     ("diff_archivo", Acceso::Roles(TODOS)),
     ("ping", Acceso::Libre),
     ("hay_operacion_en_curso", Acceso::Libre),
+    ("cerrar_proyecto", Acceso::Libre),
     ("elegir_carpeta", Acceso::Libre),
     ("elegir_archivos", Acceso::Libre),
     ("elegir_carpeta_nueva", Acceso::Libre),

@@ -144,6 +144,7 @@ pub fn run() {
             entrantes::cambios_entrantes,
             entrantes::unir_cambios_entrantes,
             sistema::hay_operacion_en_curso,
+            sistema::cerrar_proyecto,
             sistema::elegir_carpeta,
             sistema::elegir_archivos,
             sistema::elegir_carpeta_nueva,

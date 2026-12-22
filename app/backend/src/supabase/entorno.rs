@@ -57,6 +57,16 @@ impl Entorno {
         }
     }
 
+    /// Nombre de la carpeta de datos en `%LocalAppData%`. Cada servidor tiene la suya: si la app de
+    /// desarrollo (pruebas) leyera los datos del instalador (producción), pediría a pruebas los
+    /// miembros de un proyecto que solo existe en producción y dejaría a la persona fuera.
+    pub fn carpeta_datos(self) -> &'static str {
+        match self {
+            Entorno::Produccion => "BranchBoard",
+            Entorno::Pruebas => "BranchBoard-pruebas",
+        }
+    }
+
     pub fn proyecto(self) -> &'static ProyectoSupabase {
         match self {
             Entorno::Produccion => &PRODUCCION,
@@ -68,6 +78,12 @@ impl Entorno {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cada_servidor_tiene_su_carpeta_de_datos() {
+        assert_eq!(Entorno::Produccion.carpeta_datos(), "BranchBoard");
+        assert_eq!(Entorno::Pruebas.carpeta_datos(), "BranchBoard-pruebas");
+    }
 
     #[test]
     fn desarrollo_usa_pruebas_y_el_instalador_produccion() {

@@ -33,9 +33,14 @@ export const useVentanasProyecto = create<{
   /** Workspace recién clonado: el menú del proyecto (Sidebar) lo configura y entra a él ("Traer"). */
   trasClonar: WorkspaceUnityVC | null;
   setTrasClonar: (ws: WorkspaceUnityVC | null) => void;
+  /** Hora del último clic en el panel sin proyecto: el aviso se ilumina para que se vea. */
+  llamado: number;
+  llamarAtencion: () => void;
 }>((set) => ({
   abierta: null,
   abrir: (abierta) => set({ abierta }),
+  llamado: 0,
+  llamarAtencion: () => set({ llamado: Date.now() }),
   trasClonar: null,
   setTrasClonar: (trasClonar) => set({ trasClonar }),
 }));
@@ -66,10 +71,16 @@ function terminarEntradaLocal(entrada: EntradaDentro, ruta: string) {
 /** Aviso que reemplaza a cualquier página mientras no se está en ningún proyecto. */
 export function AvisoSinProyecto() {
   const abrir = useVentanasProyecto((s) => s.abrir);
-  const tarjeta =
-    'group flex flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-surface-2 p-6 text-center transition hover:border-primary hover:bg-primary-soft';
+  // Al pulsar algo del panel sin proyecto todas las páginas muestran este aviso: sin un cambio visible
+  // parecería que la app no responde. Se ilumina un momento (también si la ruta lo vuelve a montar);
+  // la `key` reinicia la animación en cada clic.
+  const llamado = useVentanasProyecto((s) => s.llamado);
+  const resaltar = Date.now() - llamado < 1200;
+  const tarjeta = `group flex flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-surface-2 p-6 text-center transition hover:border-primary hover:bg-primary-soft ${
+    resaltar ? 'llamar-atencion' : ''
+  }`;
   return (
-    <div className="mx-auto flex max-w-xl flex-col items-center gap-6 py-16 text-center">
+    <div key={llamado} className="mx-auto flex max-w-xl flex-col items-center gap-6 py-16 text-center">
       <div className="grid h-16 w-16 place-items-center rounded-2xl bg-surface-2">
         <Icono nombre="carpetaAbierta" className="h-8 w-8" />
       </div>
@@ -504,24 +515,37 @@ function ModalCargarProyecto({ open, onClose }: { open: boolean; onClose: () => 
                 <Icono nombre="unity" className="h-5 w-5" />
                 <span className="min-w-0 flex-1 text-text">Conecta Unity VC para ver tus proyectos</span>
               </button>
-            ) : delServidor.length === 0 ? (
-              <p className="text-[12px] text-faint">Ya tienes en este equipo todos tus proyectos de Unity VC.</p>
+            ) : proyectosServidor.length === 0 ? (
+              <p className="text-[12px] text-faint">No tienes proyectos en Unity VC.</p>
             ) : (
               <div className="space-y-1.5">
-                {delServidor.map((p) => (
+                {proyectosServidor.map((p) => {
+                  // Si ya está en este equipo se abre su workspace (como "Traer"); si no, se clona.
+                  const local = workspaces.find((w) => w.repo === p.repo);
+                  return (
                   <button
                     key={p.repo}
                     type="button"
                     className={fila}
                     onClick={() => {
+                      if (local) {
+                        cerrar();
+                        useVentanasProyecto.getState().setTrasClonar(local);
+                        return;
+                      }
                       setAClonar(p.repo);
                       setVista('clonar');
                     }}
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-text">{p.nombre}</span>
-                      <span className="block truncate font-mono text-[10px] text-faint">{p.repo}</span>
+                      <span className="block truncate font-mono text-[10px] text-faint">{local ? local.ruta : p.repo}</span>
                     </span>
+                    {local && (
+                      <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] text-accent">
+                        En este equipo
+                      </span>
+                    )}
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
                         p.tiene_db_branchboard ? 'bg-primary-soft text-primary' : 'bg-surface-3 text-faint'
@@ -530,7 +554,8 @@ function ModalCargarProyecto({ open, onClose }: { open: boolean; onClose: () => 
                       {etiquetaProyectoServidor(p)}
                     </span>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

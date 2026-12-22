@@ -230,6 +230,29 @@
   animation: resaltar-rama 1.8s ease-out;
 }
 
+/* Sin proyecto: al pulsar algo del panel, las tarjetas de "No estás en ningún proyecto" se iluminan
+   y dan un pequeño salto para que se vea dónde seguir. */
+@keyframes llamar-atencion {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
+  }
+  25% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.7), 0 0 28px 6px rgba(99, 102, 241, 0.35);
+  }
+  55% {
+    transform: scale(0.99);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
+  }
+}
+.llamar-atencion {
+  animation: llamar-atencion 1.2s ease-out;
+}
+
 /* Branches: cabeza de dev elegida (viaje en el tiempo) — brilla mientras esté elegida. */
 @keyframes brillo-cabeza {
   0%,
