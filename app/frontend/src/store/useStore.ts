@@ -21,6 +21,7 @@ import * as ejemplo from '../data/fixtures';
 import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type CambiosEntrantes, type ConflictoMerge, type ProyectoServidor, type ResumenPolling, type UsuarioVisible } from '../lib/api';
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
+import { mostrarProyecto, idProyecto } from '../lib/proyectosOcultos';
 import { guardarUltimoProyecto, leerUltimoProyecto, olvidarUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
 import { esLiderOAdmin, puedeTomarTarea } from '../lib/permisos';
 
@@ -1432,7 +1433,11 @@ export const useStore = create<State>((set, get) => {
     }),
   entrarAProyecto: (nombre, workspace, carpetaLocal, destino) => {
     const cuenta = get().cuentaBranchBoard;
-    if (enTauri() && cuenta && destino) guardarUltimoProyecto(cuenta.correo, destino);
+    if (enTauri() && cuenta && destino) {
+      guardarUltimoProyecto(cuenta.correo, destino);
+      // Abrir un proyecto oculto lo devuelve a "Tus proyectos".
+      mostrarProyecto(cuenta.correo, idProyecto(destino));
+    }
     set({
       revisionEquipo: get().revisionEquipo + 1,
       usuariosVisibles: [], usuariosCargando: false, equipoOcupado: false, errorUsuarios: null,
