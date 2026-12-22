@@ -13,6 +13,17 @@ export function Ajustes() {
   // Proyecto sin Unity VC: no hay repositorio que borrar;
   // en su lugar se puede exportar.
   const proyectoLocal = useStore((s) => s.proyectoLocal);
+  const sinProyecto = useStore((s) => !s.proyectoActual);
+
+  // Sin proyecto abierto solo va lo que es de la app, no del proyecto.
+  if (sinProyecto) {
+    return (
+      <div>
+        <PageHeader title="Ajustes" desc="Los ajustes del proyecto aparecen al abrir uno." />
+        <SeccionActualizar abierta />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -73,7 +84,7 @@ function SeccionExportarProyecto({ carpeta }: { carpeta: string | null }) {
 
 // Actualizar versión: visible para todos los roles. La app revisa si hay una versión nueva,
 // la descarga y se reinstala encima sin perder datos.
-function SeccionActualizar() {
+function SeccionActualizar({ abierta }: { abierta?: boolean }) {
   const showToast = useStore((s) => s.showToast);
   const [version, setVersion] = useState('');
   const [info, setInfo] = useState<InfoActualizacion | null>(null);
@@ -108,7 +119,7 @@ function SeccionActualizar() {
   const hayNueva = !!info?.version_nueva;
 
   return (
-    <Seccion title="Actualizar versión">
+    <Seccion abierta={abierta} title="Actualizar versión">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm">
           <span className="text-muted">Versión instalada</span>

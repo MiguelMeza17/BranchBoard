@@ -161,9 +161,12 @@ export function Layout() {
         <main className="flex-1 overflow-y-auto">
           {/* Con el menú contraído, el contenido gana el ancho que liberó el menú (240px). */}
           <div className={`mx-auto px-3 py-4 sm:px-6 sm:py-6 ${colapsado ? 'max-w-[1640px]' : 'max-w-[1400px]'}`}>
-            {/* Sin proyecto todas las páginas dicen lo mismo: entra a uno o créalo. */}
+            {/* Sin proyecto todas las páginas dicen lo mismo: entra a uno o créalo. Menos Ajustes, que deja
+                actualizar la app sin abrir ninguno. */}
             {abriendoProyecto || (sinProyecto && restaurandoProyecto) ? (
               <AbriendoProyecto nombre={abriendoProyecto} />
+            ) : sinProyecto && pathname === '/ajustes' ? (
+              <Outlet />
             ) : sinProyecto ? (
               <AvisoSinProyecto />
             ) : !tareasCargadas ? (
