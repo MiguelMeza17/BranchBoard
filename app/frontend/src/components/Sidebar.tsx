@@ -215,7 +215,9 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
     useVentanasProyecto.getState().setTrasClonar(null);
     setErrorNuevoProyecto(null);
     // Sin abrir "Nuevo proyecto": el área central muestra "Abriendo…"; la ventana sale solo si falla.
-    void traer(ws);
+    // Si ya tiene sus datos de BranchBoard no hay nada que configurar: se abre como en "Tus proyectos".
+    if (ws.tiene_db_branchboard) void abrirWorkspace(ws);
+    else void traer(ws);
     // traer() se recrea en cada render; solo importa el aviso de clonado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trasClonar]);
@@ -232,6 +234,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
       setNuevoProyecto(true);
     };
     setAbriendoProyecto(nombreDeRepo(ws));
+    let abrirAparte = false;
     try {
       const res = await api.traerProyecto(ws.ruta);
       if (res.entrada.estado !== 'dentro') {
@@ -258,10 +261,19 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
       setNuevoProyecto(false);
       setNombreNuevo('');
     } catch (e) {
+      // La lista de workspaces pudo estar desactualizada: si ya estaba configurado, se abre y listo.
+      if (mensajeDeError(e).includes('ya está configurado con BranchBoard')) {
+        abrirAparte = true;
+        return;
+      }
       fallo(mensajeDeError(e));
     } finally {
       setOcupadoNuevo(null);
       setAbriendoProyecto(null);
+      if (abrirAparte) {
+        setNuevoProyecto(false);
+        void abrirWorkspace(ws);
+      }
     }
   };
   const cerrarNuevo = () => {
