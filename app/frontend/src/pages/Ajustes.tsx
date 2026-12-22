@@ -266,7 +266,7 @@ function SeccionProyecto({ admin }: { admin: boolean }) {
         </p>
         <p className="mt-2 text-xs text-muted">Las carpetas del equipo y las copias locales no se borran.</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button className="btn-danger" onClick={() => { setError(null); setOpen(true); }}>Eliminar proyecto completo</button>
+          <button className="btn-danger" onClick={() => { setError(null); setOpen(true); }}>Eliminar proyecto permanentemente</button>
           {botonCerrar}
         </div>
       </div>
@@ -292,7 +292,7 @@ function SeccionProyecto({ admin }: { admin: boolean }) {
             setOcupado(false);
           }
         }}
-        title="Eliminar proyecto completo"
+        title="Eliminar proyecto permanentemente"
         tone="danger"
         palabra={proyecto}
         exacta
