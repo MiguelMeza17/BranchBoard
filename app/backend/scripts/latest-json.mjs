@@ -14,7 +14,7 @@ if (conf.version !== version) {
   console.error(`La etiqueta (${version}) no coincide con la versión de tauri.conf.json (${conf.version}).`);
   process.exit(1);
 }
-const instalador = readdirSync(carpeta).find((f) => f.endsWith('-setup.exe'));
+const instalador = readdirSync(carpeta).find((f) => f.endsWith('.exe'));
 if (!instalador) {
   console.error(`No hay instalador en ${carpeta}`);
   process.exit(1);
