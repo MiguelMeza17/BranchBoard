@@ -57,7 +57,8 @@
     "createUpdaterArtifacts": true,
     "windows": {
       "nsis": {
-        "installerIcon": "icons/icon.ico",
+        "installerIcon": "icons/instalador.ico",
+        "installMode": "both",
         "languages": ["SpanishInternational"]
       }
     }
