@@ -177,6 +177,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
 
   // Menú del proyecto (click en BranchBoard): se cierra al hacer click fuera.
   const cambiarDeProyecto = useStore((s) => s.cambiarDeProyecto);
+  const setAbriendoProyecto = useStore((s) => s.setAbriendoProyecto);
   const entrarAProyecto = useStore((s) => s.entrarAProyecto);
   const cerrarSesion = useStore((s) => s.cerrarSesionBranchBoard);
   const reconectarUnityVc = useStore((s) => s.reconectarUnityVc);
@@ -211,7 +212,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
     const ws = trasClonar;
     useVentanasProyecto.getState().setTrasClonar(null);
     setErrorNuevoProyecto(null);
-    setNuevoProyecto(true);
+    // Sin abrir "Nuevo proyecto": el área central muestra "Abriendo…"; la ventana sale solo si falla.
     void traer(ws);
     // traer() se recrea en cada render; solo importa el aviso de clonado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -224,6 +225,11 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
     }
     setOcupadoNuevo(ws.ruta);
     setErrorNuevoProyecto(null);
+    const fallo = (mensaje: string) => {
+      setErrorNuevoProyecto(mensaje);
+      setNuevoProyecto(true);
+    };
+    setAbriendoProyecto(nombreDeRepo(ws));
     try {
       const res = await api.traerProyecto(ws.ruta);
       if (res.entrada.estado !== 'dentro') {
@@ -235,7 +241,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
           pendiente:
             'Tu cuenta está pendiente de confirmación por el Administrador en este proyecto.',
         };
-        setErrorNuevoProyecto(mensajes[res.entrada.estado]);
+        fallo(mensajes[res.entrada.estado]);
         return;
       }
       setWorkspaces([
@@ -250,9 +256,10 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
       setNuevoProyecto(false);
       setNombreNuevo('');
     } catch (e) {
-      setErrorNuevoProyecto(mensajeDeError(e));
+      fallo(mensajeDeError(e));
     } finally {
       setOcupadoNuevo(null);
+      setAbriendoProyecto(null);
     }
   };
   const cerrarNuevo = () => {
@@ -444,6 +451,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                         showToast(`Cambiaste al proyecto ${ws.nombre}`);
                         return;
                       }
+                      setAbriendoProyecto(nombreDeRepo(ws));
                       try {
                         const res = await api.entrarAProyecto(ws.ruta, () => ({
                           estado: 'dentro',
@@ -464,6 +472,8 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                         showToast(`Cambiaste al proyecto ${res.proyecto}`);
                       } catch (e) {
                         showToast(mensajeDeError(e), 'danger');
+                      } finally {
+                        setAbriendoProyecto(null);
                       }
                     }}
                   >
@@ -487,6 +497,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                   }`}
                   onClick={async () => {
                     setMenuProyecto(false);
+                    setAbriendoProyecto(p.nombre);
                     try {
                       const res = await api.abrirProyectoServidor(p.id, () => {
                         throw new Error('Solo en la app de escritorio');
@@ -501,6 +512,8 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                       showToast(`Cambiaste al proyecto ${res.proyecto}`);
                     } catch (e) {
                       showToast(mensajeDeError(e), 'danger');
+                    } finally {
+                      setAbriendoProyecto(null);
                     }
                   }}
                 >

@@ -50,6 +50,18 @@ function CargandoProyecto() {
 }
 
 // Primera vez que se abre una pantalla pesada (Branches, gráficas): un esqueleto mientras llega su código.
+// Mientras se abre un proyecto (o el último al iniciar), solo en el área central: el menú y la barra
+// siguen a la vista, así no parece que la app se colgó ni se queda la pantalla vacía.
+function AbriendoProyecto({ nombre }: { nombre: string | null }) {
+  return (
+    <div role="status" className="mx-auto flex max-w-xl flex-col items-center gap-4 py-24 text-center animate-fade-in">
+      <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-primary border-t-transparent" aria-hidden="true" />
+      <p className="text-sm font-medium text-text">{nombre ? `Abriendo ${nombre}…` : 'Abriendo tu último proyecto…'}</p>
+      <p className="text-xs text-faint">Puede tardar unos segundos mientras se consulta Unity VC y el servidor.</p>
+    </div>
+  );
+}
+
 function CargandoPantalla() {
   return (
     <div role="status" aria-label="Cargando" className="animate-fade-in space-y-4">
@@ -109,6 +121,8 @@ export function Layout() {
   const { pathname } = useLocation();
   const sinProyecto = useSinProyecto();
   const tareasCargadas = useStore((s) => s.tareasCargadas);
+  const restaurandoProyecto = useStore((s) => s.restaurandoProyecto);
+  const abriendoProyecto = useStore((s) => s.abriendoProyecto);
   useEffect(() => setMenuAbierto(false), [pathname, angosta]);
 
   const toggleSidebar = () => {
@@ -146,7 +160,9 @@ export function Layout() {
           {/* Con el menú contraído, el contenido gana el ancho que liberó el menú (240px). */}
           <div className={`mx-auto px-3 py-4 sm:px-6 sm:py-6 ${colapsado ? 'max-w-[1640px]' : 'max-w-[1400px]'}`}>
             {/* Sin proyecto todas las páginas dicen lo mismo: entra a uno o créalo. */}
-            {sinProyecto ? (
+            {abriendoProyecto || (sinProyecto && restaurandoProyecto) ? (
+              <AbriendoProyecto nombre={abriendoProyecto} />
+            ) : sinProyecto ? (
               <AvisoSinProyecto />
             ) : !tareasCargadas ? (
               <CargandoProyecto />

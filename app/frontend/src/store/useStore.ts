@@ -329,6 +329,9 @@ interface State {
   /** Tras iniciar sesión se intenta reabrir el último proyecto de esta cuenta. */
   entrarSinProyecto: (cuenta: Cuenta) => void;
   restaurandoProyecto: boolean;
+  /** Nombre del proyecto que se está abriendo (menú del proyecto o "Cargar proyecto"); null si ninguno. */
+  abriendoProyecto: string | null;
+  setAbriendoProyecto: (nombre: string | null) => void;
   restaurarUltimoProyecto: () => Promise<void>;
   /** Cerrar sesión de la cuenta de BranchBoard: sale del proyecto y vuelve a "Bienvenido". La sesión de Unity VC no se toca. */
   cerrarSesionBranchBoard: () => void;
@@ -669,6 +672,8 @@ export const useStore = create<State>((set, get) => {
   modoSinUnityVc: false,
   cuentaBranchBoard: null,
   restaurandoProyecto: false,
+  abriendoProyecto: null,
+  setAbriendoProyecto: (abriendoProyecto) => set({ abriendoProyecto }),
   entrarSinProyecto: (cuenta) => {
     set({
       cuentaBranchBoard: cuenta,
