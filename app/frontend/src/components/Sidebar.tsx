@@ -177,7 +177,6 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
 
   // Menú del proyecto (click en BranchBoard): se cierra al hacer click fuera.
   const cambiarDeProyecto = useStore((s) => s.cambiarDeProyecto);
-  const cerrarProyecto = useStore((s) => s.cerrarProyecto);
   const entrarAProyecto = useStore((s) => s.entrarAProyecto);
   const cerrarSesion = useStore((s) => s.cerrarSesionBranchBoard);
   const reconectarUnityVc = useStore((s) => s.reconectarUnityVc);
@@ -267,37 +266,6 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
   const workspaceActual = useStore((s) => s.workspaceActual);
   const showToast = useStore((s) => s.showToast);
   const [menuProyecto, setMenuProyecto] = useState(false);
-  // "⋯" junto al proyecto actual: abre sus opciones (por ahora, cerrarlo).
-  const [opcionesActual, setOpcionesActual] = useState(false);
-  useEffect(() => {
-    if (!menuProyecto) setOpcionesActual(false);
-  }, [menuProyecto]);
-  const opcionesDelActual = (nombre: string) => (
-    <>
-      <button
-        type="button"
-        aria-label={`Opciones de ${nombre}`}
-        aria-expanded={opcionesActual}
-        title="Opciones del proyecto"
-        className="mr-1 shrink-0 rounded-md px-2 py-1 text-base leading-none text-muted transition hover:bg-surface-3 hover:text-text"
-        onClick={() => setOpcionesActual((v) => !v)}
-      >
-        ⋯
-      </button>
-    </>
-  );
-  const menuDelActual = opcionesActual && (
-    <button
-      type="button"
-      className="flex w-full items-center gap-2 py-2 pl-6 pr-3 text-left text-sm text-text transition hover:bg-surface-3"
-      onClick={() => {
-        setMenuProyecto(false);
-        void cerrarProyecto();
-      }}
-    >
-      <Icono nombre="x" className="h-4 w-4" /> Cerrar proyecto
-    </button>
-  );
   // Proyectos sin Unity VC de la cuenta en el servidor (#240): también son "Tus proyectos".
   const delServidor = useProyectosDelServidor(menuProyecto);
   const [confirmarSalir, setConfirmarSalir] = useState(false);
@@ -459,13 +427,12 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
             ).map((ws) => {
                 const actual = ws.nombre === workspaceActual;
                 return (
-                  <div key={ws.repo} className={actual ? 'bg-primary-soft' : ''}>
-                  <div className="flex items-center">
                   <button
+                    key={ws.repo}
                     type="button"
                     disabled={actual}
-                    className={`flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm transition ${
-                      actual ? 'cursor-default text-text' : 'text-text hover:bg-surface-3'
+                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition ${
+                      actual ? 'cursor-default bg-primary-soft text-text' : 'text-text hover:bg-surface-3'
                     }`}
                     onClick={async () => {
                       setMenuProyecto(false);
@@ -503,22 +470,17 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                     </span>
                     {actual && <span className="shrink-0 text-[10px] text-primary">actual</span>}
                   </button>
-                  {actual && opcionesDelActual(nombreDeRepo(ws))}
-                  </div>
-                  {actual && menuDelActual}
-                  </div>
                 );
               })}
             {delServidor.map((p) => {
               const actual = p.nombre === proyectoActual;
               return (
-                <div key={p.id} className={actual ? 'bg-primary-soft' : ''}>
-                <div className="flex items-center">
                 <button
+                  key={p.id}
                   type="button"
                   disabled={actual}
-                  className={`flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm transition ${
-                    actual ? 'cursor-default text-text' : 'text-text hover:bg-surface-3'
+                  className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition ${
+                    actual ? 'cursor-default bg-primary-soft text-text' : 'text-text hover:bg-surface-3'
                   }`}
                   onClick={async () => {
                     setMenuProyecto(false);
@@ -545,10 +507,6 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                   </span>
                   {actual && <span className="shrink-0 text-[10px] text-primary">actual</span>}
                 </button>
-                {actual && opcionesDelActual(p.nombre)}
-                </div>
-                {actual && menuDelActual}
-                </div>
               );
             })}
             <button
