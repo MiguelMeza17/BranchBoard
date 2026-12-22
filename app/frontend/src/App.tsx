@@ -7,6 +7,7 @@ import { ConflictoMergeModal } from './components/ConflictoMergeModal';
 import { Layout } from './components/Layout';
 import { SplashScreen } from './components/SplashScreen';
 import { AccesoProyecto } from './components/AccesoProyecto';
+import { ModalSolicitarAcceso } from './components/SolicitarAcceso';
 import { ScrumBoard } from './pages/ScrumBoard';
 import { ListaTareas } from './pages/ListaTareas';
 import { Planificacion } from './pages/Planificacion';
@@ -104,6 +105,7 @@ export function App() {
       <>
         {splash}
         <AccesoProyecto />
+        <ModalSolicitarAcceso />
       </>
     );
   }
@@ -112,6 +114,7 @@ export function App() {
     <>
       {splash}
       <ConflictoMergeModal />
+      <ModalSolicitarAcceso />
       <HashRouter>
         <Routes>
           <Route element={<Layout />}>

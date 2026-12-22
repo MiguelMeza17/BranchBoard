@@ -20,6 +20,7 @@ import { FondoRamas } from './FondoRamas';
 import { EntradaClave } from './EntradaClave';
 import { Modal } from './Modal';
 import { Toast } from './Toast';
+import { useSolicitudes } from '../store/useSolicitudes';
 import { Icono, IconoEnLinea } from './Icono';
 
 // Pantallas de entrada antes de los tableros — ver documentacion/FRONTEND.md,
@@ -111,6 +112,7 @@ export function AccesoProyecto() {
       return;
     }
     setCorreo(respuesta.email);
+    if (respuesta.estado === 'solicitar_acceso') return useSolicitudes.getState().setPedir(respuesta);
     if (respuesta.estado !== 'dentro') {
       const pasos = { pendiente: 'pendiente', no_registrado: 'no-registrado', esperar_dueno: 'esperar-dueno' } as const;
       return setPaso(pasos[respuesta.estado]);

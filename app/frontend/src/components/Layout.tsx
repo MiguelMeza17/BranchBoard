@@ -5,6 +5,7 @@ import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { useStore } from '../store/useStore';
 import { Toast } from './Toast';
+import { useRevisarSolicitudes } from './SolicitarAcceso';
 import { AlertaRamaAjena } from './AlertaRamaAjena';
 import { AvisoSinProyecto, useSinProyecto, VentanasProyecto } from './SinProyecto';
 
@@ -124,6 +125,7 @@ export function Layout() {
   const restaurandoProyecto = useStore((s) => s.restaurandoProyecto);
   const abriendoProyecto = useStore((s) => s.abriendoProyecto);
   useEffect(() => setMenuAbierto(false), [pathname, angosta]);
+  useRevisarSolicitudes();
 
   const toggleSidebar = () => {
     setColapsado((c) => {

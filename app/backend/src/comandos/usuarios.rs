@@ -15,6 +15,7 @@ use crate::identidad::equipo::{self, UsuarioVisible};
 use crate::identidad::equipo_servidor::{self as servidor, EnSupabase};
 use crate::modelo::{hoy_local, Rol};
 use crate::servidor::pat::{Llavero, LlaveroSistema};
+use crate::supabase::solicitudes::{self, SolicitudAcceso};
 use crate::supabase::{ClienteSupabase, Entorno};
 
 /// Con el proyecto en el servidor (#241), corre `f` con el equipo remoto y la función que guarda la copia
@@ -173,5 +174,83 @@ pub fn eliminar_en<L: Llavero>(
     en_servidor(estado, cliente, "eliminar_usuario", |remoto, guardar, _| {
         servidor::eliminar(remoto, guardar, email)
     })
+    .unwrap_or_else(|| Err(solo_con_servidor()))
+}
+
+/// Cliente del servidor con la sesión de la cuenta de Unity VC activa.
+fn cliente_con_sesion(estado: &AppState) -> Resultado<ClienteSupabase<LlaveroSistema>> {
+    let email = crate::cm::lectura::whoami(estado)?;
+    crate::supabase::login_unity::asegurar_sesion_servidor_del_equipo(estado, &email)?;
+    Ok(ClienteSupabase::new(
+        Entorno::actual().proyecto(),
+        LlaveroSistema,
+    ))
+}
+
+/// Pide entrar al proyecto de ese repositorio de Unity VC. Libre: quien pide todavía no tiene rol.
+#[tauri::command(async)]
+pub fn solicitar_acceso(
+    estado: State<'_, AppState>,
+    org: String,
+    repo: String,
+    mensaje: String,
+) -> Resultado<()> {
+    solicitudes::solicitar(&cliente_con_sesion(&estado)?, &org, &repo, &mensaje)
+}
+
+/// Retira la solicitud propia.
+#[tauri::command(async)]
+pub fn retirar_solicitud_acceso(
+    estado: State<'_, AppState>,
+    org: String,
+    repo: String,
+) -> Resultado<()> {
+    solicitudes::retirar(&cliente_con_sesion(&estado)?, &org, &repo)
+}
+
+/// Solicitudes que esperan respuesta en el proyecto abierto. Sin servidor: ninguna.
+#[tauri::command(async)]
+pub fn listar_solicitudes_acceso(estado: State<'_, AppState>) -> Resultado<Vec<SolicitudAcceso>> {
+    let cliente = ClienteSupabase::new(Entorno::actual().proyecto(), LlaveroSistema);
+    en_servidor(
+        &estado,
+        &cliente,
+        "listar_solicitudes_acceso",
+        |remoto, _, _| solicitudes::listar(remoto.cliente, remoto.proyecto),
+    )
+    .unwrap_or_else(|| Ok(Vec::new()))
+}
+
+/// Deja entrar a la persona con `rol` y rehace la copia local del equipo.
+#[tauri::command(async)]
+pub fn aprobar_solicitud_acceso(
+    estado: State<'_, AppState>,
+    usuario_id: String,
+    rol: Rol,
+) -> Resultado<()> {
+    let cliente = ClienteSupabase::new(Entorno::actual().proyecto(), LlaveroSistema);
+    en_servidor(
+        &estado,
+        &cliente,
+        "aprobar_solicitud_acceso",
+        |remoto, guardar, _| {
+            solicitudes::aprobar(remoto.cliente, remoto.proyecto, &usuario_id, rol)?;
+            // Ya entró: si la copia local no se pudo rehacer ahora, se rehace al listar.
+            let _ = servidor::refrescar(remoto, guardar);
+            Ok(())
+        },
+    )
+    .unwrap_or_else(|| Err(solo_con_servidor()))
+}
+
+#[tauri::command(async)]
+pub fn rechazar_solicitud_acceso(estado: State<'_, AppState>, usuario_id: String) -> Resultado<()> {
+    let cliente = ClienteSupabase::new(Entorno::actual().proyecto(), LlaveroSistema);
+    en_servidor(
+        &estado,
+        &cliente,
+        "rechazar_solicitud_acceso",
+        |remoto, _, _| solicitudes::rechazar(remoto.cliente, remoto.proyecto, &usuario_id),
+    )
     .unwrap_or_else(|| Err(solo_con_servidor()))
 }

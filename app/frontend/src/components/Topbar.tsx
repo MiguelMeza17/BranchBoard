@@ -6,6 +6,7 @@ import { useStore } from '../store/useStore';
 import { ROLES, type Rol } from '../types';
 import { Avatar } from './primitives';
 import { NotificationsPanel } from './NotificationsPanel';
+import { useSolicitudes } from '../store/useSolicitudes';
 import { AbrirEnUnityModal } from './AbrirEnUnityModal';
 import { Icono } from './Icono';
 
@@ -98,8 +99,10 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
   const notifsWrapRef = useRef<HTMLDivElement>(null);
   const notifsPanelRef = useRef<HTMLDivElement>(null);
   const misNotifs = notifs.filter((n) => n.para === email);
-  const noLeidas = misNotifs.filter((n) => !n.leida).length;
-  const totalNotifs = misNotifs.length;
+  // Las solicitudes de acceso cuentan como sin leer hasta que alguien las responde.
+  const solicitudes = useSolicitudes((s) => s.lista.length);
+  const noLeidas = misNotifs.filter((n) => !n.leida).length + solicitudes;
+  const totalNotifs = misNotifs.length + solicitudes;
   const badgeNum = vistas ? totalNotifs : noLeidas;
 
   // Cierra al hacer click en cualquier parte fuera del panel. El panel vive en un

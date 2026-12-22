@@ -9,6 +9,7 @@ import * as fx from '../data/fixtures';
 import { Icono } from './Icono';
 import { useVentanasProyecto } from './SinProyecto';
 import { useProyectosDelServidor } from './ProyectosDelServidor';
+import { useSolicitudes, type EntradaSolicitar } from '../store/useSolicitudes';
 import { idProyecto, leerOcultos, ocultarProyecto } from '../lib/proyectosOcultos';
 import logoB from '../assets/logo-b.png';
 
@@ -121,10 +122,12 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
   }, [rutaActual, huellaActual, marcarVisto]);
   const hayNovedad = (ruta: string) => !!huellas[ruta] && huellas[ruta] !== vistos[ruta];
 
+  const solicitudes = useSolicitudes((s) => s.lista.length);
   const badgeByPath: Record<string, number> = {
     '/pendientes': totalPendientes,
     '/papelera': totalPapelera,
     '/revision': totalRevision,
+    ...(solicitudes > 0 ? { '/usuarios': solicitudes } : {}),
     ...(chatSinLeer > 0 ? { '/chat': chatSinLeer } : {}),
   };
 
@@ -237,8 +240,13 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
     let abrirAparte = false;
     try {
       const res = await api.traerProyecto(ws.ruta);
+      if (res.entrada.estado === 'solicitar_acceso') {
+        setNuevoProyecto(false);
+        await ofrecerSolicitud(res.entrada);
+        return;
+      }
       if (res.entrada.estado !== 'dentro') {
-        const mensajes: Record<Exclude<typeof res.entrada.estado, 'dentro'>, string> = {
+        const mensajes: Record<Exclude<typeof res.entrada.estado, 'dentro' | 'solicitar_acceso'>, string> = {
           esperar_dueno:
             'Este proyecto no usa BranchBoard todavía. Solo el dueño del repositorio en Unity VC puede traerlo primero para quedar como Administrador.',
           no_registrado:
@@ -299,6 +307,11 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
   useEffect(() => {
     if (!menuProyecto) setOpcionesDe(null);
   }, [menuProyecto]);
+  // Al intentar abrir otro proyecto, el backend ya cerró el que estaba abierto: la pantalla lo refleja.
+  const ofrecerSolicitud = async (entrada: EntradaSolicitar) => {
+    if (useStore.getState().proyectoActual) await cerrarProyecto();
+    useSolicitudes.getState().setPedir(entrada);
+  };
   const abrirWorkspace = async (ws: WorkspaceUnityVC) => {
     setMenuProyecto(false);
     if (!enTauri()) {
@@ -316,6 +329,10 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
         proyecto: ws.nombre,
         configurado_ahora: false,
       }));
+      if (res.estado === 'solicitar_acceso') {
+        await ofrecerSolicitud(res);
+        return;
+      }
       if (res.estado !== 'dentro') {
         cambiarDeProyecto();
         showToast(`Revisa el acceso para ${ws.nombre}`, 'info');

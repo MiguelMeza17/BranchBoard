@@ -58,7 +58,7 @@ pub fn ruta_invitaciones(proyecto: &str) -> String {
 }
 
 /// El proyecto tiene que ser un uuid: va dentro de una URL.
-fn exigir_uuid(proyecto: &str) -> Resultado<&str> {
+pub(crate) fn exigir_uuid(proyecto: &str) -> Resultado<&str> {
     let p = proyecto.trim();
     let ok = p.len() == 36
         && p.char_indices().all(|(i, c)| match i {
