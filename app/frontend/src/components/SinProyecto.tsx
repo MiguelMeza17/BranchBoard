@@ -8,6 +8,8 @@ import {
   etiquetaProyectoServidor,
   mensajeDeError,
   nombreDeRepo,
+  unoPorRepo,
+  type ProyectoServidor,
   type EntradaProyecto,
   type ProyectoLocal,
 } from '../lib/api';
@@ -322,6 +324,12 @@ function ModalCargarProyecto({ open, onClose }: { open: boolean; onClose: () => 
   const [ocupado, setOcupado] = useState(false);
   const [recientes, setRecientes] = useState<ProyectoLocal[]>([]);
   const delServidor = proyectosServidor.filter((p) => !workspaces.some((w) => w.repo === p.repo));
+  // "De Unity VC": los repos del servidor y, además, los workspaces de este equipo que no salen en esa
+  // lista (otra organización, o un repo recién clonado), aunque nunca se hayan abierto en BranchBoard.
+  const soloEnEsteEquipo: ProyectoServidor[] = unoPorRepo(
+    workspaces.filter((w) => !w.repo.endsWith('@local') && !proyectosServidor.some((p) => p.repo === w.repo))
+  ).map((w) => ({ nombre: nombreDeRepo(w), repo: w.repo, org: '', tiene_db_branchboard: w.tiene_db_branchboard }));
+  const deUnity = [...proyectosServidor, ...soloEnEsteEquipo];
   // Si la carpeta elegida es un workspace de Unity VC, no se pide contraseña: se ofrece entrar a él.
   const normalizar = (r: string) => r.trim().replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
   const wsDeUnity = carpeta.trim() ? workspaces.find((w) => normalizar(w.ruta) === normalizar(carpeta)) : undefined;
@@ -515,11 +523,11 @@ function ModalCargarProyecto({ open, onClose }: { open: boolean; onClose: () => 
                 <Icono nombre="unity" className="h-5 w-5" />
                 <span className="min-w-0 flex-1 text-text">Conecta Unity VC para ver tus proyectos</span>
               </button>
-            ) : proyectosServidor.length === 0 ? (
+            ) : deUnity.length === 0 ? (
               <p className="text-[12px] text-faint">No tienes proyectos en Unity VC.</p>
             ) : (
               <div className="space-y-1.5">
-                {proyectosServidor.map((p) => {
+                {deUnity.map((p) => {
                   // Si ya está en este equipo se abre su workspace (como "Traer"); si no, se clona.
                   const local = workspaces.find((w) => w.repo === p.repo);
                   return (

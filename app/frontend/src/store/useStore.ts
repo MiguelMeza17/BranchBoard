@@ -21,6 +21,7 @@ import * as ejemplo from '../data/fixtures';
 import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type CambiosEntrantes, type ConflictoMerge, type ProyectoServidor, type ResumenPolling, type UsuarioVisible } from '../lib/api';
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
+import { mostrarProyecto, idProyecto } from '../lib/proyectosOcultos';
 import { guardarUltimoProyecto, leerUltimoProyecto, olvidarUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
 import { esLiderOAdmin, puedeTomarTarea } from '../lib/permisos';
 
@@ -329,6 +330,9 @@ interface State {
   /** Tras iniciar sesión se intenta reabrir el último proyecto de esta cuenta. */
   entrarSinProyecto: (cuenta: Cuenta) => void;
   restaurandoProyecto: boolean;
+  /** Nombre del proyecto que se está abriendo (menú del proyecto o "Cargar proyecto"); null si ninguno. */
+  abriendoProyecto: string | null;
+  setAbriendoProyecto: (nombre: string | null) => void;
   restaurarUltimoProyecto: () => Promise<void>;
   /** Cerrar sesión de la cuenta de BranchBoard: sale del proyecto y vuelve a "Bienvenido". La sesión de Unity VC no se toca. */
   cerrarSesionBranchBoard: () => void;
@@ -669,6 +673,8 @@ export const useStore = create<State>((set, get) => {
   modoSinUnityVc: false,
   cuentaBranchBoard: null,
   restaurandoProyecto: false,
+  abriendoProyecto: null,
+  setAbriendoProyecto: (abriendoProyecto) => set({ abriendoProyecto }),
   entrarSinProyecto: (cuenta) => {
     set({
       cuentaBranchBoard: cuenta,
@@ -1427,7 +1433,11 @@ export const useStore = create<State>((set, get) => {
     }),
   entrarAProyecto: (nombre, workspace, carpetaLocal, destino) => {
     const cuenta = get().cuentaBranchBoard;
-    if (enTauri() && cuenta && destino) guardarUltimoProyecto(cuenta.correo, destino);
+    if (enTauri() && cuenta && destino) {
+      guardarUltimoProyecto(cuenta.correo, destino);
+      // Abrir un proyecto oculto lo devuelve a "Tus proyectos".
+      mostrarProyecto(cuenta.correo, idProyecto(destino));
+    }
     set({
       revisionEquipo: get().revisionEquipo + 1,
       usuariosVisibles: [], usuariosCargando: false, equipoOcupado: false, errorUsuarios: null,
