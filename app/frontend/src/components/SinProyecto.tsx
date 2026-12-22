@@ -515,24 +515,37 @@ function ModalCargarProyecto({ open, onClose }: { open: boolean; onClose: () => 
                 <Icono nombre="unity" className="h-5 w-5" />
                 <span className="min-w-0 flex-1 text-text">Conecta Unity VC para ver tus proyectos</span>
               </button>
-            ) : delServidor.length === 0 ? (
-              <p className="text-[12px] text-faint">Ya tienes en este equipo todos tus proyectos de Unity VC.</p>
+            ) : proyectosServidor.length === 0 ? (
+              <p className="text-[12px] text-faint">No tienes proyectos en Unity VC.</p>
             ) : (
               <div className="space-y-1.5">
-                {delServidor.map((p) => (
+                {proyectosServidor.map((p) => {
+                  // Si ya está en este equipo se abre su workspace (como "Traer"); si no, se clona.
+                  const local = workspaces.find((w) => w.repo === p.repo);
+                  return (
                   <button
                     key={p.repo}
                     type="button"
                     className={fila}
                     onClick={() => {
+                      if (local) {
+                        cerrar();
+                        useVentanasProyecto.getState().setTrasClonar(local);
+                        return;
+                      }
                       setAClonar(p.repo);
                       setVista('clonar');
                     }}
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium text-text">{p.nombre}</span>
-                      <span className="block truncate font-mono text-[10px] text-faint">{p.repo}</span>
+                      <span className="block truncate font-mono text-[10px] text-faint">{local ? local.ruta : p.repo}</span>
                     </span>
+                    {local && (
+                      <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] text-accent">
+                        En este equipo
+                      </span>
+                    )}
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${
                         p.tiene_db_branchboard ? 'bg-primary-soft text-primary' : 'bg-surface-3 text-faint'
@@ -541,7 +554,8 @@ function ModalCargarProyecto({ open, onClose }: { open: boolean; onClose: () => 
                       {etiquetaProyectoServidor(p)}
                     </span>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
