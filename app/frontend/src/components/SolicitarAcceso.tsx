@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, mensajeDeError } from '../lib/api';
+import { api, mensajeDeError, type SolicitudAcceso } from '../lib/api';
 import { useStore } from '../store/useStore';
 import { useSolicitudes } from '../store/useSolicitudes';
 import { Modal } from './Modal';
@@ -107,6 +107,35 @@ export function ModalSolicitarAcceso() {
 /** Cada cuánto se revisa si alguien pidió acceso. */
 const INTERVALO_MS = 30_000;
 
+const CLAVE_AVISADAS = 'branchboard.solicitudesAvisadas.v1';
+
+/**
+ * Las solicitudes de las que todavía no se avisó en este equipo, y las deja marcadas: el aviso sale una
+ * sola vez por solicitud, aunque se cierre la app o se vuelva a abrir el proyecto. La campana y el número
+ * de Usuarios siguen hasta que alguien la responde.
+ */
+function sinAvisar(lista: SolicitudAcceso[]): SolicitudAcceso[] {
+  if (lista.length === 0) return [];
+  const correo = useStore.getState().currentEmail;
+  const clave = (s: SolicitudAcceso) => `${correo}|${s.usuario_id}|${s.solicitado_en}`;
+  let avisadas: string[] = [];
+  try {
+    const guardadas: unknown = JSON.parse(localStorage.getItem(CLAVE_AVISADAS) ?? '[]');
+    if (Array.isArray(guardadas)) avisadas = guardadas.filter((x): x is string => typeof x === 'string');
+  } catch {
+    // dato dañado: se empieza de nuevo
+  }
+  const nuevas = lista.filter((s) => !avisadas.includes(clave(s)));
+  if (nuevas.length > 0) {
+    try {
+      localStorage.setItem(CLAVE_AVISADAS, JSON.stringify([...avisadas, ...nuevas.map(clave)].slice(-200)));
+    } catch {
+      // sin almacenamiento: puede avisar otra vez al reabrir
+    }
+  }
+  return nuevas;
+}
+
 /** Mantiene al día las solicitudes del proyecto abierto y avisa cuando llega una nueva. */
 export function useRevisarSolicitudes() {
   const proyecto = useStore((s) => s.proyectoActual);
@@ -117,9 +146,8 @@ export function useRevisarSolicitudes() {
     limpiar();
     if (!proyecto) return;
     const revisar = async () => {
-      const antes = new Set(useSolicitudes.getState().lista.map((s) => s.usuario_id));
       await cargar();
-      const nuevas = useSolicitudes.getState().lista.filter((s) => !antes.has(s.usuario_id));
+      const nuevas = sinAvisar(useSolicitudes.getState().lista);
       if (nuevas.length > 0) {
         useStore.getState().showToast(
           nuevas.length === 1 ? `${nuevas[0].correo} pide acceso al proyecto` : `${nuevas.length} personas piden acceso al proyecto`,

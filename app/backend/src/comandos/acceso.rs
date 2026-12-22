@@ -336,6 +336,111 @@ mod tests {
         }
     }
 
+    /// **Prueba en el entorno real** contra branchboard-pruebas: recorrido completo de solicitar acceso con
+    /// dos cuentas nuevas (no necesita sesión de Unity VC). Antes hay que crear en pruebas el proyecto del
+    /// repositorio `BB_PRUEBA_ORG`/`BB_PRUEBA_REPO` con una invitación de Administrador para
+    /// `BB_PRUEBA_ADMIN`; al terminar, borrar el proyecto y las dos cuentas.
+    #[test]
+    #[ignore = "crea cuentas en branchboard-pruebas: correr a mano con BB_PRUEBA_ORG, BB_PRUEBA_REPO y BB_PRUEBA_ADMIN"]
+    fn entorno_real_solicitar_acceso_de_principio_a_fin() {
+        use crate::supabase::entorno::PRUEBAS;
+        use rand::{distributions::Alphanumeric, Rng};
+
+        let var = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("falta {n}"));
+        let repo = RepoUnityVc {
+            repo: var("BB_PRUEBA_REPO"),
+            org: var("BB_PRUEBA_ORG"),
+        };
+        let admin = var("BB_PRUEBA_ADMIN");
+        let amigo = format!("amigo-{admin}");
+        let registrar = |correo: &str| {
+            let clave: String = rand::thread_rng()
+                .sample_iter(&Alphanumeric)
+                .take(24)
+                .map(char::from)
+                .collect();
+            let c = ClienteSupabase::new(&PRUEBAS, LlaveroCompartido::default());
+            c.registrar("Cuenta", "Ficticia", correo, &clave).unwrap();
+            c
+        };
+        let cliente_admin = registrar(&admin);
+        let cliente_amigo = registrar(&amigo);
+        let buscar = |c: &ClienteSupabase<LlaveroCompartido>| {
+            c.llamar(
+                "GET",
+                &proyectos::ruta_buscar_unity(&repo.org, &repo.repo),
+                None,
+            )
+            .ok()
+            .and_then(|j| proyectos::id_desde_json(&j))
+        };
+        let proyecto = buscar(&cliente_admin).expect("el Administrador ve el proyecto");
+        let pc = tempfile::tempdir().unwrap();
+        // Abre el proyecto en la PC del amigo, como `entrar_con`.
+        let entrar_amigo = || {
+            let (entrada, _db) = acceso::entrar_con_servidor(
+                pc.path(),
+                &repo,
+                &amigo,
+                || Ok(false),
+                || buscar(&cliente_amigo),
+                |db, p| refrescar_equipo(&cliente_amigo, db, p),
+                &ahora_iso(),
+                &hoy_local(),
+            )
+            .unwrap();
+            ofrecer_solicitud(entrada, &repo, || {
+                solicitudes::estado(&cliente_amigo, &repo.org, &repo.repo).ok()
+            })
+        };
+        let pendiente = |e: Entrada| match e {
+            Entrada::SolicitarAcceso { pendiente, .. } => pendiente,
+            otra => panic!("se esperaba solicitar acceso: {otra:?}"),
+        };
+
+        // 1. Sin ser del equipo se le ofrece pedir acceso; tras pedirlo, queda pendiente.
+        assert!(!pendiente(entrar_amigo()));
+        solicitudes::solicitar(&cliente_amigo, &repo.org, &repo.repo, " Soy de arte ").unwrap();
+        assert!(pendiente(entrar_amigo()));
+
+        // 2. El Administrador la ve; el amigo no puede verla ni aprobarse.
+        let lista = solicitudes::listar(&cliente_admin, &proyecto).unwrap();
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].correo, amigo);
+        assert_eq!(lista[0].mensaje, "Soy de arte");
+        assert!(solicitudes::listar(&cliente_amigo, &proyecto)
+            .unwrap()
+            .is_empty());
+        let id = &lista[0].usuario_id;
+        assert!(
+            solicitudes::aprobar(&cliente_amigo, &proyecto, id, Rol::Administrador).is_err(),
+            "nadie se aprueba a sí mismo"
+        );
+
+        // 3. Rechazada, puede volver a pedir.
+        solicitudes::rechazar(&cliente_admin, &proyecto, id).unwrap();
+        assert!(!pendiente(entrar_amigo()));
+        solicitudes::solicitar(&cliente_amigo, &repo.org, &repo.repo, "").unwrap();
+
+        // 4. Aprobada como Desarrollador, entra directo con ese rol.
+        solicitudes::aprobar(&cliente_admin, &proyecto, id, Rol::Desarrollador).unwrap();
+        let entrada = entrar_amigo();
+        assert!(
+            matches!(
+                entrada,
+                Entrada::Dentro {
+                    rol: Rol::Desarrollador,
+                    configurado_ahora: false,
+                    ..
+                }
+            ),
+            "{entrada:?}"
+        );
+        assert!(solicitudes::listar(&cliente_admin, &proyecto)
+            .unwrap()
+            .is_empty());
+    }
+
     /// **Prueba en el entorno real** (#240): un miembro que **no es el dueño** entra por primera vez en una
     /// PC desde el servidor. Contra branchboard-pruebas, con la sesión de Unity VC de la dueña del repo:
     /// 1. la dueña trae el repo al servidor (`vincular-repo-unity`);

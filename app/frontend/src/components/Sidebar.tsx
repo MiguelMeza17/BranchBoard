@@ -467,7 +467,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
         title={colapsado ? item.label + (badge ? ` (${badge})` : '') : undefined}
         aria-label={item.label}
         onClick={() => {
-          if (!useStore.getState().proyectoActual) useVentanasProyecto.getState().llamarAtencion();
+          if (!useStore.getState().proyectoActual && item.to !== '/ajustes') useVentanasProyecto.getState().llamarAtencion();
         }}
         className={({ isActive }) =>
           `nav-link ${isActive ? 'nav-link-active' : ''} ${colapsado ? 'relative justify-center px-0' : ''}`

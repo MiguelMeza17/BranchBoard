@@ -66,7 +66,7 @@ function SeccionSolicitudes() {
   useEffect(() => void cargar(), [cargar]);
   if (lista.length === 0) return null;
   return (
-    <Seccion title={`Solicitudes de acceso (${lista.length})`}>
+    <Seccion abierta title={`Solicitudes de acceso (${lista.length})`}>
       <ul className="divide-y divide-border/60">
         {lista.map((s) => <FilaSolicitud key={s.usuario_id} solicitud={s} />)}
       </ul>
