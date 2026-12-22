@@ -465,6 +465,9 @@ export const api = {
   /** `true` mientras haya una operación larga (`cm`) corriendo. */
   hayOperacionEnCurso: () => llamar<boolean>('hay_operacion_en_curso', undefined, () => false),
 
+  /** Cierra el proyecto abierto en el backend. Falla si hay una operación de `cm` a la mitad. */
+  cerrarProyecto: () => llamar<void>('cerrar_proyecto', undefined, () => undefined),
+
   /**
    * Avisa cada vez que se intentó cerrar la ventana con una operación en curso y el backend
    * canceló el cierre. Devuelve la función para dejar de escuchar. En el navegador nunca ocurre.

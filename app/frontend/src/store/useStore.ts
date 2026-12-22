@@ -21,7 +21,7 @@ import * as ejemplo from '../data/fixtures';
 import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type CambiosEntrantes, type ConflictoMerge, type ProyectoServidor, type ResumenPolling, type UsuarioVisible } from '../lib/api';
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
-import { guardarUltimoProyecto, leerUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
+import { guardarUltimoProyecto, leerUltimoProyecto, olvidarUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
 import { esLiderOAdmin, puedeTomarTarea } from '../lib/permisos';
 
 // Datos de ejemplo del mockup (el proyecto «VirusTF» inventado, sus usuarios, tareas, chat…): solo en el
@@ -347,6 +347,8 @@ interface State {
   /** "Cambiar de proyecto": vuelve al acceso directo a la lista de workspaces (sin la pantalla inicial). */
   accesoIrAWorkspaces: boolean;
   cambiarDeProyecto: () => void;
+  /** Sale del proyecto abierto y deja la app en "No estás en ningún proyecto"; no lo reabre al iniciar. */
+  cerrarProyecto: () => Promise<boolean>;
   /**
    * Cerrar sesión: BranchBoard no tiene login propio, la identidad es la sesión de Unity VC
    * (`cm whoami`). Cerrarla deja la app en "No se detectó una sesión de Unity VC" y, al volver a
@@ -1262,6 +1264,36 @@ export const useStore = create<State>((set, get) => {
     set({ accesoCompletado: v, accesoIrAWorkspaces: false, proyectoAClonar: null, proyectoRepoAClonar: null }),
   // Desde un proyecto local se vuelve a las opciones sin Unity VC (no a la lista de workspaces).
   cambiarDeProyecto: () => set((s) => ({ accesoCompletado: false, accesoIrAWorkspaces: !s.proyectoLocal })),
+  cerrarProyecto: async () => {
+    const nombre = get().proyectoActual;
+    try {
+      await api.cerrarProyecto();
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+      return false;
+    }
+    const correo = get().cuentaBranchBoard?.correo;
+    if (correo) olvidarUltimoProyecto(correo);
+    set((s) => ({
+      revisionEquipo: s.revisionEquipo + 1,
+      usuariosVisibles: [], usuariosCargando: false, equipoOcupado: false, errorUsuarios: null,
+      usuarios: s.usuarios.filter((u) => u.email === s.currentEmail),
+      tareas: [],
+      commits: [],
+      cambiosTraidos: [],
+      notificaciones: [],
+      edicionesPendientes: [],
+      ramaWorkspace: null,
+      tareasCargadas: false,
+      proyectoActual: '',
+      workspaceActual: null,
+      proyectoLocal: null,
+      accesoCompletado: true,
+      accesoIrAWorkspaces: false,
+    }));
+    if (nombre) get().showToast(`Proyecto ${nombre} cerrado`, 'info');
+    return true;
+  },
   cerrarSesion: async () => {
     if (!enTauri()) {
       set({ cmSesionActiva: false, accesoCompletado: false, accesoIrAWorkspaces: false, sesionUnityVC: null });

@@ -20,6 +20,16 @@ export function leerUltimoProyecto(correo: string): DestinoProyecto | null {
   return null;
 }
 
+/** Al cerrar un proyecto a propósito, la app ya no lo reabre al iniciar. */
+export function olvidarUltimoProyecto(correo: string) {
+  if (!correo.trim()) return;
+  try {
+    localStorage.removeItem(clave(correo));
+  } catch {
+    // Sin almacenamiento no hay nada que olvidar.
+  }
+}
+
 export function guardarUltimoProyecto(correo: string, destino: DestinoProyecto) {
   if (!correo.trim()) return;
   try {

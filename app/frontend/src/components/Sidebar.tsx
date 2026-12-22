@@ -177,6 +177,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
 
   // Menú del proyecto (click en BranchBoard): se cierra al hacer click fuera.
   const cambiarDeProyecto = useStore((s) => s.cambiarDeProyecto);
+  const cerrarProyecto = useStore((s) => s.cerrarProyecto);
   const entrarAProyecto = useStore((s) => s.entrarAProyecto);
   const cerrarSesion = useStore((s) => s.cerrarSesionBranchBoard);
   const reconectarUnityVc = useStore((s) => s.reconectarUnityVc);
@@ -531,6 +532,18 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
             >
               <Icono nombre="mas" className="h-4 w-4" /> Nuevo proyecto
             </button>
+            {proyectoActual && (
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-text transition hover:bg-surface-3"
+                onClick={() => {
+                  setMenuProyecto(false);
+                  void cerrarProyecto();
+                }}
+              >
+                <Icono nombre="x" className="h-4 w-4" /> Cerrar proyecto
+              </button>
+            )}
             <div className="my-1 border-t border-border" />
             <button
               type="button"
