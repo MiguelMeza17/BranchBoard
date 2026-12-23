@@ -5,6 +5,7 @@ import { PageHeader, EmptyState } from '../components/primitives';
 import { Seccion } from '../components/Seccion';
 import { ConfirmLock } from '../components/ConfirmLock';
 import { Modal } from '../components/Modal';
+import { SeccionConectarIA } from '../components/ConectarIA';
 import { SeccionSubirAlServidor } from '../components/SubirProyecto';
 import { api, enTauri, mensajeDeError, type InfoActualizacion } from '../lib/api';
 
@@ -30,6 +31,7 @@ export function Ajustes() {
       <PageHeader title="Ajustes" desc="Acciones administrativas del proyecto. Cada sección aparece según tu rol." />
       <div className="space-y-3">
         <SeccionActualizar />
+        <SeccionConectarIA />
         {puedeEliminarProyecto(user.rol) && <SeccionSubirAlServidor />}
         {puedeEliminarProyecto(user.rol) && <SeccionExportarProyecto carpeta={proyectoLocal} />}
         <SeccionBackups />

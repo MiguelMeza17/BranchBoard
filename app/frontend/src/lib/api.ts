@@ -41,6 +41,16 @@ export interface LogsUnity {
   aviso: string | null;
 }
 
+/** Servidor MCP de este equipo (#315). `clave` solo llega con el servidor encendido. */
+export interface EstadoMcp {
+  activo: boolean;
+  url: string;
+  clave: string | null;
+}
+
+/** En el navegador no hay servidor: solo se simula el interruptor. */
+let mcpMockup: EstadoMcp = { activo: false, url: 'http://127.0.0.1:47315/mcp', clave: null };
+
 /** Un changeset de la rama que el workspace todavía no tiene (#110). */
 export interface ChangesetEntrante {
   changeset: number;
@@ -491,6 +501,16 @@ export const api = {
     }),
   /** Comando de prueba: `"pong"` si el backend responde. */
   ping: () => llamar<string>('ping', undefined, () => 'pong (mockup)'),
+
+  estadoMcp: () => llamar<EstadoMcp>('estado_mcp', undefined, () => mcpMockup),
+  activarMcp: (activo: boolean) =>
+    llamar<EstadoMcp>('activar_mcp', { activo }, () => (mcpMockup = { ...mcpMockup, activo, clave: activo ? 'clave-de-ejemplo' : null })),
+  renovarClaveMcp: () => llamar<EstadoMcp>('renovar_clave_mcp', undefined, () => mcpMockup),
+  /** La IA conectada cambió algo del proyecto abierto. */
+  alCambioMcp: async (avisar: () => void): Promise<() => void> => {
+    if (!enTauri()) return () => {};
+    return listen('mcp-cambio', () => avisar());
+  },
 
   /** `true` mientras haya una operación larga (`cm`) corriendo. */
   hayOperacionEnCurso: () => llamar<boolean>('hay_operacion_en_curso', undefined, () => false),

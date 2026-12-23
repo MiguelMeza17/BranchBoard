@@ -25,6 +25,21 @@ export function useEventosServidor(activo: boolean) {
   }, [activo, subirVersionDatos]);
 }
 
+/** Lo que crea o edita una IA por el servidor MCP (#315) aparece sin recargar. */
+export function useCambiosMcp(activo: boolean) {
+  const subirVersionDatos = useStore((s) => s.subirVersionDatos);
+  useEffect(() => {
+    if (!activo) return;
+    let cancelado = false;
+    let dejar: (() => void) | undefined;
+    void api.alCambioMcp(subirVersionDatos).then((limpiar) => {
+      if (cancelado) limpiar();
+      else dejar = limpiar;
+    });
+    return () => { cancelado = true; dejar?.(); };
+  }, [activo, subirVersionDatos]);
+}
+
 /**
  * Trae los cambios de las demás máquinas (`sincronizar_eventos`, #92): al entrar al proyecto, al volver
  * a la ventana y cada 2 minutos. Si llegó algo nuevo, sube `versionDatos` en el store: las pantallas

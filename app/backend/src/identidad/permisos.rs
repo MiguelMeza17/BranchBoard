@@ -39,6 +39,10 @@ pub const PERMISOS: &[(&str, Acceso)] = &[
     ("diff_changeset", Acceso::Roles(TODOS)),
     ("diff_archivo", Acceso::Roles(TODOS)),
     ("ping", Acceso::Libre),
+    // Encender el servidor MCP (#315) es de la app; cada herramienta revisa el rol.
+    ("estado_mcp", Acceso::Libre),
+    ("activar_mcp", Acceso::Libre),
+    ("renovar_clave_mcp", Acceso::Libre),
     ("hay_operacion_en_curso", Acceso::Libre),
     ("cerrar_proyecto", Acceso::Libre),
     ("elegir_carpeta", Acceso::Libre),

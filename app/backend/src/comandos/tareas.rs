@@ -36,14 +36,24 @@ fn con_ops<T>(
 /// calculado `edicion_pendiente`).
 #[tauri::command]
 pub fn listar_tareas(estado: State<'_, AppState>) -> Resultado<Vec<Tarea>> {
+    listar_tareas_en(&estado)
+}
+
+/// Lo mismo que [`listar_tareas`], sin el envoltorio de Tauri.
+pub fn listar_tareas_en(estado: &AppState) -> Resultado<Vec<Tarea>> {
     let _yo = estado.exigir_permiso("listar_tareas")?;
     estado.con_db(|db| tareas::listar(db.conexion()))
 }
 
 #[tauri::command]
 pub fn crear_tarea(estado: State<'_, AppState>, datos: DatosNuevaTarea) -> Resultado<Tarea> {
-    con_ops(&estado, "crear_tarea", |c, autor| {
-        tareas::crear(c, autor, &datos, &ahora_iso(), &hoy_local())
+    crear_tarea_en(&estado, &datos)
+}
+
+/// Lo mismo que [`crear_tarea`], sin el envoltorio de Tauri.
+pub fn crear_tarea_en(estado: &AppState, datos: &DatosNuevaTarea) -> Resultado<Tarea> {
+    con_ops(estado, "crear_tarea", |c, autor| {
+        tareas::crear(c, autor, datos, &ahora_iso(), &hoy_local())
     })
 }
 
@@ -52,8 +62,16 @@ pub fn crear_tarea_con_subtareas(
     estado: State<'_, AppState>,
     datos: DatosNuevaTareaConSubtareas,
 ) -> Resultado<Vec<Tarea>> {
-    con_ops(&estado, "crear_tarea_con_subtareas", |c, autor| {
-        tareas::crear_con_subtareas(c, autor, &datos, &ahora_iso(), &hoy_local())
+    crear_tarea_con_subtareas_en(&estado, &datos)
+}
+
+/// Lo mismo que [`crear_tarea_con_subtareas`], sin el envoltorio de Tauri.
+pub fn crear_tarea_con_subtareas_en(
+    estado: &AppState,
+    datos: &DatosNuevaTareaConSubtareas,
+) -> Resultado<Vec<Tarea>> {
+    con_ops(estado, "crear_tarea_con_subtareas", |c, autor| {
+        tareas::crear_con_subtareas(c, autor, datos, &ahora_iso(), &hoy_local())
     })
 }
 
@@ -63,8 +81,13 @@ pub fn editar_tarea(
     id: String,
     campos: CambiosTarea,
 ) -> Resultado<Tarea> {
-    con_ops(&estado, "editar_tarea", |c, autor| {
-        tareas::editar(c, autor, &id, &campos, &ahora_iso())
+    editar_tarea_en(&estado, &id, &campos)
+}
+
+/// Lo mismo que [`editar_tarea`], sin el envoltorio de Tauri.
+pub fn editar_tarea_en(estado: &AppState, id: &str, campos: &CambiosTarea) -> Resultado<Tarea> {
+    con_ops(estado, "editar_tarea", |c, autor| {
+        tareas::editar(c, autor, id, campos, &ahora_iso())
     })
 }
 

@@ -10,6 +10,7 @@
 //! - `eventos` — bandeja de salida y recepción del servidor.
 //! - `identidad` — quién es el usuario, equipo y permisos.
 //! - `proyecto` — ajustes del proyecto entero: nombre, configuración e imagen.
+//! - `mcp` — servidor local para que una IA lea el proyecto y cree tareas (#315).
 //! - `modelo` — tipos del dominio (roles, estados…), iguales a los del frontend.
 //! - `error` — error común `{ codigo, mensaje }`.
 //! - `estado` — estado compartido de la app.
@@ -30,6 +31,7 @@ pub mod eventos;
 pub mod exportacion;
 pub mod identidad;
 pub mod instalacion;
+pub mod mcp;
 pub mod modelo;
 pub mod notificaciones;
 pub mod proyecto;
@@ -118,7 +120,9 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(estado::AppState::default())
+        .manage(mcp::Mcp::default())
         .setup(|app| {
+            comandos::mcp::encender_si_estaba(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(INTERVALO_POLLING_SEGUNDOS));
@@ -138,6 +142,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sistema::ping,
             comandos::logs_unity::logs_unity_para_terminar,
+            comandos::mcp::estado_mcp,
+            comandos::mcp::activar_mcp,
+            comandos::mcp::renovar_clave_mcp,
             comandos::diff::diff_rama,
             comandos::diff::diff_changeset,
             comandos::diff::diff_archivo,

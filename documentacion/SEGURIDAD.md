@@ -226,6 +226,17 @@ Enumerado a partir de todo lo ya documentado en [BACKEND.md](./BACKEND.md) — n
 
 Todo lo demás (clipboard, global-shortcut, etc.) queda **desactivado** hasta que un caso de uso concreto lo necesite.
 
+## Servidor MCP (#315)
+
+El [servidor MCP](./BACKEND.md#servidor-mcp-315) es la única puerta que la app abre a otros programas del equipo:
+
+- **Solo local**: escucha en `127.0.0.1`, nunca en la red. Apagado por defecto.
+- **Clave**: 43 caracteres al azar, guardada en el llavero del sistema. Sin ella responde `401` y no da ningún dato. "Cambiar clave" deja fuera a las IA conectadas antes.
+- **Páginas web**: todo pedido con `Origin`, o con un `Host` que no sea el local, se rechaza con `403`, para que una página abierta en el navegador no pueda usarlo.
+- **Permisos**: los del usuario de la app, revisados en cada herramienta. No existen herramientas destructivas ni de aprobación.
+- **Datos que salen**: la IA conectada recibe títulos, detalles, check-ins y diferencias de archivos, y los procesa su proveedor. Los correos del equipo no se envían en los campos de personas: van los nombres.
+- **Límite conocido**: un programa que ya corre con la cuenta de Windows de la persona puede leer su llavero; la clave no protege de eso.
+
 ## API REST del servidor de Unity VC: manejo de tokens (probado 2026-11-12)
 
 Se probó la [API REST del servidor de Unity VC](https://docs.unity.com/en-us/services-web-apis/unity-version-control-server/overview) contra un repo de prueba (`BranchBoard-Pruebas`): crear ramas, `mergeto/report` y `mergeto` (merge del lado del servidor) funcionan **sin `cm` ni workspace**, autenticando con un **token de acceso personal (PAT)** de cada usuario — no una Service Account, así que no choca con la limitación que hizo descartar el diseño anterior (ver [Alcance](#alcance)). **Adoptada (2026-11-12)** para las operaciones de servidor — flujo completo en [Acceso a la API REST del servidor de Unity VC en BACKEND.md](./BACKEND.md#acceso-a-la-api-rest-del-servidor-de-unity-vc-pat-decidido-2026-11-12). Estas reglas son obligatorias:

@@ -1050,6 +1050,19 @@ Ver diseño en [FRONTEND.md → Usuarios](./FRONTEND.md#usuarios) y [FRONTEND.md
 
 **Comprobación reproducible (#133)**: desde `app/backend`, `cargo run --example probar_actualizaciones_133 --locked` comprueba el rechazo mientras hay una operación en curso, descarga la versión pública `v0.1.0` con el plugin real y verifica su firma con la llave configurada. Después altera un byte y exige que la firma impida ejecutar el instalador. No instala, no abre proyectos ni cambia sesiones. La prueba de instalación se hace aparte: instalar `0.1.0` en una carpeta de pruebas, actualizar desde Ajustes a `0.1.1`, comprobar el reinicio y que conserve una base SQLite y sus archivos de respaldo. Nunca usar proyectos reales para esa prueba.
 
+## Servidor MCP (#315)
+
+Deja que Claude u otra IA compatible con [MCP](https://modelcontextprotocol.io) lea el proyecto **abierto** y cree o edite tareas. Código en `app/backend/src/mcp/` (`http`, `protocolo`, `herramientas`) y `comandos/mcp.rs`.
+
+- **Dónde escucha**: `POST http://127.0.0.1:47315/mcp`, solo en este equipo. JSON-RPC sin sesión ni streaming: cada mensaje recibe su respuesta en `application/json`, y los avisos, `202`. Si el puerto está ocupado (otra ventana de BranchBoard), no enciende y lo dice.
+- **Apagado por defecto**. Se enciende en Ajustes → "Conectar una IA" y se recuerda en `mcp.json`, en la carpeta de ajustes de la app. La clave y sus reglas están en [SEGURIDAD.md](./SEGURIDAD.md#servidor-mcp-315).
+- **Mismo código que la interfaz**: cada herramienta llama a la versión `_en` del comando, con el usuario y el rol de quien tiene la app abierta. Lo que cambia se sincroniza por la bandeja de salida de siempre y se avisa con el evento `mcp-cambio`, para que la pantalla se refresque.
+- **Leer**: `ver_proyecto`, `listar_tareas`, `ver_tarea`, `listar_sprints`, `ver_avance`, `cambios_de_rama` y `cambios_de_archivo` (solo lo cambiado con 3 líneas de contexto, hasta 1500 líneas).
+- **Escribir**: `crear_tarea`, `crear_tarea_general` (con sus subtareas), `editar_tarea` (título y detalles: queda como edición pendiente, igual que en la app), `planificar_tarea` (tipo y fecha límite), `asignar_a_sprint` y `asignar_a_backlog`.
+- **Decisión (2026-12-23): en las revisiones la IA solo opina.** No hay herramientas para autorizar o rechazar, eliminar, borrar progreso, tomar tareas, cambiar roles ni hacer check-in.
+
+Comandos de la app (libres, no dependen de un proyecto): `estado_mcp()`, `activar_mcp(activo)` y `renovar_clave_mcp()`; devuelven `{ activo, url, clave }`, con `clave` solo si está encendido.
+
 ## Base de datos local y migraciones
 
 **Implementado (2026-11-09, issue #74)** en `app/backend/src/db/`.
