@@ -20,11 +20,7 @@ pub struct Servidor {
 impl Servidor {
     /// Escucha en `127.0.0.1:puerto` (`0` = cualquiera libre) hasta que se suelta.
     pub fn iniciar(puerto: u16, clave: String, responder: Responder) -> Resultado<Self> {
-        let http = Arc::new(Server::http(("127.0.0.1", puerto)).map_err(|_| {
-            Error::Validacion(format!(
-                "No se pudo encender: el puerto {puerto} está ocupado. ¿Hay otra ventana de BranchBoard abierta?"
-            ))
-        })?);
+        let http = Arc::new(escuchar(puerto)?);
         let clave = Arc::new(RwLock::new(clave));
         let (escucha, clave_hilo) = (http.clone(), clave.clone());
         let puerto = http.server_addr().to_ip().map_or(puerto, |d| d.port());
@@ -58,6 +54,20 @@ impl Drop for Servidor {
             let _ = hilo.join();
         }
     }
+}
+
+/// Al apagarlo, `tiny_http` suelta el puerto un instante después: se reintenta hasta medio segundo para
+/// que apagar y encender seguido no diga que está ocupado.
+fn escuchar(puerto: u16) -> Resultado<Server> {
+    for _ in 0..10 {
+        if let Ok(servidor) = Server::http(("127.0.0.1", puerto)) {
+            return Ok(servidor);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(Error::Validacion(format!(
+        "No se pudo encender: el puerto {puerto} está ocupado. ¿Hay otra ventana de BranchBoard abierta?"
+    )))
 }
 
 fn cabecera<'a>(pedido: &'a Request, nombre: &'static str) -> Option<&'a str> {

@@ -9656,14 +9656,14 @@ mod tests {
             )
             .unwrap();
 
-            // Mientras origen esté en 'por hacer' se rechaza aunque ya tenga check-ins.
-            assert!(
-                traer_cambios_en(&env.estado_a, &destino.id, &origen.id, Some(&commit1.hash),)
-                    .is_err()
-            );
-
-            cambiar_estado_en(&env.estado_a, &origen.id, EstadoTarea::EnProduccion).unwrap();
-            cambiar_estado_en(&env.estado_a, &destino.id, EstadoTarea::EnProduccion).unwrap();
+            // El primer check-in ya las pasó solas a 'en producción' (#296), así que el origen se puede traer.
+            for id in [&origen.id, &destino.id] {
+                let t = env
+                    .estado_a
+                    .con_db(|db| db_tareas::obtener(db.conexion(), id))
+                    .unwrap();
+                assert_eq!(t.estado, EstadoTarea::EnProduccion);
+            }
 
             // Cambio pendiente en EnProduccion debe bloquear traer_cambios hasta hacer check-in o limpiar.
             let sucio = env.ws_ruta.join("sucio-108.txt");
