@@ -511,10 +511,7 @@ pub fn eliminar_tarea_en(
 /// `eliminar_definitivamente(id)`: borra de SQLite una tarea en Papelera y sus
 /// subtareas en Papelera, e intenta purgar sus ramas en Unity VC de hojas a raíz (#103).
 #[tauri::command]
-pub async fn eliminar_definitivamente(
-    estado: State<'_, AppState>,
-    id: String,
-) -> Resultado<Purga> {
+pub async fn eliminar_definitivamente(estado: State<'_, AppState>, id: String) -> Resultado<Purga> {
     eliminar_definitivamente_en(&estado, &id)
 }
 
