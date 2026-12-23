@@ -174,7 +174,7 @@ export interface ProgresoActualizacion {
 }
 
 /** Versión que muestra el mockup en el navegador. */
-const VERSION_MOCKUP = '0.1.7';
+const VERSION_MOCKUP = '0.1.8';
 
 /** Resultado de un escaneo de `ops/` (`sincronizar_eventos`). */
 export interface ResumenSincronizacion {
@@ -747,8 +747,8 @@ export const api = {
     llamar<Tarea[]>('eliminar_tarea', { id, justificacion }, mockup),
 
   /** Purga definitivamente una tarea de la Papelera y sus subtareas en Papelera (Líder/Admin, #103). */
-  eliminarDefinitivamente: (id: string, mockup: () => Tarea[]) =>
-    llamar<Tarea[]>('eliminar_definitivamente', { id }, mockup),
+  eliminarDefinitivamente: (id: string, mockup: () => { tareas: Tarea[]; ramas_sin_borrar: string[] }) =>
+    llamar<{ tareas: Tarea[]; ramas_sin_borrar: string[] }>('eliminar_definitivamente', { id }, mockup),
 
   /** Cambia el workspace local de vuelta a `/main/dev` (notificación de doble toma, #97). */
   volverADev: () => llamar<string>('volver_a_dev', undefined, () => '/main/dev'),
