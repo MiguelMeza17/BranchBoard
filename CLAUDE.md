@@ -76,6 +76,7 @@ Lo que ya existe (2026-11-14) y las reglas que se siguen al agregar algo nuevo:
   - `ramas.rs`: nombre `<id>-<título>`, crear ramas (también la del padre que falte), límite de 5 niveles, nunca check-in a `main`/`dev`, `cm switch`.
   - `checkins.rs`: check-ins de una rama → tabla `commits`.
   - `identidad/`: llaves, firmas, permisos, equipo y `acceso` (`entrar_a_proyecto`).
+  - `mcp/`: servidor local para que una IA lea el proyecto y cree tareas (#315). Una herramienta nueva llama al `_en` del comando, nunca a la base directo, y no se agregan destructivas ni de aprobación.
   - `db/`: SQLite. `comandos/`: lo que llama el frontend.
 - **API o `cm`**: lo que pasa en el **servidor** (crear ramas, merge, listar ramas y changesets, dueño del repo) va por la API REST con `servidor::conectar`. Lo que toca el **workspace** de quien trabaja (`cm whoami`, `cm status`, `cm switch`, `cm checkin`) va por `cm`. **Nunca** `cm configure`: pisa la sesión de la persona.
 - **Primero se prueba en vivo, después se programa**: antes de escribir el código, se corre el comando o el endpoint a mano contra BranchBoard-Pruebas para ver la respuesta real (sin imprimir tokens ni correos), y lo comprobado se anota en `documentacion/BACKEND.md`. Así salieron, por ejemplo, que `task/<id>` no se puede crear (la `/` es un nivel) y que `cm switch` con cambios pendientes se queda preguntando qué hacer (con `--noinput` se los lleva) y que cualquier `cm merge --merge` con conflicto se cuelga esperando la herramienta de merge, aun con `--nointeractiveresolution` (los comandos verificados están en la tabla "Comandos `cm` verificados" de BACKEND.md).
@@ -176,5 +177,7 @@ Lo que ya existe (2026-11-14) y las reglas que se siguen al agregar algo nuevo:
 | `eventos::recepcion::tests::entorno_real_dos_pcs_reciben_lo_del_otro` | Dos bases locales intercambian cambios mediante el servidor real; descarga incremental, identidad y ausencia de duplicados (#239) |
 | `eventos::bandeja::tests::entorno_real_sin_red_esperan_y_al_volver_se_suben` | Los eventos esperan sin red y se suben al recuperarla, sin duplicados (#238) |
 | `eventos::bandeja::tests::entorno_real_un_rechazado_por_el_servidor_no_frena_a_los_demas` | Un evento rechazado no bloquea los demás en la bandeja (#238) |
+
+**Servidor MCP #315**: `BB315_CLAVE=<clave de prueba> cargo run --example probar_mcp_315` abre el servidor en `127.0.0.1:47316` con un proyecto en memoria que lee ramas de BranchBoard-Pruebas, para conectarle una IA de verdad. Se cierra solo a los 5 minutos.
 
 **Interfaz #244**: `examples/probar_sin_carpeta_244.rs` + `scripts/probar-sin-carpeta.mjs` ejecutan el acceso por IPC real en una WebView oculta y comprueban Ajustes en cinco roles sin carpeta compartida. La carpeta `BB244_DATOS` debe ser nueva y estar fuera del repositorio. Ver instrucciones en BACKEND.md.

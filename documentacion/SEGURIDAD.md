@@ -136,6 +136,10 @@
 | Crear reporte de Testing | — | — | — | ✅ (exclusivo) |
 | Poner permisos en tareas | ✅ | ✅ | ❌ | ❌ |
 | Eliminar tareas de otros | ✅ | ✅ | ❌ | ❌ |
+| Eliminar check-ins propios (solo el último de su rama y si Unity lo permite) | ✅ | ✅ | ✅ | ✅ |
+| Eliminar check-ins de otros (mismas restricciones de Unity y orden) | ✅ | ✅ | ❌ | ❌ |
+| Descartar Pending changes locales de una rama de tarea | ✅ | ✅ | ✅ (responsable) | ✅ (responsable) |
+| Enviar a Papelera tareas que creó (sin arrastrar subtareas activas ajenas) | ✅ | ✅ | ✅ | ✅ |
 | Ver "Revisión" — carpeta "Tareas grandes" | ✅ | ✅ | 👁️ solo lectura | 👁️ solo lectura |
 | Autorizar/rechazar — carpeta "Tareas grandes" (hacia `dev`) | ✅ | ✅ | ❌ | ❌ |
 | Mergear su propia tarea directo a `dev`, sin pasar por "en revisión" (solo si él mismo la trabajó) | ✅ | ✅ | ❌ (siempre debe mandar a revisión) | ❌ (**corregido**: sí puede trabajar tareas grandes — ej. su propia tarea de corrección de Testing — siempre debe mandar a revisión, mismo trato que Desarrollador) |
@@ -225,6 +229,17 @@ Enumerado a partir de todo lo ya documentado en [BACKEND.md](./BACKEND.md) — n
 **Sin capability de red/HTTP para la webview**: Rust realiza las conexiones a Supabase (Auth, eventos, Storage y Edge Functions), a la API REST de Unity VC y al actualizador; `cm` gestiona su propia red. La webview solo invoca comandos locales y mantiene la CSP `connect-src ipc: http://ipc.localhost`. Los tokens de sesión se guardan en el llavero del sistema, nunca en SQLite, archivos ni registros, y `Debug` los oculta. Ver [Cliente de Supabase en BACKEND.md](./BACKEND.md#cliente-de-supabase-235).
 
 Todo lo demás (clipboard, global-shortcut, etc.) queda **desactivado** hasta que un caso de uso concreto lo necesite.
+
+## Servidor MCP (#315)
+
+El [servidor MCP](./BACKEND.md#servidor-mcp-315) es la única puerta que la app abre a otros programas del equipo:
+
+- **Solo local**: escucha en `127.0.0.1`, nunca en la red. Apagado por defecto.
+- **Clave**: 43 caracteres al azar, guardada en el llavero del sistema. Sin ella responde `401` y no da ningún dato. "Cambiar clave" deja fuera a las IA conectadas antes.
+- **Páginas web**: todo pedido con `Origin`, o con un `Host` que no sea el local, se rechaza con `403`, para que una página abierta en el navegador no pueda usarlo.
+- **Permisos**: los del usuario de la app, revisados en cada herramienta. No existen herramientas destructivas ni de aprobación.
+- **Datos que salen**: la IA conectada recibe títulos, detalles, check-ins y diferencias de archivos, y los procesa su proveedor. Los correos del equipo no se envían en los campos de personas: van los nombres.
+- **Límite conocido**: un programa que ya corre con la cuenta de Windows de la persona puede leer su llavero; la clave no protege de eso.
 
 ## API REST del servidor de Unity VC: manejo de tokens (probado 2026-11-12)
 

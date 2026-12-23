@@ -167,6 +167,7 @@ export function ScrumBoard() {
   const [detalle, setDetalle] = useState<Tarea | null>(null);
   const [ocultas, setOcultas] = useState<Set<ColVisual>>(new Set());
   const [soloMias, setSoloMias] = useState(false);
+  const [busqueda, setBusqueda] = useState('');
   const [bloqueado, setBloqueado] = useState(false); // bloquea la UI mientras la tarjeta termina de acomodarse
 
   // El arrastre empieza al mover 12px con el botón presionado (antes 6): un click con un pequeño
@@ -288,10 +289,12 @@ export function ScrumBoard() {
   }, [focusId, tareasAll]);
 
   // "Todas las tareas" vs "Mis tareas" (asignadas a mí) dentro del nivel actual de la carpeta.
-  const nivelFiltrado = useMemo(
-    () => (soloMias ? nivelActual.filter((t) => t.asignado_a === user.email) : nivelActual),
-    [nivelActual, soloMias, user.email]
-  );
+  const nivelFiltrado = useMemo(() => {
+    const base = soloMias ? nivelActual.filter((t) => t.asignado_a === user.email) : nivelActual;
+    const normalizar = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    const termino = normalizar(busqueda);
+    return termino ? base.filter((t) => normalizar(t.titulo).includes(termino)) : base;
+  }, [nivelActual, soloMias, user.email, busqueda]);
 
   // Al nivel raíz (sin carpeta abierta), el tablero se divide en dos:
   // "Tareas generales" (tienen subtareas) y "Tareas individuales" (no tienen ninguna).
@@ -653,6 +656,17 @@ export function ScrumBoard() {
                 </optgroup>
               )}
             </select>
+            <div className="relative w-56 min-w-0 max-w-full">
+              <input
+                type="search"
+                aria-label="Buscar tareas"
+                placeholder="Buscar tareas"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                className="w-full rounded-lg border border-border bg-surface-2 py-1 pl-3 pr-8 text-xs text-text outline-none placeholder:text-faint focus:border-primary/60"
+              />
+              <Icono nombre="buscar" className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+            </div>
             {breadcrumb.map((c) => (
               <span key={c.id} className="flex items-center gap-1.5">
                 <span className="text-faint">/</span>

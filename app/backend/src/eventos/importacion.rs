@@ -45,7 +45,11 @@ pub const TABLAS: &[&str] = &[
 ];
 
 /// Claves de `configuracion_proyecto` que son de cada PC y no viajan.
-const CLAVES_LOCALES: &[&str] = &[CLAVE_PROYECTO_SERVIDOR, "subida_pendiente_id"];
+const CLAVES_LOCALES: &[&str] = &[
+    CLAVE_PROYECTO_SERVIDOR,
+    "subida_pendiente_id",
+    crate::actividad_pendiente::CLAVE_ORIGEN,
+];
 
 /// Tablas que tienen que estar vacías para aceptar la foto.
 const DEBEN_ESTAR_VACIAS: &[&str] = &["tareas", "sprints", "mensajes_chat", "documentos"];

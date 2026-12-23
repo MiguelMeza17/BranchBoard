@@ -10,10 +10,12 @@
 //! - `eventos` — bandeja de salida y recepción del servidor.
 //! - `identidad` — quién es el usuario, equipo y permisos.
 //! - `proyecto` — ajustes del proyecto entero: nombre, configuración e imagen.
+//! - `mcp` — servidor local para que una IA lea el proyecto y cree tareas (#315).
 //! - `modelo` — tipos del dominio (roles, estados…), iguales a los del frontend.
 //! - `error` — error común `{ codigo, mensaje }`.
 //! - `estado` — estado compartido de la app.
 
+pub mod actividad_pendiente;
 pub mod avance;
 pub mod cambios_directos;
 pub mod chat;
@@ -21,8 +23,10 @@ pub mod checkins;
 pub mod cm;
 pub mod comandos;
 pub mod db;
+pub mod descarte_pendientes;
 pub mod diff;
 pub mod documentos;
+pub mod eliminacion_checkins;
 pub mod entrantes;
 pub mod error;
 pub mod estado;
@@ -30,6 +34,7 @@ pub mod eventos;
 pub mod exportacion;
 pub mod identidad;
 pub mod instalacion;
+pub mod mcp;
 pub mod modelo;
 pub mod notificaciones;
 pub mod proyecto;
@@ -118,7 +123,9 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(estado::AppState::default())
+        .manage(mcp::Mcp::default())
         .setup(|app| {
+            comandos::mcp::encender_si_estaba(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(INTERVALO_POLLING_SEGUNDOS));
@@ -138,6 +145,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sistema::ping,
             comandos::logs_unity::logs_unity_para_terminar,
+            comandos::mcp::estado_mcp,
+            comandos::mcp::activar_mcp,
+            comandos::mcp::renovar_clave_mcp,
             comandos::diff::diff_rama,
             comandos::diff::diff_changeset,
             comandos::diff::diff_archivo,
@@ -211,8 +221,13 @@ pub fn run() {
             comandos_tareas::eliminar_tarea,
             comandos_tareas::eliminar_definitivamente,
             comandos_tareas::cambios_pendientes,
+            comandos_tareas::preparar_descartar_pendientes,
+            comandos_tareas::descartar_pendientes,
+            comandos_tareas::listar_actividad_pendiente,
             comandos_tareas::cambiar_a_rama_tarea,
             comandos_tareas::hacer_checkin,
+            comandos_tareas::preparar_eliminar_checkin,
+            comandos_tareas::eliminar_checkin,
             comandos_tareas::crear_rama_desde_espera,
             comandos_tareas::listar_cambios_prestados,
             comandos_tareas::traer_cambios,

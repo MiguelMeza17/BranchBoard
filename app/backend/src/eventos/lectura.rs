@@ -177,7 +177,9 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<Aplicacion> 
         ));
     }
     let tipo = evento.tipo.as_str();
-    let resultado = if crate::cambios_directos::TIPOS.contains(&tipo) {
+    let resultado = if tipo == crate::actividad_pendiente::TIPO {
+        crate::actividad_pendiente::aplicar_evento(c, evento)
+    } else if crate::cambios_directos::TIPOS.contains(&tipo) {
         crate::cambios_directos::aplicar_evento(c, evento)
     } else if crate::ramas_existentes::TIPOS.contains(&tipo) {
         crate::ramas_existentes::aplicar_evento(c, evento)

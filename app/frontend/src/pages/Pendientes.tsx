@@ -7,13 +7,14 @@ import { ConfirmLock } from '../components/ConfirmLock';
 import { Modal } from '../components/Modal';
 import type { EdicionPendiente, Tarea } from '../types';
 import { Icono } from '../components/Icono';
+import { EliminarTareaBoton } from '../components/EliminarTareaBoton';
 
 export function Pendientes() {
   const location = useLocation();
   const [resaltada, setResaltada] = useState<string | null>(null);
   const user = useStore((s) => s.currentUser());
   const tareas = useStore((s) => s.tareas);
-  const edicionesPendientes = useStore((s) => s.edicionesPendientes);
+  const edicionesDelStore = useStore((s) => s.edicionesPendientes);
   const cargarTareas = useStore((s) => s.cargarTareas);
   const cargarDocumentos = useStore((s) => s.cargarDocumentos);
   const versionDatos = useStore((s) => s.versionDatos);
@@ -46,6 +47,7 @@ export function Pendientes() {
 
   const puedeActuar = puedeAprobarPendientes(user.rol);
   const nuevas = tareas.filter((t) => t.pendiente_aprobacion && !t.eliminada);
+  const edicionesPendientes = edicionesDelStore.filter(e => tareas.some(t => t.id === e.tarea_id && !t.eliminada));
 
   // Al montar o ante cambios del backend, recarga tareas, ediciones y documentos pendientes.
   useEffect(() => {
@@ -118,6 +120,7 @@ export function Pendientes() {
                   ) : (
                     <span className="text-xs text-faint">Esperando Líder/Administrador</span>
                   )}
+                  <EliminarTareaBoton tarea={t} />
                 </Card>
               );
             })}

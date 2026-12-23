@@ -12,6 +12,9 @@ use crate::modelo::normalizar_email;
 
 #[derive(Debug, Default)]
 pub struct AppState {
+    cambiando_workspace: AtomicBool,
+    pub(crate) planes_descarte:
+        Mutex<std::collections::HashMap<String, crate::descarte_pendientes::PlanGuardado>>,
     /// Cuántas operaciones que modifican datos hay corriendo. Las consultas
     /// conocidas de Unity VC y WARP no bloquean el cierre de la app.
     operaciones_en_curso: AtomicUsize,
@@ -143,6 +146,24 @@ impl AppState {
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .ok()
             .map(|_| GuardaPolling { estado: self })
+    }
+
+    pub fn iniciar_cambio_workspace(&self) -> Option<GuardaCambioWorkspace<'_>> {
+        self.cambiando_workspace
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| GuardaCambioWorkspace { estado: self })
+    }
+}
+
+pub struct GuardaCambioWorkspace<'a> {
+    estado: &'a AppState,
+}
+impl Drop for GuardaCambioWorkspace<'_> {
+    fn drop(&mut self) {
+        self.estado
+            .cambiando_workspace
+            .store(false, Ordering::SeqCst);
     }
 }
 

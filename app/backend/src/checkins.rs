@@ -55,6 +55,33 @@ pub fn guardar_changesets(
     Ok(nuevos)
 }
 
+/// Sustituye la caché por una lectura completa y correcta de la rama.
+/// Las eliminaciones hechas en Unity (también desde otra PC) se reflejan en el polling.
+pub fn reconciliar_rama(
+    c: &Connection,
+    tarea_id: &str,
+    changesets: &[Changeset],
+) -> Resultado<(usize, usize)> {
+    let tx = c.unchecked_transaction()?;
+    let presentes: std::collections::HashSet<String> = changesets
+        .iter()
+        .map(|cs| cs.changeset_id.to_string())
+        .collect();
+    let anteriores = commits::de_tarea(&tx, tarea_id)?;
+    let mut quitados = 0;
+    for commit in anteriores {
+        if !presentes.contains(&commit.hash) {
+            quitados += tx.execute(
+                "DELETE FROM commits WHERE tarea_id = ?1 AND hash = ?2",
+                rusqlite::params![tarea_id, commit.hash],
+            )?;
+        }
+    }
+    let nuevos = guardar_changesets(&tx, tarea_id, changesets)?;
+    tx.commit()?;
+    Ok((nuevos, quitados))
+}
+
 fn a_commit(tarea_id: &str, cs: &Changeset, existente: Option<&Commit>) -> Commit {
     let (mensaje, descripcion) = separar_comentario(cs.comment.as_deref().unwrap_or_default());
     Commit {
@@ -140,6 +167,37 @@ mod tests {
             comment: comentario.map(String::from),
             parent_changeset_id: None,
         }
+    }
+
+    #[test]
+    fn reconciliar_quita_borrados_remotos_y_conserva_tipo() {
+        let db = db();
+        let c = db.conexion();
+        guardar_changesets(
+            c,
+            "T-101",
+            &[cs(128, Some("Anterior")), cs(129, Some("Eliminar"))],
+        )
+        .unwrap();
+        c.execute("UPDATE commits SET tipo = 'Testing' WHERE hash = '128'", [])
+            .unwrap();
+        assert_eq!(
+            reconciliar_rama(c, "T-101", &[cs(128, Some("Anterior"))]).unwrap(),
+            (0, 1)
+        );
+        assert_eq!(
+            commits::de_tarea(c, "T-101").unwrap()[0].tipo,
+            Some(TipoTarea::Testing)
+        );
+        c.execute_batch("CREATE TRIGGER fallo_snapshot BEFORE INSERT ON commits WHEN NEW.hash = '300' BEGIN SELECT RAISE(ABORT, 'fallo simulado'); END;").unwrap();
+        assert!(reconciliar_rama(c, "T-101", &[cs(300, Some("Nuevo"))]).is_err());
+        assert_eq!(
+            commits::de_tarea(c, "T-101").unwrap()[0].hash,
+            "128",
+            "un fallo revierte toda la reconciliación"
+        );
+        assert_eq!(reconciliar_rama(c, "T-101", &[]).unwrap(), (0, 1));
+        assert!(commits::de_tarea(c, "T-101").unwrap().is_empty());
     }
 
     #[test]

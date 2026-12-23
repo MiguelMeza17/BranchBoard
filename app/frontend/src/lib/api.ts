@@ -41,6 +41,16 @@ export interface LogsUnity {
   aviso: string | null;
 }
 
+/** Servidor MCP de este equipo (#315). `clave` solo llega con el servidor encendido. */
+export interface EstadoMcp {
+  activo: boolean;
+  url: string;
+  clave: string | null;
+}
+
+/** En el navegador no hay servidor: solo se simula el interruptor. */
+let mcpMockup: EstadoMcp = { activo: false, url: 'http://127.0.0.1:47315/mcp', clave: null };
+
 /** Un changeset de la rama que el workspace todavía no tiene (#110). */
 export interface ChangesetEntrante {
   changeset: number;
@@ -164,7 +174,7 @@ export interface ProgresoActualizacion {
 }
 
 /** Versión que muestra el mockup en el navegador. */
-const VERSION_MOCKUP = '0.1.7';
+const VERSION_MOCKUP = '0.1.8';
 
 /** Resultado de un escaneo de `ops/` (`sincronizar_eventos`). */
 export interface ResumenSincronizacion {
@@ -204,6 +214,21 @@ export interface ResumenPolling {
   ramas_importadas?: string[];
 }
 
+export interface ArchivoPendiente {
+  ruta: string;
+  estado: string;
+  ruta_anterior?: string | null;
+}
+
+export interface ActividadPendiente {
+  usuario: string;
+  origen: string;
+  rama: string;
+  archivos: ArchivoPendiente[];
+  observado_en: string;
+  local: boolean;
+}
+
 /** Datos para `crear_tarea` (#95). */
 export interface DatosNuevaTarea {
   titulo: string;
@@ -215,6 +240,21 @@ export interface DatosNuevaTarea {
   con_fecha: boolean;
   fecha_limite: string | null;
 }
+
+export interface PlanEliminarCheckin {
+  tarea_id: string;
+  changeset: number;
+  titulo: string;
+  autor: string;
+  rama: string;
+}
+
+export interface PlanDescarte { id: string; tarea_id: string; rama: string; todos: boolean; archivos: ArchivoPendiente[] }
+export interface PendientesRespuesta {
+  rama_actual: string; en_rama_esperada: boolean; archivos: string[];
+  archivos_detallados?: ArchivoPendiente[]; actividad?: ActividadPendiente[];
+}
+export interface ResultadoDescarte { pendientes: PendientesRespuesta; error: string | null }
 
 /** Datos para `crear_tarea_con_subtareas` (#95). */
 export interface DatosNuevaTareaConSubtareas extends DatosNuevaTarea {
@@ -492,6 +532,16 @@ export const api = {
   /** Comando de prueba: `"pong"` si el backend responde. */
   ping: () => llamar<string>('ping', undefined, () => 'pong (mockup)'),
 
+  estadoMcp: () => llamar<EstadoMcp>('estado_mcp', undefined, () => mcpMockup),
+  activarMcp: (activo: boolean) =>
+    llamar<EstadoMcp>('activar_mcp', { activo }, () => (mcpMockup = { ...mcpMockup, activo, clave: activo ? 'clave-de-ejemplo' : null })),
+  renovarClaveMcp: () => llamar<EstadoMcp>('renovar_clave_mcp', undefined, () => mcpMockup),
+  /** La IA conectada cambió algo del proyecto abierto. */
+  alCambioMcp: async (avisar: () => void): Promise<() => void> => {
+    if (!enTauri()) return () => {};
+    return listen('mcp-cambio', () => avisar());
+  },
+
   /** `true` mientras haya una operación larga (`cm`) corriendo. */
   hayOperacionEnCurso: () => llamar<boolean>('hay_operacion_en_curso', undefined, () => false),
 
@@ -697,8 +747,8 @@ export const api = {
     llamar<Tarea[]>('eliminar_tarea', { id, justificacion }, mockup),
 
   /** Purga definitivamente una tarea de la Papelera y sus subtareas en Papelera (Líder/Admin, #103). */
-  eliminarDefinitivamente: (id: string, mockup: () => Tarea[]) =>
-    llamar<Tarea[]>('eliminar_definitivamente', { id }, mockup),
+  eliminarDefinitivamente: (id: string, mockup: () => { tareas: Tarea[]; ramas_sin_borrar: string[] }) =>
+    llamar<{ tareas: Tarea[]; ramas_sin_borrar: string[] }>('eliminar_definitivamente', { id }, mockup),
 
   /** Cambia el workspace local de vuelta a `/main/dev` (notificación de doble toma, #97). */
   volverADev: () => llamar<string>('volver_a_dev', undefined, () => '/main/dev'),
@@ -777,11 +827,16 @@ export const api = {
 
   /** Lista cambios sin check-in del workspace y valida la rama esperada (#105). */
   cambiosPendientes: (rama?: string | null) =>
-    llamar<{ rama_actual: string; en_rama_esperada: boolean; archivos: string[] }>(
+    llamar<PendientesRespuesta>(
       'cambios_pendientes',
       { rama: rama ?? null },
       () => ({ rama_actual: '/main/dev', en_rama_esperada: true, archivos: [] })
     ),
+  listarActividadPendiente: () => llamar<ActividadPendiente[]>('listar_actividad_pendiente', undefined, () => []),
+  prepararDescartarPendientes: (tareaId: string, ruta: string | null, mockup: () => PlanDescarte) =>
+    llamar<PlanDescarte>('preparar_descartar_pendientes', { tareaId, ruta }, mockup),
+  descartarPendientes: (planId: string, mockup: () => ResultadoDescarte) =>
+    llamar<ResultadoDescarte>('descartar_pendientes', { planId, confirmacion: 'descartar' }, mockup),
 
   /**
    * Cambios entrantes de la rama de `tareaId` que el workspace de esta máquina no tiene (#110).
@@ -800,6 +855,13 @@ export const api = {
   /** Cambia el workspace local hacia la rama de `id` (#105). */
   cambiarARamaTarea: (id: string) =>
     llamar<string>('cambiar_a_rama_tarea', { id }, () => '/main/dev'),
+
+  /** Comprueba el autor, el orden y las restricciones reales antes de confirmar. */
+  prepararEliminarCheckin: (tareaId: string, hash: string, mockup: () => PlanEliminarCheckin) =>
+    llamar<PlanEliminarCheckin>('preparar_eliminar_checkin', { tareaId, hash }, mockup),
+
+  eliminarCheckin: (tareaId: string, hash: string, mockup: () => Commit[]) =>
+    llamar<Commit[]>('eliminar_checkin', { tareaId, hash, confirmacion: 'eliminar' }, mockup),
 
   /** Lista check-ins cacheados de una tarea o de todo el proyecto (#112). */
   listarCommits: (tareaId?: string | null, mockup?: () => Commit[]) =>
