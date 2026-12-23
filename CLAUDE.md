@@ -178,4 +178,6 @@ Lo que ya existe (2026-11-14) y las reglas que se siguen al agregar algo nuevo:
 | `eventos::bandeja::tests::entorno_real_sin_red_esperan_y_al_volver_se_suben` | Los eventos esperan sin red y se suben al recuperarla, sin duplicados (#238) |
 | `eventos::bandeja::tests::entorno_real_un_rechazado_por_el_servidor_no_frena_a_los_demas` | Un evento rechazado no bloquea los demás en la bandeja (#238) |
 
+**Servidor MCP #315**: `BB315_CLAVE=<clave de prueba> cargo run --example probar_mcp_315` abre el servidor en `127.0.0.1:47316` con un proyecto en memoria que lee ramas de BranchBoard-Pruebas, para conectarle una IA de verdad. Se cierra solo a los 5 minutos.
+
 **Interfaz #244**: `examples/probar_sin_carpeta_244.rs` + `scripts/probar-sin-carpeta.mjs` ejecutan el acceso por IPC real en una WebView oculta y comprueban Ajustes en cinco roles sin carpeta compartida. La carpeta `BB244_DATOS` debe ser nueva y estar fuera del repositorio. Ver instrucciones en BACKEND.md.

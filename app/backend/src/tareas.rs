@@ -8011,9 +8011,10 @@ mod tests {
 
             // 2) Purga definitiva: borra filas de Papelera en SQLite y purga ramas en Unity VC.
             let purgadas_p = eliminar_definitivamente_en(&env.estado_a, &padre_id).unwrap();
-            assert_eq!(purgadas_p.len(), 2);
+            assert_eq!(purgadas_p.tareas.len(), 2);
             let purgadas_2 = eliminar_definitivamente_en(&env.estado_a, &t2.id).unwrap();
-            assert_eq!(purgadas_2.len(), 1);
+            assert_eq!(purgadas_2.tareas.len(), 1);
+            assert!(purgadas_2.ramas_sin_borrar.is_empty());
 
             for id_gone in [&padre_id, &sub_act_id, &t2.id] {
                 assert!(env

@@ -2020,11 +2020,16 @@ export const useStore = create<State>((set, get) => {
   eliminarDefinitivo: (id) => {
     if (enTauri()) {
       void api
-        .eliminarDefinitivamente(id, () => [])
-        .then((purgadas) => {
-          const borradas = new Set(purgadas.map((t) => t.id));
+        .eliminarDefinitivamente(id, () => ({ tareas: [], ramas_sin_borrar: [] }))
+        .then((purga) => {
+          const borradas = new Set(purga.tareas.map((t) => t.id));
           set((s) => ({ tareas: s.tareas.filter((t) => !borradas.has(t.id)) }));
-          get().showToast('Tarea eliminada definitivamente', 'danger');
+          get().showToast(
+            purga.ramas_sin_borrar.length
+              ? `Tarea eliminada, pero Unity no dejó borrar: ${purga.ramas_sin_borrar.join(', ')}`
+              : 'Tarea eliminada definitivamente',
+            'danger'
+          );
         })
         .catch((e) => get().showToast(mensajeDeError(e), 'danger'));
       return;

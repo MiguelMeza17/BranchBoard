@@ -18,6 +18,14 @@ use crate::tareas::{
 };
 use crate::unity::{self, ResultadoAbrirUnity};
 
+/// Resultado de `eliminar_definitivamente`.
+#[derive(Debug, serde::Serialize)]
+pub struct Purga {
+    pub tareas: Vec<Tarea>,
+    /// Ramas que Unity VC no dejó borrar (ya mergeadas, prestadas o en uso): siguen en el servidor.
+    pub ramas_sin_borrar: Vec<String>,
+}
+
 /// Corre `f` con la base y quien pide `comando` (si su rol lo permite).
 fn con_ops<T>(
     estado: &AppState,
@@ -506,12 +514,12 @@ pub fn eliminar_tarea_en(
 pub async fn eliminar_definitivamente(
     estado: State<'_, AppState>,
     id: String,
-) -> Resultado<Vec<Tarea>> {
+) -> Resultado<Purga> {
     eliminar_definitivamente_en(&estado, &id)
 }
 
 /// Versión sin envoltorio Tauri de [`eliminar_definitivamente`] (para pruebas reales).
-pub fn eliminar_definitivamente_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> {
+pub fn eliminar_definitivamente_en(estado: &AppState, id: &str) -> Resultado<Purga> {
     let yo = estado.exigir_permiso("eliminar_definitivamente")?;
     let autor = AutorTarea {
         email: &yo.email,
@@ -519,17 +527,24 @@ pub fn eliminar_definitivamente_en(estado: &AppState, id: &str) -> Resultado<Vec
     };
     let purgadas = estado
         .con_db(|db| tareas::eliminar_definitivamente(db.conexion(), &autor, id, &ahora_iso()))?;
+    let mut ramas_sin_borrar = Vec::new();
     if let Ok(repo) = estado.repo_abierto() {
         let repo_cm = format!("{}@{}@unity", repo.repo, repo.org);
         let workspace = estado.workspace_abierto().ok();
         for t in purgadas.iter().rev() {
             if let Some(ref rama) = t.rama_asociada {
-                let _ =
-                    ramas::purgar_rama_definitiva(estado, workspace.as_deref(), &repo_cm, rama)?;
+                let borrada =
+                    ramas::purgar_rama_definitiva(estado, workspace.as_deref(), &repo_cm, rama);
+                if !matches!(borrada, Ok(true)) {
+                    ramas_sin_borrar.push(rama.clone());
+                }
             }
         }
     }
-    Ok(purgadas)
+    Ok(Purga {
+        tareas: purgadas,
+        ramas_sin_borrar,
+    })
 }
 
 /// Lista los cambios sin check-in del workspace (`cm status`) indicando si el workspace
