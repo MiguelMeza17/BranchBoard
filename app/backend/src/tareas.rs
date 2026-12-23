@@ -42,6 +42,7 @@ pub const TIPOS: &[&str] = &[
     "aprobar_modificaciones",
     "rechazar_modificacion",
     "eliminar_tarea",
+    "eliminar_tarea_propia",
     "eliminar_definitivamente",
     "hacer_checkin",
     "crear_en_espera",
@@ -309,6 +310,10 @@ pub struct PendientesRama {
     pub rama_actual: String,
     pub en_rama_esperada: bool,
     pub archivos: Vec<String>,
+    #[serde(default)]
+    pub archivos_detallados: Vec<crate::actividad_pendiente::ArchivoPendiente>,
+    #[serde(default)]
+    pub actividad: Vec<crate::actividad_pendiente::ActividadPendiente>,
 }
 
 /// Datos para convertir una subtarea "En espera" en subtarea con rama propia (#106).
@@ -1491,7 +1496,8 @@ pub fn rechazar_modificacion(
 }
 
 /// Envía una tarea a la Papelera con cascada sobre sus subtareas activas (#103).
-/// Solo Líder o Administrador. Limpia `pendiente_aprobacion` y ediciones pendientes,
+/// El creador puede eliminar las suyas; Líder/Administrador, cualquiera.
+/// Limpia `pendiente_aprobacion` y ediciones pendientes,
 /// y emite notificación `tarea_eliminada` (#13) al creador de cada tarea afectada.
 /// Devuelve todas las tareas actualizadas (primero la raíz, luego las arrastradas).
 pub fn eliminar(
@@ -1507,7 +1513,11 @@ pub fn eliminar(
         justificacion: justificacion.trim().to_string(),
     };
     let mut ev = Evento::nuevo(
-        "eliminar_tarea",
+        if autor.rol.es_lider_o_admin() {
+            "eliminar_tarea"
+        } else {
+            "eliminar_tarea_propia"
+        },
         Some(id),
         &normalizar_email(autor.email),
         serde_json::to_value(&payload)
@@ -1516,7 +1526,7 @@ pub fn eliminar(
     ev.timestamp = ahora.to_string();
     let mut afectadas = Vec::new();
     eventos::publicar(c, &ev, |tx| {
-        afectadas = aplicar_eliminar_tarea(tx, Some(autor.rol), &payload, ahora)?;
+        afectadas = aplicar_eliminar_tarea(tx, Some(autor.rol), autor.email, &payload, ahora)?;
         Ok(())
     })?;
     Ok(afectadas)
@@ -1690,6 +1700,47 @@ pub fn armar_comentario_checkin(
     } else {
         Ok(format!("{titulo}\n\n{desc}"))
     }
+}
+
+/// Repara tareas que siguen por hacer aunque el polling ya haya leído check-ins.
+/// Publica el último check-in confirmado con el evento existente: no ejecuta `cm`.
+/// Se llama también cuando no hay changesets nuevos, para corregir datos anteriores.
+pub fn iniciar_por_checkin_detectado(
+    c: &Connection,
+    autor: &AutorTarea<'_>,
+    id: &str,
+    ahora: &str,
+) -> Resultado<bool> {
+    let tarea = db_tareas::obtener(c, id)?;
+    if tarea.eliminada || tarea.estado != EstadoTarea::PorHacer || tarea.rama_asociada.is_none() {
+        return Ok(false);
+    }
+    let ultimo = commits::de_tarea(c, id)?
+        .into_iter()
+        .filter_map(|commit| {
+            commit
+                .hash
+                .parse::<i64>()
+                .ok()
+                .filter(|cs| *cs > 0)
+                .map(|cs| (cs, commit))
+        })
+        .max_by_key(|(cs, _)| *cs);
+    let Some((changeset, commit)) = ultimo else {
+        return Ok(false);
+    };
+    let payload = PayloadHacerCheckin { commit, changeset };
+    let mut ev = Evento::nuevo(
+        "hacer_checkin",
+        Some(id),
+        &normalizar_email(autor.email),
+        serde_json::to_value(&payload).map_err(|e| {
+            Error::Interno(format!("no se pudo serializar check-in detectado: {e}"))
+        })?,
+    );
+    ev.timestamp = ahora.to_string();
+    eventos::publicar(c, &ev, |tx| aplicar_hacer_checkin(tx, &payload))?;
+    Ok(true)
 }
 
 /// Publica en `ops/` el check-in ejecutado desde BranchBoard conservando `tipo` (#105).
@@ -2939,7 +2990,19 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
             let payload: PayloadEliminarTarea = serde_json::from_value(evento.payload.clone())
                 .map_err(|e| Error::Validacion(format!("eliminar_tarea inválido: {e}")))?;
             let rol = rol_de(c, &evento.usuario)?;
-            aplicar_eliminar_tarea(c, rol, &payload, &evento.timestamp)?;
+            exigir_lider_o_admin(rol)?;
+            aplicar_eliminar_tarea(c, rol, &evento.usuario, &payload, &evento.timestamp)?;
+            Ok(())
+        }
+        "eliminar_tarea_propia" => {
+            let payload: PayloadEliminarTarea = serde_json::from_value(evento.payload.clone())
+                .map_err(|e| Error::Validacion(format!("eliminar_tarea_propia inválido: {e}")))?;
+            let rol = rol_de(c, &evento.usuario)?;
+            let tarea = db_tareas::obtener(c, &payload.id)?;
+            if normalizar_email(&tarea.creado_por) != normalizar_email(&evento.usuario) {
+                return Err(Error::SinPermiso);
+            }
+            aplicar_eliminar_tarea(c, rol, &evento.usuario, &payload, &evento.timestamp)?;
             Ok(())
         }
         "eliminar_definitivamente" => {
@@ -3838,16 +3901,17 @@ fn recolectar_descendientes_papelera(
 fn aplicar_eliminar_tarea(
     c: &Connection,
     rol_conocido: Option<Rol>,
+    autor_email: &str,
     payload: &PayloadEliminarTarea,
     ahora: &str,
 ) -> Resultado<Vec<Tarea>> {
-    exigir_lider_o_admin(rol_conocido)?;
+    let rol = rol_conocido.ok_or(Error::SinPermiso)?;
     let justificacion = payload.justificacion.trim();
-    if justificacion.is_empty() {
-        return Err(Error::Validacion(
-            "Escribe la justificación para eliminar la tarea".into(),
-        ));
-    }
+    let justificacion = if justificacion.is_empty() {
+        "Enviada a la Papelera"
+    } else {
+        justificacion
+    };
     let raiz = db_tareas::obtener(c, &payload.id)?;
     if raiz.eliminada {
         return Err(Error::Validacion(format!(
@@ -3860,6 +3924,14 @@ fn aplicar_eliminar_tarea(
 
     let mut cola = vec![raiz];
     recolectar_descendientes_activas(c, &raiz_id, &mut cola)?;
+    // Eliminar un padre no permite borrar subtareas creadas por otra persona.
+    if !rol.es_lider_o_admin()
+        && cola
+            .iter()
+            .any(|t| normalizar_email(&t.creado_por) != normalizar_email(autor_email))
+    {
+        return Err(Error::SinPermiso);
+    }
 
     let mut actualizadas = Vec::with_capacity(cola.len());
     for (idx, mut tarea) in cola.into_iter().enumerate() {
@@ -3976,6 +4048,11 @@ fn aplicar_hacer_checkin(c: &Connection, payload: &PayloadHacerCheckin) -> Resul
         .unwrap_or(0)
         .max(payload.changeset);
     let mut cambio = false;
+    let iniciada = tarea.estado == EstadoTarea::PorHacer;
+    if iniciada {
+        tarea.estado = EstadoTarea::EnProduccion;
+        cambio = true;
+    }
     if tarea.ultimo_changeset_visto != Some(visto) {
         tarea.ultimo_changeset_visto = Some(visto);
         cambio = true;
@@ -3986,6 +4063,9 @@ fn aplicar_hacer_checkin(c: &Connection, payload: &PayloadHacerCheckin) -> Resul
     }
     if cambio {
         db_tareas::actualizar(c, &tarea)?;
+    }
+    if iniciada {
+        recalcular_padres(c, tarea.tarea_padre_id)?;
     }
     Ok(())
 }
@@ -7601,6 +7681,87 @@ mod tests {
     }
 
     #[test]
+    fn creador_elimina_sus_tareas_y_retira_aprobaciones_en_dos_bases() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        for (email, rol) in [
+            (DEV, Rol::Desarrollador),
+            (TESTER, Rol::Tester),
+            (COLAB, Rol::ColaboradorExterno),
+        ] {
+            let autor = AutorTarea { email, rol };
+            let tarea = crear(c, &autor, &datos_base("Propia pendiente"), AHORA, HOY).unwrap();
+            assert!(tarea.pendiente_aprobacion);
+            proponer_edicion(
+                c,
+                &autor,
+                &tarea.id,
+                "Propia editada",
+                "Detalles",
+                None,
+                "2026-11-15T15:01:00Z",
+                HOY,
+            )
+            .unwrap();
+            assert!(ediciones::de_tarea(c, &tarea.id).unwrap().is_some());
+            let ajeno = AutorTarea {
+                email: LIDER,
+                rol: Rol::Desarrollador,
+            };
+            assert!(matches!(
+                eliminar(c, &ajeno, &tarea.id, "", AHORA),
+                Err(Error::SinPermiso)
+            ));
+            assert!(!db_tareas::obtener(c, &tarea.id).unwrap().eliminada);
+            // El autor real viene de la sesión/evento, nunca de un campo del payload.
+            let forjado = Evento::nuevo(
+                "eliminar_tarea_propia",
+                Some(&tarea.id),
+                LIDER,
+                serde_json::json!({ "id": tarea.id, "justificacion": "" }),
+            );
+            assert!(matches!(
+                aplicar_evento(c, &forjado),
+                Err(Error::SinPermiso)
+            ));
+            let afectadas = eliminar(c, &autor, &tarea.id, "", "2026-11-15T15:02:00Z").unwrap();
+            assert_eq!(afectadas.len(), 1);
+            assert!(afectadas[0].eliminada);
+            assert!(!afectadas[0].pendiente_aprobacion);
+            assert!(ediciones::de_tarea(c, &tarea.id).unwrap().is_none());
+            assert_eq!(e.sincronizar_b().descartados, 0);
+            let b = db_tareas::obtener(e.db_b.conexion(), &tarea.id).unwrap();
+            assert!(b.eliminada && !b.pendiente_aprobacion);
+            assert!(ediciones::de_tarea(e.db_b.conexion(), &tarea.id)
+                .unwrap()
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn lider_y_admin_eliminan_tareas_ajenas_en_revision_sin_justificacion() {
+        for (email, rol) in [(LIDER, Rol::Lider), (ADMIN, Rol::Administrador)] {
+            let e = Escenario::nuevo();
+            let c = e.db_a.conexion();
+            let creador = AutorTarea {
+                email: DEV,
+                rol: Rol::Desarrollador,
+            };
+            let tarea = crear(c, &creador, &datos_base("Ajena en revisión"), AHORA, HOY).unwrap();
+            let mut revision = tarea.clone();
+            revision.estado = EstadoTarea::EnRevision;
+            db_tareas::actualizar(c, &revision).unwrap();
+            let gestor = AutorTarea { email, rol };
+            assert!(eliminar(c, &gestor, &tarea.id, "", AHORA).unwrap()[0].eliminada);
+            assert!(listar(c)
+                .unwrap()
+                .iter()
+                .all(|t| t.id != tarea.id || t.eliminada));
+            assert_eq!(listar_papelera(c).unwrap()[0].id, tarea.id);
+        }
+    }
+
+    #[test]
     fn eliminar_y_papelera_con_cascada_notificaciones_y_purga() {
         let e = Escenario::nuevo();
         let c = e.db_a.conexion();
@@ -7650,15 +7811,30 @@ mod tests {
         )
         .unwrap();
 
-        // Desarrollador no puede eliminar; justificación vacía rechazada.
+        // Ni el creador puede arrastrar subtareas de otra persona; sin rol se rechaza.
+        let mut ajena = db_tareas::obtener(c, "T-101-1").unwrap();
+        ajena.creado_por = LIDER.into();
+        db_tareas::actualizar(c, &ajena).unwrap();
         assert!(matches!(
             eliminar(c, &autor_dev, "T-101", "Motivo", "2026-11-15T15:00:06Z").unwrap_err(),
             Error::SinPermiso
         ));
         assert!(matches!(
-            eliminar(c, &autor_lider, "T-101", "   ", "2026-11-15T15:00:06Z").unwrap_err(),
-            Error::Validacion(_)
+            aplicar_eliminar_tarea(
+                c,
+                None,
+                DEV,
+                &PayloadEliminarTarea {
+                    id: "T-101".into(),
+                    justificacion: String::new()
+                },
+                AHORA
+            )
+            .unwrap_err(),
+            Error::SinPermiso
         ));
+        ajena.creado_por = DEV.into();
+        db_tareas::actualizar(c, &ajena).unwrap();
 
         // No se puede purgar definitivamente una tarea que no está en Papelera.
         assert!(matches!(
@@ -8483,6 +8659,12 @@ mod tests {
         .unwrap();
         assert_eq!(commit.id, "C-T-101-1-25");
         assert_eq!(commit.tipo, Some(TipoTarea::Audio));
+        for id in ["T-101-1", "T-101"] {
+            assert_eq!(
+                db_tareas::obtener(c, id).unwrap().estado,
+                EstadoTarea::EnProduccion
+            );
+        }
         assert_eq!(
             db_tareas::obtener(c, "T-101-1")
                 .unwrap()
@@ -8497,12 +8679,117 @@ mod tests {
         assert_eq!(cs_b.len(), 1);
         assert_eq!(cs_b[0].tipo, Some(TipoTarea::Audio));
         assert_eq!(cs_b[0].descripcion.as_deref(), Some("Con reverb"));
+        for id in ["T-101-1", "T-101"] {
+            assert_eq!(
+                db_tareas::obtener(e.db_b.conexion(), id).unwrap().estado,
+                EstadoTarea::EnProduccion
+            );
+        }
         assert_eq!(
             db_tareas::obtener(e.db_b.conexion(), "T-101-1")
                 .unwrap()
                 .ultimo_changeset_visto,
             Some(25)
         );
+    }
+
+    #[test]
+    fn checkins_detectados_reparan_por_hacer_y_sincronizan_sin_duplicar() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let autor = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        crear(c, &autor, &datos_base("Rama Pruebas"), AHORA, HOY).unwrap();
+        assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
+        tomar(
+            c,
+            &autor,
+            "T-101",
+            |_| {
+                Ok(vec![(
+                    "T-101".into(),
+                    Rama {
+                        id: 1,
+                        name: "/main/dev/T-101-prueba".into(),
+                        head_changeset: 127,
+                    },
+                )])
+            },
+            AHORA,
+        )
+        .unwrap();
+        assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
+        let lista: Vec<_> = [128, 129]
+            .into_iter()
+            .map(|changeset_id| crate::servidor::Changeset {
+                changeset_id,
+                owner: LIDER.into(),
+                date: "2026-11-15T15:01:00Z".into(),
+                comment: Some(format!("Check-in {changeset_id}")),
+                parent_changeset_id: None,
+            })
+            .collect();
+        crate::checkins::guardar_changesets(c, "T-101", &lista).unwrap();
+        actualizar_deteccion_local(c, "T-101", Some(129), true).unwrap();
+        assert_eq!(
+            db_tareas::obtener(c, "T-101").unwrap().estado,
+            EstadoTarea::PorHacer
+        );
+        // Exactamente el caso antiguo: los dos commits y el marcador ya existen, no hay nuevos.
+        assert_eq!(
+            crate::checkins::guardar_changesets(c, "T-101", &lista).unwrap(),
+            0
+        );
+        assert!(iniciar_por_checkin_detectado(c, &autor, "T-101", "2026-11-15T15:02:00Z").unwrap());
+        assert_eq!(
+            db_tareas::obtener(c, "T-101").unwrap().estado,
+            EstadoTarea::EnProduccion
+        );
+        assert_eq!(commits::de_tarea(c, "T-101").unwrap().len(), 2);
+        let cantidad = || {
+            c.query_row("SELECT COUNT(*) FROM eventos_aplicados", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        let antes = cantidad();
+        assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
+        assert_eq!(cantidad(), antes, "no publica de nuevo cada polling");
+        assert_eq!(e.sincronizar_b().descartados, 0);
+        assert_eq!(
+            db_tareas::obtener(e.db_b.conexion(), "T-101")
+                .unwrap()
+                .estado,
+            EstadoTarea::EnProduccion
+        );
+        assert_eq!(
+            commits::de_tarea(e.db_b.conexion(), "T-101").unwrap()[0].hash,
+            "129"
+        );
+        // Ni la reparación ni un evento de check-in tardío retroceden estados avanzados.
+        for estado in [EstadoTarea::EnRevision, EstadoTarea::Terminada] {
+            let mut tarea = db_tareas::obtener(c, "T-101").unwrap();
+            tarea.estado = estado;
+            db_tareas::actualizar(c, &tarea).unwrap();
+            assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
+            let commit = commits::de_tarea(c, "T-101").unwrap().pop().unwrap();
+            aplicar_hacer_checkin(
+                c,
+                &PayloadHacerCheckin {
+                    commit,
+                    changeset: 129,
+                },
+            )
+            .unwrap();
+            assert_eq!(db_tareas::obtener(c, "T-101").unwrap().estado, estado);
+        }
+        let mut tarea = db_tareas::obtener(c, "T-101").unwrap();
+        tarea.estado = EstadoTarea::PorHacer;
+        tarea.eliminada = true;
+        db_tareas::actualizar(c, &tarea).unwrap();
+        assert!(!iniciar_por_checkin_detectado(c, &autor, "T-101", AHORA).unwrap());
     }
 
     #[test]
