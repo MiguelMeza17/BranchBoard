@@ -21,7 +21,8 @@ import * as ejemplo from '../data/fixtures';
 import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type CambiosEntrantes, type ConflictoMerge, type ProyectoServidor, type ResumenPolling, type UsuarioVisible } from '../lib/api';
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
-import { guardarUltimoProyecto, leerUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
+import { mostrarProyecto, idProyecto } from '../lib/proyectosOcultos';
+import { guardarUltimoProyecto, leerUltimoProyecto, olvidarUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
 import type { ActividadPendiente, ArchivoPendiente, PlanDescarte } from '../lib/api';
 import { esLiderOAdmin, puedeTomarTarea, motivoNoEliminarTarea, motivoNoEliminarCheckin, motivoNoDescartarPendientes } from '../lib/permisos';
 
@@ -90,6 +91,28 @@ function tituloParaRama(titulo: string): string {
   const corto = texto.slice(0, 30);
   const i = corto.lastIndexOf('-');
   return i > 0 ? corto.slice(0, i) : corto;
+}
+
+/**
+ * Rendimiento: lo que llega del backend se compara con lo que ya hay. Los elementos iguales conservan
+ * el mismo objeto y, si no cambió nada, se devuelve el arreglo anterior: así zustand no avisa a nadie
+ * y las pantallas no se vuelven a pintar cada vez que el servidor revisa (cada 5 s) sin novedades.
+ */
+function conservarIguales<T>(previo: T[], nuevo: T[]): T[] {
+  if (previo === nuevo) return previo;
+  const porContenido = new Map<string, T>();
+  for (const p of previo) porContenido.set(JSON.stringify(p), p);
+  let igual = previo.length === nuevo.length;
+  const resultado = nuevo.map((n, i) => {
+    const viejo = porContenido.get(JSON.stringify(n));
+    if (viejo === undefined) {
+      igual = false;
+      return n;
+    }
+    if (viejo !== previo[i]) igual = false;
+    return viejo;
+  });
+  return igual ? previo : resultado;
 }
 
 /** Normaliza lo que devuelve `cm status --header`: `/main`/`/main/dev` -> `null`, `cs:<n>` -> `<rama> @ <n>`. */
@@ -308,6 +331,9 @@ interface State {
   /** Tras iniciar sesión se intenta reabrir el último proyecto de esta cuenta. */
   entrarSinProyecto: (cuenta: Cuenta) => void;
   restaurandoProyecto: boolean;
+  /** Nombre del proyecto que se está abriendo (menú del proyecto o "Cargar proyecto"); null si ninguno. */
+  abriendoProyecto: string | null;
+  setAbriendoProyecto: (nombre: string | null) => void;
   restaurarUltimoProyecto: () => Promise<void>;
   /** Cerrar sesión de la cuenta de BranchBoard: sale del proyecto y vuelve a "Bienvenido". La sesión de Unity VC no se toca. */
   cerrarSesionBranchBoard: () => void;
@@ -326,6 +352,8 @@ interface State {
   /** "Cambiar de proyecto": vuelve al acceso directo a la lista de workspaces (sin la pantalla inicial). */
   accesoIrAWorkspaces: boolean;
   cambiarDeProyecto: () => void;
+  /** Sale del proyecto abierto y deja la app en "No estás en ningún proyecto"; no lo reabre al iniciar. */
+  cerrarProyecto: () => Promise<boolean>;
   /**
    * Cerrar sesión: BranchBoard no tiene login propio, la identidad es la sesión de Unity VC
    * (`cm whoami`). Cerrarla deja la app en "No se detectó una sesión de Unity VC" y, al volver a
@@ -359,6 +387,8 @@ interface State {
    * del backend lo ponen como dependencia para volver a pedir sus datos solas.
    */
   versionDatos: number;
+  /** Lecturas del backend en curso (tareas, commits, sprints, documentos): el indicador «Actualizando…» las espera. */
+  cargasEnCurso: number;
   subirVersionDatos: () => void;
   /** Recarga la lista de tareas desde el backend (`listar_tareas`, #95). */
   cargarTareas: () => Promise<void>;
@@ -629,6 +659,15 @@ export const useStore = create<State>((set, get) => {
     const destinatarios = get().usuarios.filter((u) => u.rol === 'Líder' || u.rol === 'Administrador');
     destinatarios.forEach((u) => notificar({ ...n, para: u.email }));
   };
+  /** Cuenta la lectura en `cargasEnCurso` mientras dura, para el indicador de sincronización. */
+  const conCarga = async (leer: () => Promise<void>) => {
+    set((s) => ({ cargasEnCurso: s.cargasEnCurso + 1 }));
+    try {
+      await leer();
+    } finally {
+      set((s) => ({ cargasEnCurso: s.cargasEnCurso - 1 }));
+    }
+  };
   // Normaliza los estados de la jerarquía con los commits actuales (progreso = commits).
   const normalizar = (tareas: Tarea[]) =>
     normalizarJerarquiaEstados(tareas, new Set(get().commits.map((c) => c.tarea_id)));
@@ -645,6 +684,8 @@ export const useStore = create<State>((set, get) => {
   modoSinUnityVc: false,
   cuentaBranchBoard: null,
   restaurandoProyecto: false,
+  abriendoProyecto: null,
+  setAbriendoProyecto: (abriendoProyecto) => set({ abriendoProyecto }),
   entrarSinProyecto: (cuenta) => {
     set({
       cuentaBranchBoard: cuenta,
@@ -741,9 +782,10 @@ export const useStore = create<State>((set, get) => {
   proyectoAClonar: null,
   proyectoRepoAClonar: null,
   versionDatos: 0,
+  cargasEnCurso: 0,
   subirVersionDatos: () => set((s) => ({ versionDatos: s.versionDatos + 1 })),
   tareasCargadas: true,
-  cargarTareas: async () => {
+  cargarTareas: () => conCarga(async () => {
     try {
       const lista = await api.listarTareas(() => get().tareas);
       let ediciones = get().edicionesPendientes;
@@ -754,35 +796,41 @@ export const useStore = create<State>((set, get) => {
           // Si no está listo o falla, mantener lo existente
         }
       }
-      set({ tareas: normalizar(lista), edicionesPendientes: ediciones });
+      set((s) => {
+        const tareas = conservarIguales(s.tareas, normalizar(lista));
+        const edicionesPendientes = conservarIguales(s.edicionesPendientes, ediciones);
+        return tareas === s.tareas && edicionesPendientes === s.edicionesPendientes ? s : { tareas, edicionesPendientes };
+      });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
     } finally {
       if (!get().tareasCargadas) set({ tareasCargadas: true });
     }
-  },
-  cargarSprints: async () => {
+  }),
+  cargarSprints: () => conCarga(async () => {
     try {
       const lista = await api.listarSprints(() => get().sprints);
-      set({ sprints: lista });
+      const sprints = conservarIguales(get().sprints, lista);
+      if (sprints !== get().sprints) set({ sprints });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
     }
-  },
-  cargarCommits: async () => {
+  }),
+  cargarCommits: () => conCarga(async () => {
     const contexto = contextoEquipo();
     const revision = get().versionDatos;
     try {
       const lista = await api.listarCommits(null, () => get().commits);
       if (contextoEquipo() !== contexto || get().eliminandoCheckin || get().versionDatos !== revision) return;
-      set((s) => ({
-        commits: lista,
-        tareas: normalizarJerarquiaEstados(s.tareas, new Set(lista.map((c) => c.tarea_id))),
-      }));
+      set((s) => {
+        const commits = conservarIguales(s.commits, lista);
+        const tareas = conservarIguales(s.tareas, normalizarJerarquiaEstados(s.tareas, new Set(commits.map((c) => c.tarea_id))));
+        return commits === s.commits && tareas === s.tareas ? s : { commits, tareas };
+      });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
     }
-  },
+  }),
   refrescarRamaWorkspace: async () => {
     if (!enTauri() || !get().proyectoActual) return;
     const contexto = contextoEquipo();
@@ -954,14 +1002,16 @@ export const useStore = create<State>((set, get) => {
       get().showToast(mensajeDeError(e), 'danger');
     }
   },
-  cargarDocumentos: async () => {
+  cargarDocumentos: () => conCarga(async () => {
     if (!enTauri()) return;
     try {
-      set({ documentos: await api.listarDocumentos() });
+      const lista = await api.listarDocumentos();
+      const documentos = conservarIguales(get().documentos, lista);
+      if (documentos !== get().documentos) set({ documentos });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
     }
-  },
+  }),
   eliminarDocumento: (id) => {
     if (enTauri()) {
       void (async () => {
@@ -1330,6 +1380,36 @@ export const useStore = create<State>((set, get) => {
     set({ accesoCompletado: v, accesoIrAWorkspaces: false, proyectoAClonar: null, proyectoRepoAClonar: null }),
   // Desde un proyecto local se vuelve a las opciones sin Unity VC (no a la lista de workspaces).
   cambiarDeProyecto: () => set((s) => ({ accesoCompletado: false, accesoIrAWorkspaces: !s.proyectoLocal })),
+  cerrarProyecto: async () => {
+    const nombre = get().proyectoActual;
+    try {
+      await api.cerrarProyecto();
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+      return false;
+    }
+    const correo = get().cuentaBranchBoard?.correo;
+    if (correo) olvidarUltimoProyecto(correo);
+    set((s) => ({
+      revisionEquipo: s.revisionEquipo + 1,
+      usuariosVisibles: [], usuariosCargando: false, equipoOcupado: false, errorUsuarios: null,
+      usuarios: s.usuarios.filter((u) => u.email === s.currentEmail),
+      tareas: [],
+      commits: [],
+      cambiosTraidos: [],
+      notificaciones: [],
+      edicionesPendientes: [],
+      ramaWorkspace: null,
+      tareasCargadas: false,
+      proyectoActual: '',
+      workspaceActual: null,
+      proyectoLocal: null,
+      accesoCompletado: true,
+      accesoIrAWorkspaces: false,
+    }));
+    if (nombre) get().showToast(`Proyecto ${nombre} cerrado`, 'info');
+    return true;
+  },
   cerrarSesion: async () => {
     if (!enTauri()) {
       set({ cmSesionActiva: false, accesoCompletado: false, accesoIrAWorkspaces: false, sesionUnityVC: null });
@@ -1463,7 +1543,11 @@ export const useStore = create<State>((set, get) => {
     }),
   entrarAProyecto: (nombre, workspace, carpetaLocal, destino) => {
     const cuenta = get().cuentaBranchBoard;
-    if (enTauri() && cuenta && destino) guardarUltimoProyecto(cuenta.correo, destino);
+    if (enTauri() && cuenta && destino) {
+      guardarUltimoProyecto(cuenta.correo, destino);
+      // Abrir un proyecto oculto lo devuelve a "Tus proyectos".
+      mostrarProyecto(cuenta.correo, idProyecto(destino));
+    }
     set({
       revisionEquipo: get().revisionEquipo + 1,
       usuariosVisibles: [], usuariosCargando: false, equipoOcupado: false, errorUsuarios: null,

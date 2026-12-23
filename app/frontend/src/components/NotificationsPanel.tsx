@@ -2,6 +2,7 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
+import { useSolicitudes } from '../store/useSolicitudes';
 import { Icono, IconoEnLinea } from './Icono';
 
 const tipoIcono: Record<string, string> = {
@@ -44,6 +45,7 @@ export function NotificationsPanel({
   const email = useStore((s) => s.currentEmail);
   const notifs = useStore((s) => s.notificaciones).filter((n) => n.para === email);
   const tareas = useStore((s) => s.tareas);
+  const solicitudes = useSolicitudes((s) => s.lista);
   const marcarLeida = useStore((s) => s.marcarLeida);
   const desmarcarLeida = useStore((s) => s.desmarcarLeida);
   const marcarTodasLeidas = useStore((s) => s.marcarTodasLeidas);
@@ -99,7 +101,29 @@ export function NotificationsPanel({
         </button>
       </div>
       <div className="max-h-[420px] overflow-y-auto">
-        {visibles.length === 0 && (
+        {solicitudes.map((s) => (
+          <button
+            key={s.usuario_id}
+            type="button"
+            onClick={() => {
+              onClose();
+              navigate('/usuarios');
+            }}
+            className="flex w-full gap-3 border-b border-border/60 px-4 py-3 text-left transition-colors hover:bg-surface-2"
+          >
+            <Icono nombre="usuario" className="mt-0.5 h-4 w-4" />
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2">
+                <span className="text-sm font-medium text-text">Solicitud de acceso</span>
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+              </span>
+              <span className="mt-0.5 block break-words text-xs text-muted">
+                {s.correo} quiere entrar al proyecto. Apruébala o recházala en Usuarios.
+              </span>
+            </span>
+          </button>
+        ))}
+        {visibles.length === 0 && solicitudes.length === 0 && (
           <div className="px-4 py-10 text-center text-sm text-muted">
             {tab === 'sinAprobar' ? 'No tienes notificaciones sin aprobar.' : 'No tienes notificaciones.'}
           </div>

@@ -13,6 +13,17 @@ export function Ajustes() {
   // Proyecto sin Unity VC: no hay repositorio que borrar;
   // en su lugar se puede exportar.
   const proyectoLocal = useStore((s) => s.proyectoLocal);
+  const sinProyecto = useStore((s) => !s.proyectoActual);
+
+  // Sin proyecto abierto solo va lo que es de la app, no del proyecto.
+  if (sinProyecto) {
+    return (
+      <div>
+        <PageHeader title="Ajustes" desc="Los ajustes del proyecto aparecen al abrir uno." />
+        <SeccionActualizar abierta />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -22,7 +33,7 @@ export function Ajustes() {
         {puedeEliminarProyecto(user.rol) && <SeccionSubirAlServidor />}
         {puedeEliminarProyecto(user.rol) && <SeccionExportarProyecto carpeta={proyectoLocal} />}
         <SeccionBackups />
-        {puedeEliminarProyecto(user.rol) && !proyectoLocal && <SeccionProyecto />}
+        <SeccionProyecto admin={puedeEliminarProyecto(user.rol) && !proyectoLocal} />
         {!esLiderOAdmin(user.rol) && (
           <EmptyState icon="candado" title="Sin acciones administrativas" desc="Con tu rol actual no hay ajustes que gestionar aparte de reportar problemas de BD." />
         )}
@@ -73,7 +84,7 @@ function SeccionExportarProyecto({ carpeta }: { carpeta: string | null }) {
 
 // Actualizar versión: visible para todos los roles. La app revisa si hay una versión nueva,
 // la descarga y se reinstala encima sin perder datos.
-function SeccionActualizar() {
+function SeccionActualizar({ abierta }: { abierta?: boolean }) {
   const showToast = useStore((s) => s.showToast);
   const [version, setVersion] = useState('');
   const [info, setInfo] = useState<InfoActualizacion | null>(null);
@@ -108,7 +119,7 @@ function SeccionActualizar() {
   const hayNueva = !!info?.version_nueva;
 
   return (
-    <Seccion title="Actualizar versión">
+    <Seccion abierta={abierta} title="Actualizar versión">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm">
           <span className="text-muted">Versión instalada</span>
@@ -215,8 +226,10 @@ function SeccionBackups() {
   );
 }
 
-function SeccionProyecto() {
+// Nombre y eliminación: solo el Administrador, en proyectos con Unity VC. Cerrar el proyecto: todos.
+function SeccionProyecto({ admin }: { admin: boolean }) {
   const proyecto = useStore((s) => s.proyectoActual);
+  const cerrarProyecto = useStore((s) => s.cerrarProyecto);
   const renombrar = useStore((s) => s.renombrarProyecto);
   const showToast = useStore((s) => s.showToast);
   const [nombre, setNombre] = useState(proyecto);
@@ -228,6 +241,23 @@ function SeccionProyecto() {
   const setWorkspaces = useStore((s) => s.setWorkspaces);
   const cambiarDeProyecto = useStore((s) => s.cambiarDeProyecto);
   const cambio = nombre.trim() && nombre.trim() !== proyecto;
+
+  const botonCerrar = (
+    <button className="btn-primary" onClick={() => void cerrarProyecto()}>
+      Cerrar proyecto
+    </button>
+  );
+
+  if (!admin) {
+    return (
+      <Seccion title="Proyecto">
+        <p className="text-sm text-muted">
+          Sales de {proyecto} y vuelves a la pantalla para elegir otro proyecto. No se borra nada.
+        </p>
+        <div className="mt-3">{botonCerrar}</div>
+      </Seccion>
+    );
+  }
 
   return (
     <Seccion title="Proyecto" danger>
@@ -246,7 +276,10 @@ function SeccionProyecto() {
           <span className="font-mono">rmrepository</span> en Unity Version Control.
         </p>
         <p className="mt-2 text-xs text-muted">Las carpetas del equipo y las copias locales no se borran.</p>
-        <button className="btn-danger mt-3" onClick={() => { setError(null); setOpen(true); }}>Eliminar proyecto completo</button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className="btn-danger" onClick={() => { setError(null); setOpen(true); }}>Eliminar proyecto permanentemente</button>
+          {botonCerrar}
+        </div>
       </div>
       <ConfirmLock
         open={open}
@@ -270,7 +303,7 @@ function SeccionProyecto() {
             setOcupado(false);
           }
         }}
-        title="Eliminar proyecto completo"
+        title="Eliminar proyecto permanentemente"
         tone="danger"
         palabra={proyecto}
         exacta

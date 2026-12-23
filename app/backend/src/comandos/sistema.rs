@@ -23,6 +23,24 @@ pub fn hay_operacion_en_curso(estado: State<'_, AppState>) -> Resultado<bool> {
     Ok(estado.hay_operacion_en_curso())
 }
 
+/// Cierra el proyecto abierto y deja la app sin proyecto. Con una operación de
+/// `cm` a la mitad no se cierra, igual que la ventana.
+#[tauri::command]
+pub fn cerrar_proyecto(estado: State<'_, AppState>) -> Resultado<()> {
+    cerrar_proyecto_en(&estado)
+}
+
+/// Versión sin envoltorio Tauri de [`cerrar_proyecto`].
+pub fn cerrar_proyecto_en(estado: &AppState) -> Resultado<()> {
+    if estado.hay_operacion_en_curso() {
+        return Err(Error::Validacion(
+            "Hay una operación en curso. Espera a que termine para cerrar el proyecto".into(),
+        ));
+    }
+    estado.cerrar_proyecto();
+    Ok(())
+}
+
 /// Abre el explorador de carpetas del sistema y devuelve la carpeta elegida,
 /// o `None` si la persona cancela. Lo abre el backend (como al exportar la
 /// llave), así la webview no necesita acceso al disco.
@@ -99,5 +117,24 @@ mod tests {
     #[test]
     fn ping_responde_pong() {
         assert_eq!(ping().unwrap(), "pong");
+    }
+
+    #[test]
+    fn cerrar_proyecto_deja_la_app_sin_proyecto() {
+        let estado = AppState::default();
+        estado.abrir_proyecto(crate::db::Db::en_memoria().unwrap());
+        cerrar_proyecto_en(&estado).unwrap();
+        assert!(estado.con_db(|_| Ok(())).is_err());
+    }
+
+    #[test]
+    fn cerrar_proyecto_espera_a_la_operacion_en_curso() {
+        let estado = AppState::default();
+        estado.abrir_proyecto(crate::db::Db::en_memoria().unwrap());
+        let operacion = estado.iniciar_operacion();
+        assert!(cerrar_proyecto_en(&estado).is_err());
+        assert!(estado.con_db(|_| Ok(())).is_ok());
+        drop(operacion);
+        cerrar_proyecto_en(&estado).unwrap();
     }
 }

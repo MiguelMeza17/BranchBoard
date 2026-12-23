@@ -164,7 +164,7 @@ export interface ProgresoActualizacion {
 }
 
 /** Versión que muestra el mockup en el navegador. */
-const VERSION_MOCKUP = '0.1.1';
+const VERSION_MOCKUP = '0.1.7';
 
 /** Resultado de un escaneo de `ops/` (`sincronizar_eventos`). */
 export interface ResumenSincronizacion {
@@ -282,6 +282,7 @@ export interface ResultadoAutorizacion {
  * - `pendiente`: registrada, pero el Administrador todavía no confirma su rol.
  * - `no_registrado`: su correo no está en el proyecto.
  * - `esperar_dueno`: el proyecto no usa BranchBoard todavía y solo su dueño puede configurarlo.
+ * - `solicitar_acceso`: el proyecto ya está en el servidor y la cuenta no es de su equipo: puede pedir acceso.
  */
 export type EntradaProyecto =
   | {
@@ -295,7 +296,27 @@ export type EntradaProyecto =
       /** Referencia para reabrirlo; añadida por el cliente después de comprobar el acceso. */
       destino?: DestinoProyecto;
     }
-  | { estado: 'pendiente' | 'no_registrado' | 'esperar_dueno'; email: string; proyecto: string };
+  | { estado: 'pendiente' | 'no_registrado' | 'esperar_dueno'; email: string; proyecto: string }
+  | {
+      estado: 'solicitar_acceso';
+      email: string;
+      proyecto: string;
+      /** Repositorio de Unity VC: con él se envía o retira la solicitud. */
+      org: string;
+      repo: string;
+      /** Ya pidió acceso y espera respuesta. */
+      pendiente: boolean;
+    };
+
+/** Alguien que pidió entrar al proyecto (`listar_solicitudes_acceso`; solo Líderes y Administradores). */
+export interface SolicitudAcceso {
+  usuario_id: string;
+  correo: string;
+  nombre: string;
+  apellido: string;
+  mensaje: string;
+  solicitado_en: string;
+}
 
 /** Un proyecto sin Unity VC que esta máquina ya abrió (`listar_proyectos_locales`). */
 export interface ProyectoLocal {
@@ -478,6 +499,15 @@ export const api = {
   crearUsuario: (email: string, rol: Rol) => llamar<Usuario>('crear_usuario', { email, rol }, () => { throw new Error('Solo en la app de escritorio'); }),
   cambiarRol: (email: string, rol: Rol) => llamar<void>('cambiar_rol', { email, rol }, () => undefined),
   eliminarUsuario: (email: string) => llamar<void>('eliminar_usuario', { email }, () => undefined),
+  solicitarAcceso: (org: string, repo: string, mensaje: string) =>
+    llamar<void>('solicitar_acceso', { org, repo, mensaje }, () => undefined),
+  retirarSolicitudAcceso: (org: string, repo: string) =>
+    llamar<void>('retirar_solicitud_acceso', { org, repo }, () => undefined),
+  listarSolicitudesAcceso: () => llamar<SolicitudAcceso[]>('listar_solicitudes_acceso', undefined, () => []),
+  aprobarSolicitudAcceso: (usuarioId: string, rol: Rol) =>
+    llamar<void>('aprobar_solicitud_acceso', { usuarioId, rol }, () => undefined),
+  rechazarSolicitudAcceso: (usuarioId: string) =>
+    llamar<void>('rechazar_solicitud_acceso', { usuarioId }, () => undefined),
   eliminarProyecto: (confirmacion: string, mockup: () => { repo: string; nombre: string }) =>
     llamar<{ repo: string; nombre: string }>('eliminar_proyecto', { confirmacion }, mockup),
   diffRama: (tareaId: string) => llamar<Diferencias>('diff_rama', { tareaId }, diffEjemplo),
@@ -494,6 +524,9 @@ export const api = {
 
   /** `true` mientras haya una operación larga (`cm`) corriendo. */
   hayOperacionEnCurso: () => llamar<boolean>('hay_operacion_en_curso', undefined, () => false),
+
+  /** Cierra el proyecto abierto en el backend. Falla si hay una operación de `cm` a la mitad. */
+  cerrarProyecto: () => llamar<void>('cerrar_proyecto', undefined, () => undefined),
 
   /**
    * Avisa cada vez que se intentó cerrar la ventana con una operación en curso y el backend

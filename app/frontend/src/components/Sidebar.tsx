@@ -9,6 +9,8 @@ import * as fx from '../data/fixtures';
 import { Icono } from './Icono';
 import { useVentanasProyecto } from './SinProyecto';
 import { useProyectosDelServidor } from './ProyectosDelServidor';
+import { useSolicitudes, type EntradaSolicitar } from '../store/useSolicitudes';
+import { idProyecto, leerOcultos, ocultarProyecto } from '../lib/proyectosOcultos';
 import logoB from '../assets/logo-b.png';
 
 interface NavItem {
@@ -120,10 +122,12 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
   }, [rutaActual, huellaActual, marcarVisto]);
   const hayNovedad = (ruta: string) => !!huellas[ruta] && huellas[ruta] !== vistos[ruta];
 
+  const solicitudes = useSolicitudes((s) => s.lista.length);
   const badgeByPath: Record<string, number> = {
     '/pendientes': totalPendientes,
     '/papelera': totalPapelera,
     '/revision': totalRevision,
+    ...(solicitudes > 0 ? { '/usuarios': solicitudes } : {}),
     ...(chatSinLeer > 0 ? { '/chat': chatSinLeer } : {}),
   };
 
@@ -177,6 +181,8 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
 
   // Menú del proyecto (click en BranchBoard): se cierra al hacer click fuera.
   const cambiarDeProyecto = useStore((s) => s.cambiarDeProyecto);
+  const cerrarProyecto = useStore((s) => s.cerrarProyecto);
+  const setAbriendoProyecto = useStore((s) => s.setAbriendoProyecto);
   const entrarAProyecto = useStore((s) => s.entrarAProyecto);
   const cerrarSesion = useStore((s) => s.cerrarSesionBranchBoard);
   const reconectarUnityVc = useStore((s) => s.reconectarUnityVc);
@@ -211,8 +217,10 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
     const ws = trasClonar;
     useVentanasProyecto.getState().setTrasClonar(null);
     setErrorNuevoProyecto(null);
-    setNuevoProyecto(true);
-    void traer(ws);
+    // Sin abrir "Nuevo proyecto": el área central muestra "Abriendo…"; la ventana sale solo si falla.
+    // Si ya tiene sus datos de BranchBoard no hay nada que configurar: se abre como en "Tus proyectos".
+    if (ws.tiene_db_branchboard) void abrirWorkspace(ws);
+    else void traer(ws);
     // traer() se recrea en cada render; solo importa el aviso de clonado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trasClonar]);
@@ -224,10 +232,21 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
     }
     setOcupadoNuevo(ws.ruta);
     setErrorNuevoProyecto(null);
+    const fallo = (mensaje: string) => {
+      setErrorNuevoProyecto(mensaje);
+      setNuevoProyecto(true);
+    };
+    setAbriendoProyecto(nombreDeRepo(ws));
+    let abrirAparte = false;
     try {
       const res = await api.traerProyecto(ws.ruta);
+      if (res.entrada.estado === 'solicitar_acceso') {
+        setNuevoProyecto(false);
+        await ofrecerSolicitud(res.entrada);
+        return;
+      }
       if (res.entrada.estado !== 'dentro') {
-        const mensajes: Record<Exclude<typeof res.entrada.estado, 'dentro'>, string> = {
+        const mensajes: Record<Exclude<typeof res.entrada.estado, 'dentro' | 'solicitar_acceso'>, string> = {
           esperar_dueno:
             'Este proyecto no usa BranchBoard todavía. Solo el dueño del repositorio en Unity VC puede traerlo primero para quedar como Administrador.',
           no_registrado:
@@ -235,7 +254,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
           pendiente:
             'Tu cuenta está pendiente de confirmación por el Administrador en este proyecto.',
         };
-        setErrorNuevoProyecto(mensajes[res.entrada.estado]);
+        fallo(mensajes[res.entrada.estado]);
         return;
       }
       setWorkspaces([
@@ -250,9 +269,19 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
       setNuevoProyecto(false);
       setNombreNuevo('');
     } catch (e) {
-      setErrorNuevoProyecto(mensajeDeError(e));
+      // La lista de workspaces pudo estar desactualizada: si ya estaba configurado, se abre y listo.
+      if (mensajeDeError(e).includes('ya está configurado con BranchBoard')) {
+        abrirAparte = true;
+        return;
+      }
+      fallo(mensajeDeError(e));
     } finally {
       setOcupadoNuevo(null);
+      setAbriendoProyecto(null);
+      if (abrirAparte) {
+        setNuevoProyecto(false);
+        void abrirWorkspace(ws);
+      }
     }
   };
   const cerrarNuevo = () => {
@@ -270,6 +299,137 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
   const delServidor = useProyectosDelServidor(menuProyecto);
   const [confirmarSalir, setConfirmarSalir] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  // "⋮" de cada fila de "Tus proyectos": una abierta a la vez; se cierra junto con el menú.
+  const correoCuenta = useStore((s) => s.cuentaBranchBoard?.correo ?? s.currentEmail);
+  const [ocultos, setOcultos] = useState<string[]>(() => leerOcultos(correoCuenta));
+  useEffect(() => setOcultos(leerOcultos(correoCuenta)), [correoCuenta, menuProyecto]);
+  const [opcionesDe, setOpcionesDe] = useState<string | null>(null);
+  useEffect(() => {
+    if (!menuProyecto) setOpcionesDe(null);
+  }, [menuProyecto]);
+  // Al intentar abrir otro proyecto, el backend ya cerró el que estaba abierto: la pantalla lo refleja.
+  const ofrecerSolicitud = async (entrada: EntradaSolicitar) => {
+    if (useStore.getState().proyectoActual) await cerrarProyecto();
+    useSolicitudes.getState().setPedir(entrada);
+  };
+  const abrirWorkspace = async (ws: WorkspaceUnityVC) => {
+    setMenuProyecto(false);
+    if (!enTauri()) {
+      entrarAProyecto(ws.nombre);
+      showToast(`Cambiaste al proyecto ${ws.nombre}`);
+      return;
+    }
+    setAbriendoProyecto(nombreDeRepo(ws));
+    try {
+      const res = await api.entrarAProyecto(ws.ruta, () => ({
+        estado: 'dentro',
+        email: yoEmail,
+        rol: 'Administrador',
+        rol_verificado: true,
+        proyecto: ws.nombre,
+        configurado_ahora: false,
+      }));
+      if (res.estado === 'solicitar_acceso') {
+        await ofrecerSolicitud(res);
+        return;
+      }
+      if (res.estado !== 'dentro') {
+        cambiarDeProyecto();
+        showToast(`Revisa el acceso para ${ws.nombre}`, 'info');
+        return;
+      }
+      setEmail(res.email);
+      setRolActual(res.rol);
+      entrarAProyecto(res.proyecto, ws.nombre, undefined, res.destino);
+      showToast(`Cambiaste al proyecto ${res.proyecto}`);
+    } catch (e) {
+      showToast(mensajeDeError(e), 'danger');
+    } finally {
+      setAbriendoProyecto(null);
+    }
+  };
+  const abrirDelServidor = async (p: { id: string; nombre: string }) => {
+    setMenuProyecto(false);
+    setAbriendoProyecto(p.nombre);
+    try {
+      const res = await api.abrirProyectoServidor(p.id, () => {
+        throw new Error('Solo en la app de escritorio');
+      });
+      if (res.estado !== 'dentro') {
+        showToast(`Ya no estás en el equipo de ${p.nombre}`, 'info');
+        return;
+      }
+      setEmail(res.email);
+      setRolActual(res.rol);
+      entrarAProyecto(res.proyecto, res.proyecto, '', res.destino);
+      showToast(`Cambiaste al proyecto ${res.proyecto}`);
+    } catch (e) {
+      showToast(mensajeDeError(e), 'danger');
+    } finally {
+      setAbriendoProyecto(null);
+    }
+  };
+  // "Cerrar proyecto" en el ⋮: lo quita de "Tus proyectos" (y, si es el abierto, sale de él). No borra
+  // nada: sigue en "Cargar proyecto" y vuelve a la lista al abrirlo.
+  const cerrarDeLaLista = async (clave: string, nombre: string, actual: boolean) => {
+    if (actual) {
+      setMenuProyecto(false);
+      if (!(await cerrarProyecto())) return;
+    }
+    setOcultos(ocultarProyecto(correoCuenta, clave));
+    setOpcionesDe(null);
+    if (!actual) showToast(`Proyecto ${nombre} cerrado. Lo encuentras en "Cargar proyecto".`, 'info');
+  };
+  const opcion = 'flex w-full items-center gap-2 py-1.5 pl-6 pr-3 text-left text-[13px] text-text transition hover:bg-surface-3';
+  const filaProyecto = (f: {
+    clave: string;
+    nombre: string;
+    detalle: string;
+    detalleMono?: boolean;
+    actual: boolean;
+    abrir: () => void;
+  }) => (
+    <div key={f.clave} className={f.actual ? 'bg-primary-soft' : ''}>
+      <div className="flex items-center">
+        <button
+          type="button"
+          disabled={f.actual}
+          className={`flex min-w-0 flex-1 items-center gap-2 py-2 pl-3 text-left text-sm text-text transition ${
+            f.actual ? 'cursor-default' : 'hover:bg-surface-3'
+          }`}
+          onClick={f.abrir}
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">{f.nombre}</span>
+            <span className={`block truncate text-[10px] text-faint ${f.detalleMono ? 'font-mono' : ''}`}>{f.detalle}</span>
+          </span>
+          {f.actual && <span className="shrink-0 text-[10px] text-primary">actual</span>}
+        </button>
+        <button
+          type="button"
+          aria-label={`Opciones de ${f.nombre}`}
+          aria-expanded={opcionesDe === f.clave}
+          title="Opciones"
+          className="mx-1 shrink-0 rounded-md px-2 py-1 text-base leading-none text-muted transition hover:bg-surface-3 hover:text-text"
+          onClick={() => setOpcionesDe((v) => (v === f.clave ? null : f.clave))}
+        >
+          ⋮
+        </button>
+      </div>
+      {opcionesDe === f.clave && (
+        <div className="pb-1">
+          {!f.actual && (
+            <button type="button" className={opcion} onClick={f.abrir}>
+              <Icono nombre="carpetaAbierta" className="h-3.5 w-3.5" /> Abrir proyecto
+            </button>
+          )}
+          <button type="button" className={opcion} onClick={() => void cerrarDeLaLista(f.clave, f.nombre, f.actual)}>
+            <Icono nombre="x" className="h-3.5 w-3.5" /> Cerrar proyecto
+          </button>
+        </div>
+      )}
+    </div>
+  );
   useEffect(() => {
     if (!menuProyecto) return;
     const fuera = (e: MouseEvent) => {
@@ -306,6 +466,9 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
         to={item.to}
         title={colapsado ? item.label + (badge ? ` (${badge})` : '') : undefined}
         aria-label={item.label}
+        onClick={() => {
+          if (!useStore.getState().proyectoActual && item.to !== '/ajustes') useVentanasProyecto.getState().llamarAtencion();
+        }}
         className={({ isActive }) =>
           `nav-link ${isActive ? 'nav-link-active' : ''} ${colapsado ? 'relative justify-center px-0' : ''}`
         }
@@ -414,101 +577,40 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
         </div>
         {menuProyecto && (
           <div
-            className={`absolute top-full z-50 mt-1 w-64 overflow-hidden rounded-xl border border-border bg-surface-2 py-1 shadow-pop ${
+            className={`absolute top-full z-50 mt-1 w-64 origin-top animate-scale-in overflow-hidden rounded-xl border border-border bg-surface-2 py-1 shadow-pop ${
               colapsado ? 'left-2' : 'left-3'
             }`}
           >
             {/* Tus proyectos: solo los que ya usan BranchBoard en este equipo. Los que hay que clonar o
-                configurar por primera vez van en "Nuevo proyecto". */}
+                configurar por primera vez van en "Nuevo proyecto". Cada uno tiene "⋮" con Abrir proyecto (si
+                no es el abierto) y Cerrar proyecto, que lo quita de esta lista. */}
             <div className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-faint">Tus proyectos</div>
             {unoPorRepo(
               workspaces.filter((ws) => ws.tiene_db_branchboard),
               workspaceActual
-            ).map((ws) => {
-                const actual = ws.nombre === workspaceActual;
-                return (
-                  <button
-                    key={ws.repo}
-                    type="button"
-                    disabled={actual}
-                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition ${
-                      actual ? 'cursor-default bg-primary-soft text-text' : 'text-text hover:bg-surface-3'
-                    }`}
-                    onClick={async () => {
-                      setMenuProyecto(false);
-                      if (!enTauri()) {
-                        entrarAProyecto(ws.nombre);
-                        showToast(`Cambiaste al proyecto ${ws.nombre}`);
-                        return;
-                      }
-                      try {
-                        const res = await api.entrarAProyecto(ws.ruta, () => ({
-                          estado: 'dentro',
-                          email: yoEmail,
-                          rol: 'Administrador',
-                          rol_verificado: true,
-                          proyecto: ws.nombre,
-                          configurado_ahora: false,
-                        }));
-                        if (res.estado !== 'dentro') {
-                          cambiarDeProyecto();
-                          showToast(`Revisa el acceso para ${ws.nombre}`, 'info');
-                          return;
-                        }
-                        setEmail(res.email);
-                        setRolActual(res.rol);
-                        entrarAProyecto(res.proyecto, ws.nombre, undefined, res.destino);
-                        showToast(`Cambiaste al proyecto ${res.proyecto}`);
-                      } catch (e) {
-                        showToast(mensajeDeError(e), 'danger');
-                      }
-                    }}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{nombreDeRepo(ws)}</span>
-                      <span className="block truncate font-mono text-[10px] text-faint">{ws.ruta}</span>
-                    </span>
-                    {actual && <span className="shrink-0 text-[10px] text-primary">actual</span>}
-                  </button>
-                );
-              })}
-            {delServidor.map((p) => {
-              const actual = p.nombre === proyectoActual;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  disabled={actual}
-                  className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition ${
-                    actual ? 'cursor-default bg-primary-soft text-text' : 'text-text hover:bg-surface-3'
-                  }`}
-                  onClick={async () => {
-                    setMenuProyecto(false);
-                    try {
-                      const res = await api.abrirProyectoServidor(p.id, () => {
-                        throw new Error('Solo en la app de escritorio');
-                      });
-                      if (res.estado !== 'dentro') {
-                        showToast(`Ya no estás en el equipo de ${p.nombre}`, 'info');
-                        return;
-                      }
-                      setEmail(res.email);
-                      setRolActual(res.rol);
-                      entrarAProyecto(res.proyecto, res.proyecto, '', res.destino);
-                      showToast(`Cambiaste al proyecto ${res.proyecto}`);
-                    } catch (e) {
-                      showToast(mensajeDeError(e), 'danger');
-                    }
-                  }}
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{p.nombre}</span>
-                    <span className="block truncate text-[10px] text-faint">BranchBoard · {p.rol}</span>
-                  </span>
-                  {actual && <span className="shrink-0 text-[10px] text-primary">actual</span>}
-                </button>
-              );
-            })}
+            )
+              .filter((ws) => ws.nombre === workspaceActual || !ocultos.includes(idProyecto({ tipo: 'unity', ruta: ws.ruta })))
+              .map((ws) =>
+                filaProyecto({
+                  clave: idProyecto({ tipo: 'unity', ruta: ws.ruta }),
+                  nombre: nombreDeRepo(ws),
+                  detalle: ws.ruta,
+                  detalleMono: true,
+                  actual: ws.nombre === workspaceActual,
+                  abrir: () => void abrirWorkspace(ws),
+                })
+              )}
+            {delServidor
+              .filter((p) => p.nombre === proyectoActual || !ocultos.includes(idProyecto({ tipo: 'servidor', id: p.id })))
+              .map((p) =>
+                filaProyecto({
+                  clave: idProyecto({ tipo: 'servidor', id: p.id }),
+                  nombre: p.nombre,
+                  detalle: `BranchBoard · ${p.rol}`,
+                  actual: p.nombre === proyectoActual,
+                  abrir: () => void abrirDelServidor(p),
+                })
+              )}
             <button
               type="button"
               className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-primary transition hover:bg-surface-3"

@@ -13,6 +13,7 @@ use crate::identidad::acceso::{self, Entrada, RepoUnityVc};
 use crate::modelo::{ahora_iso, hoy_local, normalizar_email, Rol};
 use crate::servidor::{conectar, LlaveroSistema};
 use crate::supabase::proyectos::{self, ProyectoDeLaCuenta, Vinculo};
+use crate::supabase::solicitudes::{self, EstadoAcceso};
 use crate::supabase::{login_unity, ClienteSupabase, Entorno};
 
 /// `entrar_a_proyecto(carpeta)`: libre (todavía no hay rol). Si la persona
@@ -28,13 +29,14 @@ pub async fn entrar_a_proyecto(
     entrar_en(&estado, &datos, Path::new(&carpeta))
 }
 
-/// `%LocalAppData%\BranchBoard` (ver "Base de datos local" en BACKEND.md).
+/// `%LocalAppData%\BranchBoard` (ver "Base de datos local" en BACKEND.md); con el servidor de
+/// pruebas, `%LocalAppData%\BranchBoard-pruebas`.
 pub fn carpeta_datos(app: &AppHandle) -> Resultado<PathBuf> {
     let base = app
         .path()
         .local_data_dir()
         .map_err(|e| Error::Archivos(e.to_string()))?;
-    Ok(base.join("BranchBoard"))
+    Ok(base.join(crate::supabase::Entorno::actual().carpeta_datos()))
 }
 
 /// Lo mismo que el comando, sin Tauri (para la prueba en el entorno real).
@@ -68,11 +70,25 @@ fn entrar_con(
     let repo = RepoUnityVc::desde_especificacion(&especificacion)
         .ok_or_else(|| acceso::error_repo_no_cloud(&especificacion))?;
     let cliente = ClienteSupabase::new(Entorno::actual().proyecto(), LlaveroSistema);
+    // Qué dice el servidor de esta cuenta y este repositorio (solicitar acceso). Se pregunta una vez.
+    let acceso_servidor = std::cell::OnceCell::new();
+    let consultar =
+        || *acceso_servidor.get_or_init(|| consultar_acceso(estado, &cliente, &repo, &email));
     let (entrada, db) = acceso::entrar_con_servidor(
         datos,
         &repo,
         &email,
-        || es_dueno(estado, &repo, &email),
+        || {
+            // Si el proyecto ya está en el servidor y la cuenta no es del equipo, no se configura aquí
+            // (ni se le pregunta a Unity VC por el dueño, que falla a quien no tiene permisos ahí).
+            if matches!(
+                consultar(),
+                Some(EstadoAcceso::Pendiente | EstadoAcceso::SinSolicitud)
+            ) {
+                return Ok(false);
+            }
+            es_dueno(estado, &repo, &email)
+        },
         || buscar_en_servidor(estado, &cliente, &repo, &email),
         |db, proyecto| {
             login_unity::asegurar_sesion_servidor_del_equipo(estado, &email)?;
@@ -81,6 +97,7 @@ fn entrar_con(
         &ahora_iso(),
         &hoy_local(),
     )?;
+    let entrada = ofrecer_solicitud(entrada, &repo, consultar);
     if let Some(db) = db {
         estado.abrir_proyecto(db);
         estado.fijar_workspace(Some(workspace.to_path_buf()), Some(repo));
@@ -109,6 +126,44 @@ fn buscar_en_servidor<L: crate::servidor::pat::Llavero>(
         )
         .ok()
         .and_then(|j| proyectos::id_desde_json(&j))
+}
+
+/// Estado de la cuenta en el proyecto del servidor de `repo`. Sin internet o sin sesión: `None`.
+fn consultar_acceso<L: crate::servidor::pat::Llavero>(
+    estado: &AppState,
+    cliente: &ClienteSupabase<L>,
+    repo: &RepoUnityVc,
+    email: &str,
+) -> Option<EstadoAcceso> {
+    login_unity::asegurar_sesion_servidor_del_equipo(estado, email).ok()?;
+    solicitudes::estado(cliente, &repo.org, &repo.repo).ok()
+}
+
+/// Quien no está en el equipo de un proyecto que ya está en el servidor no ve un error: se le ofrece
+/// pedir acceso (o ve que su solicitud está pendiente).
+pub(crate) fn ofrecer_solicitud(
+    entrada: Entrada,
+    repo: &RepoUnityVc,
+    consultar: impl FnOnce() -> Option<EstadoAcceso>,
+) -> Entrada {
+    let (email, proyecto) = match &entrada {
+        Entrada::EsperarDueno { email, proyecto } | Entrada::NoRegistrado { email, proyecto } => {
+            (email.clone(), proyecto.clone())
+        }
+        _ => return entrada,
+    };
+    let pendiente = match consultar() {
+        Some(EstadoAcceso::Pendiente) => true,
+        Some(EstadoAcceso::SinSolicitud) => false,
+        _ => return entrada,
+    };
+    Entrada::SolicitarAcceso {
+        email,
+        proyecto,
+        org: repo.org.clone(),
+        repo: repo.repo.clone(),
+        pendiente,
+    }
 }
 
 /// Rehace la copia local de `miembros` del `proyecto` en `db` (#241).
@@ -238,6 +293,31 @@ mod tests {
     use super::*;
     use crate::cm::Comando;
 
+    #[test]
+    fn quien_no_es_del_equipo_puede_pedir_acceso_si_el_proyecto_esta_en_el_servidor() {
+        let repo = RepoUnityVc {
+            repo: "VirusTF/VirusTF".into(),
+            org: "org".into(),
+        };
+        let esperar = || Entrada::EsperarDueno {
+            email: "ana@virustf.dev".into(),
+            proyecto: "VirusTF".into(),
+        };
+        for (estado, esperado) in [
+            (EstadoAcceso::SinSolicitud, false),
+            (EstadoAcceso::Pendiente, true),
+        ] {
+            assert!(matches!(
+                ofrecer_solicitud(esperar(), &repo, || Some(estado)),
+                Entrada::SolicitarAcceso { pendiente, .. } if pendiente == esperado
+            ));
+        }
+        // Sin proyecto en el servidor o sin internet, queda el aviso de siempre.
+        for estado in [Some(EstadoAcceso::SinProyecto), None] {
+            assert_eq!(ofrecer_solicitud(esperar(), &repo, || estado), esperar());
+        }
+    }
+
     #[derive(Clone, Default)]
     struct LlaveroCompartido(
         std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, String>>>,
@@ -254,6 +334,111 @@ mod tests {
             self.0.borrow_mut().remove(cuenta);
             Ok(())
         }
+    }
+
+    /// **Prueba en el entorno real** contra branchboard-pruebas: recorrido completo de solicitar acceso con
+    /// dos cuentas nuevas (no necesita sesión de Unity VC). Antes hay que crear en pruebas el proyecto del
+    /// repositorio `BB_PRUEBA_ORG`/`BB_PRUEBA_REPO` con una invitación de Administrador para
+    /// `BB_PRUEBA_ADMIN`; al terminar, borrar el proyecto y las dos cuentas.
+    #[test]
+    #[ignore = "crea cuentas en branchboard-pruebas: correr a mano con BB_PRUEBA_ORG, BB_PRUEBA_REPO y BB_PRUEBA_ADMIN"]
+    fn entorno_real_solicitar_acceso_de_principio_a_fin() {
+        use crate::supabase::entorno::PRUEBAS;
+        use rand::{distributions::Alphanumeric, Rng};
+
+        let var = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("falta {n}"));
+        let repo = RepoUnityVc {
+            repo: var("BB_PRUEBA_REPO"),
+            org: var("BB_PRUEBA_ORG"),
+        };
+        let admin = var("BB_PRUEBA_ADMIN");
+        let amigo = format!("amigo-{admin}");
+        let registrar = |correo: &str| {
+            let clave: String = rand::thread_rng()
+                .sample_iter(&Alphanumeric)
+                .take(24)
+                .map(char::from)
+                .collect();
+            let c = ClienteSupabase::new(&PRUEBAS, LlaveroCompartido::default());
+            c.registrar("Cuenta", "Ficticia", correo, &clave).unwrap();
+            c
+        };
+        let cliente_admin = registrar(&admin);
+        let cliente_amigo = registrar(&amigo);
+        let buscar = |c: &ClienteSupabase<LlaveroCompartido>| {
+            c.llamar(
+                "GET",
+                &proyectos::ruta_buscar_unity(&repo.org, &repo.repo),
+                None,
+            )
+            .ok()
+            .and_then(|j| proyectos::id_desde_json(&j))
+        };
+        let proyecto = buscar(&cliente_admin).expect("el Administrador ve el proyecto");
+        let pc = tempfile::tempdir().unwrap();
+        // Abre el proyecto en la PC del amigo, como `entrar_con`.
+        let entrar_amigo = || {
+            let (entrada, _db) = acceso::entrar_con_servidor(
+                pc.path(),
+                &repo,
+                &amigo,
+                || Ok(false),
+                || buscar(&cliente_amigo),
+                |db, p| refrescar_equipo(&cliente_amigo, db, p),
+                &ahora_iso(),
+                &hoy_local(),
+            )
+            .unwrap();
+            ofrecer_solicitud(entrada, &repo, || {
+                solicitudes::estado(&cliente_amigo, &repo.org, &repo.repo).ok()
+            })
+        };
+        let pendiente = |e: Entrada| match e {
+            Entrada::SolicitarAcceso { pendiente, .. } => pendiente,
+            otra => panic!("se esperaba solicitar acceso: {otra:?}"),
+        };
+
+        // 1. Sin ser del equipo se le ofrece pedir acceso; tras pedirlo, queda pendiente.
+        assert!(!pendiente(entrar_amigo()));
+        solicitudes::solicitar(&cliente_amigo, &repo.org, &repo.repo, " Soy de arte ").unwrap();
+        assert!(pendiente(entrar_amigo()));
+
+        // 2. El Administrador la ve; el amigo no puede verla ni aprobarse.
+        let lista = solicitudes::listar(&cliente_admin, &proyecto).unwrap();
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].correo, amigo);
+        assert_eq!(lista[0].mensaje, "Soy de arte");
+        assert!(solicitudes::listar(&cliente_amigo, &proyecto)
+            .unwrap()
+            .is_empty());
+        let id = &lista[0].usuario_id;
+        assert!(
+            solicitudes::aprobar(&cliente_amigo, &proyecto, id, Rol::Administrador).is_err(),
+            "nadie se aprueba a sí mismo"
+        );
+
+        // 3. Rechazada, puede volver a pedir.
+        solicitudes::rechazar(&cliente_admin, &proyecto, id).unwrap();
+        assert!(!pendiente(entrar_amigo()));
+        solicitudes::solicitar(&cliente_amigo, &repo.org, &repo.repo, "").unwrap();
+
+        // 4. Aprobada como Desarrollador, entra directo con ese rol.
+        solicitudes::aprobar(&cliente_admin, &proyecto, id, Rol::Desarrollador).unwrap();
+        let entrada = entrar_amigo();
+        assert!(
+            matches!(
+                entrada,
+                Entrada::Dentro {
+                    rol: Rol::Desarrollador,
+                    configurado_ahora: false,
+                    ..
+                }
+            ),
+            "{entrada:?}"
+        );
+        assert!(solicitudes::listar(&cliente_admin, &proyecto)
+            .unwrap()
+            .is_empty());
     }
 
     /// **Prueba en el entorno real** (#240): un miembro que **no es el dueño** entra por primera vez en una

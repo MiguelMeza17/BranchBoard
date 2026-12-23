@@ -40,6 +40,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: npm run tauri build
 
+      # El instalador se publica sin versión en el nombre; la versión se ve dentro de la app.
+      - name: Renombrar el instalador
+        shell: bash
+        working-directory: app/backend/target/release/bundle/nsis
+        run: |
+          mv ./*-setup.exe BranchBoard.exe
+          mv ./*-setup.exe.sig BranchBoard.exe.sig
+
       - name: Armar latest.json
         shell: bash
         run: node app/backend/scripts/latest-json.mjs "$GITHUB_REF_NAME" app/backend/target/release/bundle/nsis
@@ -50,4 +58,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd app/backend/target/release/bundle/nsis
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "BranchBoard ${GITHUB_REF_NAME#v}" --generate-notes ./*-setup.exe ./*-setup.exe.sig latest.json
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "BranchBoard ${GITHUB_REF_NAME#v}" --generate-notes BranchBoard.exe BranchBoard.exe.sig latest.json

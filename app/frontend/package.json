@@ -1,7 +1,7 @@
 {
   "name": "branchboard-frontend",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,6 +16,7 @@
     "test:eliminar-tarea": "node scripts/probar-eliminar-tarea.mjs",
     "test:eliminar-checkin": "node scripts/probar-eliminar-checkin.mjs",
     "test:descarte-pendientes": "node scripts/probar-descarte-pendientes.mjs",
+    "test:recargas": "node scripts/probar-recargas.mjs",
     "tauri": "cd ../backend && tauri"
   },
   "dependencies": {
