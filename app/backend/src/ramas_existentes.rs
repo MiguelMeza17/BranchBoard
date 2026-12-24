@@ -10,9 +10,8 @@
 //!   [`MAX_NIVELES`].
 //! - **Terminada** si la rama ya se unió (merge) a su rama padre y no tiene trabajo
 //!   después: su último check-in es el que se unió y nadie tiene en esta PC cambios
-//!   sin check-in en ella. Si no, **En producción**. Una rama sin check-ins propios nunca
-//!   está terminada: Unity VC guarda los merges de las ramas borradas, y uno viejo puede
-//!   ser de otra rama con el mismo nombre.
+//!   sin check-in en ella. Si no, **En producción**. Unity VC guarda los merges de las ramas
+//!   quitadas: una vacía que nació después de un merge así no está terminada.
 //! - Una tarea importada terminada se **reactiva** (vuelve a En producción) cuando
 //!   aparece trabajo después de su último merge: check-ins nuevos o cambios sin
 //!   check-in en el workspace. Viaja como `reactivar_rama_importada`.
@@ -70,24 +69,24 @@ pub struct PayloadReactivar {
 pub struct Historial {
     /// (origen, destino) → mayor changeset de origen unido con un merge de verdad.
     pub merges: BTreeMap<(String, String), i64>,
-    /// Rama → su último changeset.
+    /// Rama → el changeset en el que está parada (su último check-in o, vacía, del que nació).
     pub cabezas: BTreeMap<String, i64>,
     /// Rama del workspace de esta PC, si tiene cambios sin check-in.
     pub con_pendientes: Option<String>,
 }
 
 impl Historial {
-    /// Unida a su rama padre y sin trabajo después de ese merge.
+    /// Unida a su rama padre y sin trabajo después de ese merge
+    /// ([`crate::ramas::cerrada_sin_trabajo_despues`]).
     pub fn terminada(&self, ruta: &str) -> bool {
         let k = clave(ruta);
-        if self.con_pendientes.as_deref() == Some(k.as_str()) {
-            return false;
-        }
-        let Some(&unido) = self.merges.get(&(k.clone(), clave(&padre_de(ruta)))) else {
-            return false;
-        };
-        // Sin check-ins propios no pudo unirse: ese merge es de una rama borrada con el mismo nombre.
-        self.cabezas.get(&k).is_some_and(|&cabeza| cabeza <= unido)
+        crate::ramas::cerrada_sin_trabajo_despues(
+            self.merges
+                .get(&(k.clone(), clave(&padre_de(ruta))))
+                .copied(),
+            self.cabezas.get(&k).copied(),
+            self.con_pendientes.as_deref() == Some(k.as_str()),
+        )
     }
 }
 
@@ -154,8 +153,8 @@ pub fn interpretar_merges(salida: &str) -> BTreeMap<(String, String), i64> {
     merges
 }
 
-/// Salida de `cm find changeset "on repository '…'" --format={branch}|{changesetid} --nototal`:
-/// el último changeset de cada rama (en minúsculas).
+/// Salida de `cm find branch "on repository '…'" --format={name}|{changeset} --nototal`: el changeset
+/// en el que está parada cada rama (en minúsculas). Las que ya no están no salen.
 pub fn interpretar_cabezas(salida: &str) -> BTreeMap<String, i64> {
     let mut cabezas = BTreeMap::new();
     for linea in salida.lines() {
@@ -496,8 +495,8 @@ fn leer_historial(estado: &AppState, repo_cm: &str) -> Resultado<Historial> {
         "--format={type}|{srcbranch}|{srcchangeset}|{dstbranch}",
     )?);
     let cabezas = interpretar_cabezas(&consulta(
-        ["find", "changeset"],
-        "--format={branch}|{changesetid}",
+        ["find", "branch"],
+        "--format={name}|{changeset}",
     )?);
     let con_pendientes = estado.workspace_abierto().ok().and_then(|ws| {
         let rama = crate::cm::lectura::rama_actual_workspace(estado, &ws)
@@ -618,7 +617,7 @@ mod tests {
             Some(&9)
         );
         assert_eq!(merges.len(), 1, "un préstamo no cuenta como merge");
-        let cabezas = interpretar_cabezas("/main|0\n/main/dev/T-101|1\n/main/dev|2\n/main/dev|8\n");
+        let cabezas = interpretar_cabezas("/main|0\n/main/dev/T-101|1\n/main/dev|8\n");
         assert_eq!(cabezas.get("/main/dev"), Some(&8));
         assert_eq!(cabezas.get("/main/dev/t-101"), Some(&1));
     }
@@ -654,7 +653,9 @@ mod tests {
             merges: interpretar_merges(
                 "merge|br:/main/dev/Correcciones/etapa1|86|br:/main/dev/Correcciones\n",
             ),
-            cabezas: interpretar_cabezas("/main/dev/Correcciones|127\n"),
+            cabezas: interpretar_cabezas(
+                "/main/dev/Correcciones|127\n/main/dev/Correcciones/Etapa1|127\n",
+            ),
             con_pendientes: None,
         };
         assert!(!h.terminada(nueva));
@@ -664,6 +665,9 @@ mod tests {
         // Al unirse de verdad, sí.
         h.merges
             .insert((clave(nueva), clave(&padre_de(nueva))), 130);
+        assert!(h.terminada(nueva));
+        // Y si después se quita la rama, no se reabre.
+        h.cabezas.remove(&clave(nueva));
         assert!(h.terminada(nueva));
     }
 
