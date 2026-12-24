@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useStore } from './store/useStore';
 import { api, enTauri, EVENTO_SESION_CADUCADA } from './lib/api';
 import { useCambiosMcp, useEventosServidor, useSincronizacionEventos } from './lib/useSincronizacionEventos';
+import { useAvisoActualizacion } from './lib/useAvisoActualizacion';
 import { ConflictoMergeModal } from './components/ConflictoMergeModal';
 import { Layout } from './components/Layout';
 import { SplashScreen } from './components/SplashScreen';
@@ -89,6 +90,8 @@ export function App() {
       });
     return () => dejarDeEscuchar?.();
   }, [showToast]);
+
+  useAvisoActualizacion();
 
   // Dentro de un proyecto, los cambios de las demás máquinas llegan del servidor (#239).
   useSincronizacionEventos(cmSesionActiva && accesoCompletado);

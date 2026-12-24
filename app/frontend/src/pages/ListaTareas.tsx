@@ -218,7 +218,7 @@ export function ListaTareas() {
               {t.pendiente_aprobacion && (
                 <EtiquetaConAyuda
                   className="border-amber-500/40 bg-amber-500/15 text-amber-300"
-                  ayuda="La creó un Desarrollador o Tester y falta que un Líder o Admin la apruebe. Se puede trabajar, pero no enviar a revisión. Click: verla en Pendientes."
+                  ayuda="La creó un Desarrollador o Tester y falta que un Líder o Admin la apruebe. Se puede trabajar, pero no mandar a revisión. Click: verla en Pendientes."
                   onClick={celda(() => irAPendientes(t.id))}
                 >
                   <Icono nombre="reloj" className="h-3.5 w-3.5" sinColor /> Pendiente
@@ -393,10 +393,10 @@ export function ListaTareas() {
             <p>
               {asignando?.titulo}.{' '}
               {asignarA === NADIE
-                ? 'Queda sin responsable. Si ya tiene check-ins conserva su estado y su rama; si no, vuelve a "Por hacer".'
+                ? 'Queda sin responsable. Si ya tiene envíos conserva su estado y su rama; si no, vuelve a "Por hacer".'
                 : asignando?.rama_asociada
                   ? 'Ya tiene rama: solo cambia el responsable.'
-                  : 'Se crea su rama (sin cambiar tu workspace).'}
+                  : 'Se crea su rama (sin cambiar tu carpeta del proyecto).'}
             </p>
             <select className="input" value={asignarA} onChange={(e) => setAsignarA(e.target.value)}>
               <option value="" disabled>

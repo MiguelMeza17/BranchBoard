@@ -240,7 +240,7 @@ export const tareas: Tarea[] = [
   t({
     id: 'T-101-1-2',
     titulo: 'En espera',
-    detalles: 'Cambios sin check-in hechos directamente en la rama de T-101-1. Crea su rama para guardarlos.',
+    detalles: 'Cambios sin enviar hechos directamente en la rama de T-101-1. Crea su rama para guardarlos.',
     tipo: 'Sin definir',
     estado: 'en producción',
     creado_por: LIDER,

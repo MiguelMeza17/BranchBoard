@@ -77,11 +77,11 @@ fn segmento(texto: &str) -> String {
 fn numero_changeset(hash: &str) -> Resultado<i64> {
     if hash.is_empty() || !hash.bytes().all(|b| b.is_ascii_digit()) {
         return Err(Error::Validacion(
-            "El changeset debe ser un número de Unity VC.".into(),
+            "El envío debe ser un número de Unity VC.".into(),
         ));
     }
     hash.parse()
-        .map_err(|_| Error::Validacion("El changeset no es válido.".into()))
+        .map_err(|_| Error::Validacion("El envío no es válido.".into()))
 }
 
 fn es_binario(ruta: &str, tipo: &str) -> bool {
@@ -156,7 +156,7 @@ fn leer_lista(
         let propios = cliente.changesets_de_rama(repo, rama)?.unwrap_or_default();
         if !propios.iter().any(|c| c.changeset_id == n) {
             return Err(Error::Validacion(
-                "Ese check-in no pertenece a la rama de esta tarea.".into(),
+                "Ese envío no pertenece a la rama de esta tarea.".into(),
             ));
         }
         format!("/repos/{}/diff/changeset/{n}", segmento(repo))

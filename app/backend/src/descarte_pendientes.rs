@@ -83,7 +83,7 @@ pub fn seleccionar(
 ) -> Resultado<Vec<ArchivoPendiente>> {
     if !observacion.rama.eq_ignore_ascii_case(rama) {
         return Err(Error::Validacion(
-            "El workspace no está en la rama de esta tarea. Abre su rama antes de descartar."
+            "Tu carpeta no está en la rama de esta tarea. Abre su rama antes de descartar."
                 .into(),
         ));
     }
@@ -390,7 +390,7 @@ fn comprobar_contexto(estado: &AppState, guardado: &PlanGuardado) -> Resultado<(
         || repo_actual(estado)? != guardado.repo
     {
         return Err(Error::Validacion(
-            "La cuenta, el proyecto o el workspace cambió. Vuelve a comprobar la selección.".into(),
+            "La cuenta, el proyecto o la carpeta cambió. Vuelve a comprobar la selección.".into(),
         ));
     }
     let rama = crate::cm::lectura::rama_actual_workspace(estado, &guardado.workspace)?;
@@ -398,7 +398,7 @@ fn comprobar_contexto(estado: &AppState, guardado: &PlanGuardado) -> Resultado<(
         || rama.changeset != guardado.observacion.changeset
     {
         return Err(Error::Validacion(
-            "La rama o el changeset del workspace cambió. Vuelve a comprobar la selección.".into(),
+            "La rama o el envío abierto en tu carpeta cambió. Vuelve a comprobar la selección.".into(),
         ));
     }
     estado.con_db(|db| {

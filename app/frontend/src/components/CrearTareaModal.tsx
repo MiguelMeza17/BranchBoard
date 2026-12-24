@@ -236,14 +236,14 @@ export function CrearTareaModal({
                 )}
               </div>
               <div>
-                <label className="label">Backlog</label>
+                <label className="label">Lista sin fecha</label>
                 <select
                   className="input disabled:cursor-not-allowed disabled:opacity-60"
                   value={backlogId}
                   disabled={backlogs.length === 0}
                   onChange={(e) => setBacklogId(e.target.value)}
                 >
-                  <option value="">{backlogs.length === 0 ? 'No hay backlogs todavía' : 'Sin backlog'}</option>
+                  <option value="">{backlogs.length === 0 ? 'No hay listas sin fecha todavía' : 'Sin lista'}</option>
                   {backlogs.map((sp) => (
                     <option key={sp.id} value={sp.id}>{sp.nombre}</option>
                   ))}

@@ -749,7 +749,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                 Crear un proyecto nuevo
               </div>
               <p className="mb-2 text-[12px] text-muted">
-                Para un proyecto que todavía no está en Unity VC: se crea su repositorio y su workspace, y quedas como
+                Para un proyecto que todavía no está en Unity VC: se crea su repositorio y su carpeta, y quedas como
                 Administrador.
               </p>
               <div className="space-y-2">
@@ -790,7 +790,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                     setCarpetaNueva(v);
                     setErrorNuevoProyecto(null);
                   }}
-                  placeholder="Carpeta donde se creará el workspace"
+                  placeholder="Carpeta donde se creará el proyecto"
                 />
                 <button
                   type="button"
@@ -846,7 +846,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                     }
                   }}
                 >
-                  {ocupadoNuevo === 'creando' ? 'Creando repositorio y workspace…' : 'Crear proyecto'}
+                  {ocupadoNuevo === 'creando' ? 'Creando el repositorio y la carpeta…' : 'Crear proyecto'}
                 </button>
               </div>
             </div>

@@ -105,7 +105,7 @@ export function TaskCard({
               {roja && tarea.cambios_directos && (
                 <span
                   className="chip border border-red-500/50 bg-red-500/20 font-semibold text-red-300"
-                  title={`Check-ins directos en ${tarea.cambios_directos.rama}`}
+                  title={`Envíos directos en ${tarea.cambios_directos.rama}`}
                 >
                   ⚠ En {ramaCorta(tarea.cambios_directos.rama)} ·{' '}
                   {tarea.cambios_directos.changesets.map((c) => `cs:${c.changeset}`).join(', ')}
@@ -128,9 +128,9 @@ export function TaskCard({
               {pendientes > 0 && tarea.estado !== 'terminada' && (
                 <span
                   className="chip border border-amber-500/40 bg-amber-500/10 text-amber-300"
-                  title="Cambios sin check-in en la rama (pending changes)"
+                  title="Cambios sin enviar en la rama"
                 >
-                  ⇡ {pendientes} sin check-in
+                  ⇡ {pendientes} sin enviar
                 </span>
               )}
               {(tarea.reaperturas ?? 0) > 0 && (

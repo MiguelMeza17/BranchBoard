@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { PANTALLA_ANGOSTA, useMediaQuery } from '../lib/useMediaQuery';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -156,6 +156,7 @@ export function Layout() {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onMenu={angosta ? () => setMenuAbierto((v) => !v) : undefined} />
+        <AvisoVersionNueva />
         <AvisoUnityCaducada />
         {!sinProyecto && tareasCargadas && <IndicadorSincronizacion />}
         <main className="flex-1 overflow-y-auto">
@@ -191,6 +192,34 @@ export function Layout() {
   );
 }
 
+/** Hay una versión nueva (se mira al abrir la app y cada hora). En Ajustes no sale: ahí ya está el botón. */
+function AvisoVersionNueva() {
+  const version = useStore((s) => s.actualizacion?.version_nueva);
+  const pospuesta = useStore((s) => s.versionPospuesta);
+  const posponer = useStore((s) => s.posponerVersionNueva);
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  if (!version || version === pospuesta || pathname === '/ajustes') return null;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/40 bg-primary-soft px-3 py-2 text-xs sm:px-5"
+    >
+      <span className="font-medium text-text">
+        Hay una versión nueva de BranchBoard: <span className="font-mono">{version}</span>
+      </span>
+      <span className="flex shrink-0 gap-2">
+        <button type="button" className="btn-ghost btn-sm" onClick={posponer}>
+          Más tarde
+        </button>
+        <button type="button" className="btn-primary btn-sm" onClick={() => navigate('/ajustes')}>
+          Ver actualización
+        </button>
+      </span>
+    </div>
+  );
+}
+
 /**
  * La sesión de Unity VC caducó (~1 h) mientras se trabajaba (#124): la persona sigue en el proyecto y
  * este aviso le ofrece reconectar. Lo que necesita Unity VC falla con su mensaje hasta entonces.
@@ -208,7 +237,7 @@ function AvisoUnityCaducada() {
     >
       <span className="text-muted">
         <span className="font-medium text-text">Tu sesión de Unity VC caducó.</span> Puedes seguir con tus
-        tareas; las ramas, el check-in y el merge esperan hasta que reconectes.
+        tareas; crear ramas, enviar cambios y unirlos espera hasta que reconectes.
       </span>
       <button
         type="button"

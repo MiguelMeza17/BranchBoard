@@ -58,7 +58,7 @@ export function TerminarRevisionModal({ tarea, onClose, onConfirm }: {
       error={error}
       description={
         <div className="space-y-3">
-          <p>Vas a terminar «{tarea.titulo}» y hacer el merge en Unity Version Control.</p>
+          <p>Vas a terminar «{tarea.titulo}» y unir sus cambios en Unity Version Control.</p>
           {aviso && <p role="alert" className="rounded-lg border border-yellow-500/40 bg-yellow-500/10 p-3">{aviso}</p>}
           {logs?.contenido && (
             <div className="space-y-2">

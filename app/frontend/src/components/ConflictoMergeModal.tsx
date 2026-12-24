@@ -16,7 +16,7 @@ export function ConflictoMergeModal() {
   const onClose = () => { setConfirmarRechazo(false); cerrar(); };
   return (
     <>
-      <Modal open={!confirmarRechazo} onClose={onClose} title="Conflicto al autorizar merge"
+      <Modal open={!confirmarRechazo} onClose={onClose} title="No se pudo unir"
         footer={<>
           <button className="btn-outline" disabled={abriendo} onClick={() => {
             setAbriendo(true);
@@ -32,7 +32,7 @@ export function ConflictoMergeModal() {
         title="Enviar a corregir" palabra="rechazar" requiereJustificacion
         description="La tarea volverá a producción y el responsable recibirá el motivo del rechazo."
         onConfirm={(motivo) => {
-          void rechazar(conflicto.tareaId, `Falló el merge por conflicto. ${motivo ?? ''}`).then((ok) => {
+          void rechazar(conflicto.tareaId, `Hay archivos en conflicto. ${motivo ?? ''}`).then((ok) => {
             if (ok) setConfirmarRechazo(false);
           });
         }} />

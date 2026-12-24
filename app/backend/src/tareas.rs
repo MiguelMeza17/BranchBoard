@@ -1007,14 +1007,14 @@ pub fn desasignar(
     }
     if !commits::de_tarea(c, &tarea.id)?.is_empty() {
         return Err(Error::Validacion(format!(
-            "No se puede soltar la tarea {} porque ya tiene check-ins",
+            "No se puede soltar la tarea {} porque ya tiene envíos",
             tarea.id
         )));
     }
     for sub in descendientes_activos(c, &tarea.id)? {
         if !commits::de_tarea(c, &sub.id)?.is_empty() {
             return Err(Error::Validacion(format!(
-                "No se puede soltar la tarea {} porque la subtarea {} ya tiene check-ins",
+                "No se puede soltar la tarea {} porque la subtarea {} ya tiene envíos",
                 tarea.id, sub.id
             )));
         }
@@ -1650,7 +1650,7 @@ pub fn tarea_para_checkin(c: &Connection, autor_email: &str, rama: &str) -> Resu
     }
     if !descendientes_activos(c, &tarea.id)?.is_empty() {
         return Err(Error::Validacion(
-            "Esta rama tiene subtareas: no hagas check-in en el padre, crea una rama".into(),
+            "Esta rama tiene subtareas: no envíes cambios en el padre, crea una rama".into(),
         ));
     }
     let autor = normalizar_email(autor_email);
@@ -1691,7 +1691,7 @@ pub fn armar_comentario_checkin(
     let titulo = titulo.trim();
     if titulo.is_empty() {
         return Err(Error::Validacion(
-            "El título del check-in es obligatorio".into(),
+            "El título del envío es obligatorio".into(),
         ));
     }
     let desc = descripcion.trim();
@@ -1754,7 +1754,7 @@ pub fn registrar_checkin(
     let titulo = datos.titulo.trim();
     if titulo.is_empty() {
         return Err(Error::Validacion(
-            "El título del check-in es obligatorio".into(),
+            "El título del envío es obligatorio".into(),
         ));
     }
     validar_tipo_creacion(datos.tipo)?;
@@ -1800,7 +1800,7 @@ pub fn crear_en_espera(
     let id = db_tareas::siguiente_id(c, Some(&padre.id))?;
     let mut espera = Tarea::nueva(&id, "En espera", TipoTarea::SinDefinir, &email, hoy);
     espera.detalles = format!(
-        "{cambios} cambio(s) sin check-in hechos directamente en la rama de {}. Crea su rama para guardarlos.",
+        "{cambios} cambio(s) sin enviar hechos directamente en la rama de {}. Crea su rama para guardarlos.",
         padre.id
     );
     espera.estado = EstadoTarea::EnProduccion;
@@ -1965,10 +1965,10 @@ fn parsear_changeset_hash(hash: Option<&str>) -> Resultado<Option<i64>> {
         .trim();
     let cs = sin_prefijo
         .parse::<i64>()
-        .map_err(|_| Error::Validacion("El changeset indicado no es válido".into()))?;
+        .map_err(|_| Error::Validacion("El envío indicado no es válido".into()))?;
     if cs <= 0 {
         return Err(Error::Validacion(
-            "El changeset indicado no es válido".into(),
+            "El envío indicado no es válido".into(),
         ));
     }
     Ok(Some(cs))
@@ -2006,7 +2006,7 @@ pub fn preparar_traer_cambios(
     }
     if destino.tipo == TipoTarea::SinDefinir {
         return Err(Error::Validacion(
-            "No se puede traer cambios: esta tarea todavía tiene cambios sin guardar (sin check-in)"
+            "No se puede traer cambios: esta tarea todavía tiene cambios sin enviar"
                 .into(),
         ));
     }
@@ -2070,13 +2070,13 @@ pub fn preparar_traer_cambios(
         EstadoTarea::EnProduccion => {
             if commits::de_tarea(c, &origen.id)?.is_empty() {
                 return Err(Error::Validacion(
-                    "La tarea origen en producción todavía no tiene check-ins para traer".into(),
+                    "La tarea origen en producción todavía no tiene envíos para traer".into(),
                 ));
             }
         }
         EstadoTarea::PorHacer => {
             return Err(Error::Validacion(
-                "Solo se pueden traer cambios de tareas terminadas, en revisión o en producción con check-ins"
+                "Solo se pueden traer cambios de tareas terminadas, en revisión o en producción con envíos"
                     .into(),
             ));
         }
@@ -2164,7 +2164,7 @@ pub fn preparar_devolver_cambios(
     }
     let cs_merge = prestamo.changeset_merge.ok_or_else(|| {
         Error::Validacion(
-            "El préstamo no tiene changeset de merge registrado para devolver en Unity VC".into(),
+            "El préstamo no tiene envío de unión registrado para devolver en Unity VC".into(),
         )
     })?;
     let rama_destino = validar_destino_para_prestamo(c, autor, &prestamo.tarea_id)?;
@@ -2320,7 +2320,7 @@ pub fn preparar_eliminar_cambios_ajenos(
         ));
     }
     let cs_merge = prestamo.changeset_merge.ok_or_else(|| {
-        Error::Validacion("El préstamo no tiene changeset de merge registrado".into())
+        Error::Validacion("El préstamo no tiene envío de unión registrado".into())
     })?;
     let rama_destino = validar_destino_para_prestamo(c, autor, &prestamo.tarea_id)?;
     Ok((prestamo, rama_destino, cs_merge))
@@ -2565,7 +2565,7 @@ pub fn plan_de_autorizacion(
     if let Some(ref cd) = tarea.cambios_directos {
         if cd.pendiente() {
             return Err(Error::Validacion(format!(
-                "Los cambios de {} siguen en {}: trasládalos a una rama antes de autorizar el merge",
+                "Los cambios de {} siguen en {}: trasládalos a una rama antes de autorizar la unión",
                 tarea.id, cd.rama
             )));
         }
@@ -2601,7 +2601,7 @@ pub fn plan_de_autorizacion(
         .collect();
     if !abiertas.is_empty() {
         return Err(Error::Validacion(format!(
-            "No se puede mergear {}: todavía tiene subtareas sin terminar: {}",
+            "No se puede unir {}: todavía tiene subtareas sin terminar: {}",
             tarea.id,
             abiertas.join(", ")
         )));
@@ -2611,7 +2611,7 @@ pub fn plan_de_autorizacion(
     let prestamos = prestamos_vigentes_origenes(c, &ids_subarbol)?;
     if !prestamos.is_empty() {
         return Err(Error::Validacion(format!(
-            "Antes de mergear {}, devuelve los cambios prestados de {}",
+            "Antes de unir {}, devuelve los cambios prestados de {}",
             tarea.id,
             prestamos.join(", ")
         )));
@@ -2619,14 +2619,14 @@ pub fn plan_de_autorizacion(
 
     let origen = tarea.rama_asociada.clone().ok_or_else(|| {
         Error::Validacion(format!(
-            "La tarea {} no tiene rama en Unity VC; no hay nada que mergear",
+            "La tarea {} no tiene rama en Unity VC; no hay nada que unir",
             tarea.id
         ))
     })?;
     let destino = match &tarea.tarea_padre_id {
         Some(pid) => db_tareas::obtener(c, pid)?.rama_asociada.ok_or_else(|| {
             Error::Validacion(format!(
-                "La tarea padre {pid} no tiene rama en Unity VC; no se puede mergear {} hacia ella",
+                "La tarea padre {pid} no tiene rama en Unity VC; no se puede unir {} hacia ella",
                 tarea.id
             ))
         })?,
@@ -2815,7 +2815,7 @@ fn aplicar_cambios_en_fila(tarea: &mut Tarea, c_edit: &CambiosTarea) -> Resultad
         if let (Some(ref actual), Some(ref destino)) = (&tarea.backlog_id, &nuevo) {
             if actual != destino {
                 return Err(Error::Validacion(
-                    "La tarea ya está en otro backlog; primero hay que quitarla de ese".into(),
+                    "La tarea ya está en otra lista; primero hay que quitarla de esa".into(),
                 ));
             }
         }
@@ -3269,7 +3269,7 @@ fn aplicar_desasignar_tarea(
     }
     if !commits::de_tarea(c, &tarea.id)?.is_empty() {
         return Err(Error::Validacion(format!(
-            "No se puede soltar la tarea {} porque ya tiene check-ins",
+            "No se puede soltar la tarea {} porque ya tiene envíos",
             tarea.id
         )));
     }
@@ -3277,7 +3277,7 @@ fn aplicar_desasignar_tarea(
     for sub in &descendientes {
         if !commits::de_tarea(c, &sub.id)?.is_empty() {
             return Err(Error::Validacion(format!(
-                "No se puede soltar la tarea {} porque la subtarea {} ya tiene check-ins",
+                "No se puede soltar la tarea {} porque la subtarea {} ya tiene envíos",
                 tarea.id, sub.id
             )));
         }
@@ -3458,7 +3458,7 @@ fn aplicar_cambiar_estado(
         for tid in &ids_subarbol {
             if !commits::de_tarea(c, tid)?.is_empty() {
                 return Err(Error::Validacion(format!(
-                    "No se puede volver a 'por hacer': {tid} ya tiene check-ins (hay progreso)"
+                    "No se puede volver a 'por hacer': {tid} ya tiene envíos (hay progreso)"
                 )));
             }
         }
@@ -4516,7 +4516,7 @@ pub fn aplicar_resolucion_doble_toma(
         }
         let titulo = format!("Doble toma con cambios en {}", info.tarea_id);
         let cuerpo = format!(
-            "{} y {} tomaron {} ({}) casi a la vez y ya hay check-ins en {}. Decidan manualmente cómo resolverlo.",
+            "{} y {} tomaron {} ({}) casi a la vez y ya hay envíos en {}. Decidan manualmente cómo resolverlo.",
             info.ganador, info.perdedor, info.tarea_id, info.titulo, info.rama_perdedor
         );
         for para in destinatarios {
@@ -4566,7 +4566,7 @@ pub fn aplicar_resolucion_doble_toma(
         para: info.perdedor.clone(),
         titulo: format!("Tu toma de {} fue revertida", info.tarea_id),
         cuerpo: format!(
-            "{} se adelantó al tomar {} ({}). Tu rama fue cerrada; usa \"Volver mi workspace a dev\".",
+            "{} se adelantó al tomar {} ({}). Tu rama fue cerrada; usa \"Volver mi carpeta a dev\".",
             info.ganador, info.tarea_id, info.titulo
         ),
         leida: false,
@@ -6403,7 +6403,7 @@ mod tests {
         .unwrap();
 
         let err = desasignar(c, &autor_dev, "T-101", "2026-11-15T10:05:00Z").unwrap_err();
-        assert!(err.to_string().contains("check-ins"));
+        assert!(err.to_string().contains("envíos"));
 
         // "Nadie" en Asignar: un Desarrollador no puede; un Líder la deja sin responsable y la
         // tarea conserva su estado y su rama (tiene check-ins). B recibe lo mismo.
@@ -7180,7 +7180,7 @@ mod tests {
             "2026-11-15T10:11:00Z",
         )
         .unwrap_err();
-        assert!(err.to_string().contains("check-ins"));
+        assert!(err.to_string().contains("envíos"));
 
         // Máquina B sincroniza y llega al mismo estado.
         let sync = e.sincronizar_b();
@@ -9695,7 +9695,7 @@ mod tests {
             let err_sucio =
                 traer_cambios_en(&env.estado_a, &destino.id, &origen.id, Some(&commit1.hash))
                     .unwrap_err();
-            assert!(err_sucio.to_string().contains("check-in"), "{err_sucio}");
+            assert!(err_sucio.to_string().contains("sin enviar"), "{err_sucio}");
             ramas::descartar_cambios_pendientes(&env.estado_a, &env.ws_ruta).unwrap();
             let _ = std::fs::remove_file(&sucio);
 
@@ -10995,7 +10995,7 @@ mod tests {
                 .unwrap();
             let err =
                 preparar_resolucion_conflicto_en(&env.estado_a, &conflicto.destino).unwrap_err();
-            assert!(err.to_string().contains("sin check-in"), "{err}");
+            assert!(err.to_string().contains("sin enviar"), "{err}");
             assert_eq!(
                 rama_actual_workspace(&env.estado_a, &env.ws_ruta)
                     .unwrap()

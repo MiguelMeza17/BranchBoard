@@ -92,7 +92,7 @@ export function HistorialRamas({ busqueda, abierta, onAbrir }: {
         color={m.dot}
         gris={t.estado === 'terminada'}
         nivel={nivel}
-        detalle={`${lista.length} commit${lista.length === 1 ? '' : 's'}`}
+        detalle={`${lista.length} envío${lista.length === 1 ? '' : 's'}`}
         abierta={abierta === t.id || fusionadas.some((h) => h.id === abierta)}
         onClick={() => alternar(t.id)}
         historial={
@@ -110,7 +110,7 @@ export function HistorialRamas({ busqueda, abierta, onAbrir }: {
                 color={m.dot}
               />
             </Seccion>
-            <Seccion titulo="Commits">
+            <Seccion titulo="Envíos">
               <LineaCommits commits={lista} color={t.estado === 'terminada' ? '#64748b' : m.dot} usuarios={usuarios} />
             </Seccion>
           </>
@@ -237,7 +237,7 @@ function Fusionada({ tarea, destino, commits, usuarios, enfocada }: {
           se fusionó en {destino} · <span className="font-mono">{tarea.fecha_completada ?? ''}</span>
         </span>
         <span className="shrink-0 text-faint">
-          {commits.length} commit{commits.length === 1 ? '' : 's'} {ver ? '▾' : '▸'}
+          {commits.length} envío{commits.length === 1 ? '' : 's'} {ver ? '▾' : '▸'}
         </span>
       </button>
       {ver && (
@@ -284,7 +284,7 @@ function LineaCommits({ commits, color, usuarios }: { commits: Commit[]; color: 
   const showToast = useStore((s) => s.showToast);
   // Click en cualquier parte de un commit abre sus detalles (como las tareas en el Scrum).
   const [seleccionado, setSeleccionado] = useState<number | null>(null);
-  if (!commits.length) return <div className="text-xs text-faint">Sin commits todavía</div>;
+  if (!commits.length) return <div className="text-xs text-faint">Sin envíos todavía</div>;
 
   const usuario = (email: string) => usuarios.find((u) => u.email === email);
   const autores = new Set(commits.map((c) => c.autor));
@@ -309,14 +309,14 @@ function LineaCommits({ commits, color, usuarios }: { commits: Commit[]; color: 
     <div>
       {/* Resumen */}
       <div className="mb-3 flex flex-wrap items-end gap-x-5 gap-y-2 text-xs">
-        <Dato valor={commits.length} etiqueta={commits.length === 1 ? 'commit' : 'commits'} />
+        <Dato valor={commits.length} etiqueta={commits.length === 1 ? 'envío' : 'envíos'} />
         <Dato valor={autores.size} etiqueta={autores.size === 1 ? 'autor' : 'autores'} />
         <Dato valor={haceCuanto(commits[0].fecha)} etiqueta="último" />
-        <div className="ml-auto flex h-7 items-end gap-0.5" title="Commits por día">
+        <div className="ml-auto flex h-7 items-end gap-0.5" title="Envíos por día">
           {[...porDia.entries()].map(([dia, n]) => (
             <span
               key={dia}
-              title={`${diaCorto(dia)}: ${n} commit${n === 1 ? '' : 's'}`}
+              title={`${diaCorto(dia)}: ${n} envío${n === 1 ? '' : 's'}`}
               className="w-2 rounded-sm"
               style={{ height: `${Math.max(20, (n / maxDia) * 100)}%`, background: color, opacity: 0.85 }}
             />
@@ -416,7 +416,7 @@ export function DetalleCommit({ commit, posicion, total, usuario, onCerrar, onCo
       open
       onClose={onCerrar}
       title={commit.mensaje}
-      subtitle={`Commit ${posicion} de ${total} en esta rama`}
+      subtitle={`Envío ${posicion} de ${total} en esta rama`}
       size="lg"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
@@ -487,7 +487,7 @@ function DiffCommitAbierto({ tareaId, hash }: { tareaId: string; hash: string })
   const [abierto, setAbierto] = useState(false);
   return (
     <details className="rounded-lg border border-border p-3" onToggle={(e) => setAbierto(e.currentTarget.open)}>
-      <summary className="cursor-pointer text-xs text-primary">Ver diferencias de este check-in</summary>
+      <summary className="cursor-pointer text-xs text-primary">Ver diferencias de este envío</summary>
       {abierto && <div className="mt-3"><VisorDiff tareaId={tareaId} hash={hash} /></div>}
     </details>
   );

@@ -78,7 +78,7 @@ export function BacklogChart({ backlog, tareas }: { backlog: Sprint; tareas: Tar
   const fechaUltimoCierre = tareas.reduce((max, t) => (t.fecha_completada && t.fecha_completada > max ? t.fecha_completada : max), '');
 
   if (total === 0) {
-    return <p className="text-sm text-muted">Este backlog todavía no tiene tareas.</p>;
+    return <p className="text-sm text-muted">Esta lista todavía no tiene tareas.</p>;
   }
 
   const etiqueta = (x: number) => fechaCorta(sumarDias(primera, x));
@@ -207,10 +207,10 @@ export function BacklogChart({ backlog, tareas }: { backlog: Sprint; tareas: Tar
         <p className={`mt-3 flex items-center gap-1.5 text-xs ${crece && !terminado ? 'text-orange-300' : 'text-green-300'}`}>
           <IconoEnLinea nombre={crece && !terminado ? 'alerta' : 'check'} sinColor />
           {terminado
-            ? `Backlog terminado: las ${total} tareas se cerraron el ${fechaCorta(fechaUltimoCierre)}.`
+            ? `Lista terminada: las ${total} tareas se cerraron el ${fechaCorta(fechaUltimoCierre)}.`
             : crece
-              ? 'Entran más tareas de las que se terminan: el backlog crece.'
-              : 'Se terminan más tareas de las que entran: el backlog baja.'}
+              ? 'Entran más tareas de las que se terminan: la lista crece.'
+              : 'Se terminan más tareas de las que entran: la lista baja.'}
         </p>
       </div>
     </section>

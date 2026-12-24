@@ -89,7 +89,10 @@ function SeccionExportarProyecto({ carpeta }: { carpeta: string | null }) {
 function SeccionActualizar({ abierta }: { abierta?: boolean }) {
   const showToast = useStore((s) => s.showToast);
   const [version, setVersion] = useState('');
-  const [info, setInfo] = useState<InfoActualizacion | null>(null);
+  // Lo que ya encontró la revisión automática (al abrir y cada hora) sale sin tener que buscar.
+  const encontrada = useStore((s) => s.actualizacion);
+  const [buscada, setInfo] = useState<InfoActualizacion | null>(null);
+  const info = buscada?.version_nueva ? buscada : (encontrada ?? buscada);
   const [estado, setEstado] = useState<'reposo' | 'buscando' | 'instalando'>('reposo');
   const [porcentaje, setPorcentaje] = useState<number | null>(null);
 
@@ -121,7 +124,7 @@ function SeccionActualizar({ abierta }: { abierta?: boolean }) {
   const hayNueva = !!info?.version_nueva;
 
   return (
-    <Seccion abierta={abierta} title="Actualizar versión">
+    <Seccion abierta={abierta || hayNueva} title="Actualizar versión">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm">
           <span className="text-muted">Versión instalada</span>

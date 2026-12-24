@@ -243,7 +243,7 @@ pub fn registrar_deteccion(
         &DatosNotificacionRoles {
             tipo: TipoNotificacion::Advertencia,
             roles: LIDER_O_ADMIN,
-            titulo: &format!("Check-in directo en {corto}"),
+            titulo: &format!("Envío directo en {corto}"),
             cuerpo: &format!("{id}: {cs_texto} en {rama}"),
             tarea_id: Some(&id),
             accionable: false,
@@ -262,7 +262,7 @@ fn validar_changesets(cd: &CambiosDirectos) -> Resultado<()> {
     }
     if cd.changesets.is_empty() || cd.changesets.iter().any(|x| x.changeset <= 0) {
         return Err(Error::Validacion(
-            "La tarea roja necesita al menos un changeset válido".into(),
+            "La tarea roja necesita al menos un envío válido".into(),
         ));
     }
     Ok(())
@@ -323,7 +323,7 @@ pub fn aplicar_agregar(c: &Connection, payload: &PayloadAgregar) -> Resultado<()
         .ok_or_else(|| Error::Validacion(format!("La tarea {} no es una tarea roja", tarea.id)))?;
     if tarea.eliminada || !cd.pendiente() {
         return Err(Error::Validacion(format!(
-            "La tarea {} ya no acepta check-ins directos nuevos",
+            "La tarea {} ya no acepta envíos directos nuevos",
             tarea.id
         )));
     }
@@ -401,10 +401,10 @@ pub fn changeset_base(cd: &CambiosDirectos, cabeza_dev: i64) -> Resultado<i64> {
         .changesets
         .iter()
         .min_by_key(|x| x.changeset)
-        .ok_or_else(|| Error::Validacion("La tarea roja no tiene changesets".into()))?;
+        .ok_or_else(|| Error::Validacion("La tarea roja no tiene envíos".into()))?;
     primero.padre.ok_or_else(|| {
         Error::Validacion(format!(
-            "No se sabe de qué changeset sale cs:{}: vuelve a revisar Unity VC",
+            "No se sabe de qué envío sale cs:{}: vuelve a revisar Unity VC",
             primero.changeset
         ))
     })

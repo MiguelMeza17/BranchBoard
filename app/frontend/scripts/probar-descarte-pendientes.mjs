@@ -29,7 +29,7 @@ for(const rol of ['Desarrollador','Tester','Colaborador externo']){
   assert.equal(get().cambiosSinCheckin[rama],1);assert.deepEqual(get().archivosPendientes[rama],[archivos[1]]);
 }
 for(const rol of ['Líder','Administrador']){preparar(rol,'gestor@example.test');respuesta=resultado([]);await get().descartarPendientes(plan(true));assert.equal(get().cambiosSinCheckin[rama],0);}
-preparar();useStore.setState({ramaWorkspace:'/main/dev/otra'});await assert.rejects(get().descartarPendientes(plan()),/workspace/);assert.equal(llamadas.length,0);
+preparar();useStore.setState({ramaWorkspace:'/main/dev/otra'});await assert.rejects(get().descartarPendientes(plan()),/carpeta/);assert.equal(llamadas.length,0);
 preparar();let terminar;respuesta=new Promise(r=>{terminar=r;});
 const operacion=get().descartarPendientes(plan());
 assert.equal(get().cambiosSinCheckin[rama],2,'espera al backend');

@@ -150,6 +150,21 @@ Antes de sincronizar o crear una subtarea, el backend valida que el workspace es
 - Botón **"Cambiar de rama y continuar"**: BranchBoard ejecuta el `cm switch` correcto y reintenta la acción original, sin que la persona tenga que hacerlo a mano
 - Botón "Cancelar": cierra el aviso sin hacer nada
 
+## Nombres que ve la persona (0.2.0)
+
+En pantalla no va la jerga de Unity VC. En el código, los comandos `cm` y esta documentación se conservan los nombres técnicos.
+
+| Técnico | En pantalla |
+|---|---|
+| Hacer check-in | Enviar cambios |
+| Check-in, commit, changeset | Envío |
+| Sin check-in, pending changes | Sin enviar |
+| Merge | Unir / unión |
+| Workspace | Tu carpeta del proyecto |
+| Backlog | Lista sin fecha / Tareas sin fecha |
+
+«Enviar» es solo para los cambios; una tarea se **manda** a revisión. Se conservan rama, sprint, `main`, `dev` y los nombres de los menús propios de Unity.
+
 ## Tarea roja: check-ins directos en `main` o `dev` (#225)
 
 **Implementado (2026-11-17).** Cuando alguien hace check-in directo en `/main` o `/main/dev` desde fuera de BranchBoard (Plastic, `cm`), el backend crea una tarea normal en rojo (ver [Tarea roja en BACKEND.md](./BACKEND.md#tarea-roja-por-check-ins-directos-en-main-o-dev-issue-225)). En la interfaz:
@@ -271,6 +286,7 @@ Pantalla que agrupa las acciones administrativas que quedan. **Actualizado (2026
 0b. **Retirado #244**: Ajustes ya no muestra carpeta compartida. El acceso, crear y traer proyectos tampoco piden Drive/OneDrive; la sincronización usa el servidor.
 
 0. **Actualizar versión** (nuevo, 2026-11-09; **todos los roles**, primera sección): muestra la **versión instalada** y el botón **"Buscar actualizaciones"**. Si no hay nada nuevo, aparece la etiqueta "Al día". Si hay una versión nueva, se muestra su número, sus notas y el botón **"Actualizar y reiniciar"**; al pulsarlo sale una barra de progreso de la descarga y la app se reinicia sola ya actualizada. No se pierde ningún dato. En el navegador (mockup sin Tauri) siempre responde "Al día". Ver [Actualizaciones de la app en BACKEND.md](./BACKEND.md#actualizaciones-de-la-app).
+   - **Aviso automático (0.2.0)**: la app mira si hay una versión nueva al abrirse y cada hora, sin pulsar el botón. Si la hay, sale una franja arriba con «Ver actualización» (lleva a Ajustes) y «Más tarde» (no se repite para esa versión hasta volver a abrir la app). Nunca instala sola, y sin conexión no muestra error.
 0a. **Conectar una IA** (#315, 2026-12-23; **todos los roles**, con un proyecto abierto) — `components/ConectarIA.tsx`: estado del servidor MCP ("Encendido"/"Apagado") y botón **"Encender"/"Apagar"**. Encendido muestra la dirección y tres botones: **"Copiar comando para Claude Code"**, **"Copiar configuración para otra IA"** (JSON `mcpServers`) y **"Cambiar clave"**. La clave nunca se ve en pantalla, solo se copia. Lo que haga la IA aparece sin recargar (`useCambiosMcp`). Ver [Servidor MCP en BACKEND.md](./BACKEND.md#servidor-mcp-315).
 1. **Copias de seguridad**:
    - Administrador: arriba siempre la fila **"Actual"** (la base de datos en uso, con la fecha de hoy, resaltada y sin botón). Debajo, los backups con fecha y tamaño, cada uno con "Restaurar" y su doble candado. **Al restaurar**, la base actual se guarda primero como una copia más, tal cual estaba (con la nota "Guardada antes de restaurar la copia del …"), y la elegida pasa a ser la "Actual".

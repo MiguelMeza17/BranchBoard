@@ -17,6 +17,7 @@
     "test:eliminar-checkin": "node scripts/probar-eliminar-checkin.mjs",
     "test:descarte-pendientes": "node scripts/probar-descarte-pendientes.mjs",
     "test:crear-subtarea": "node scripts/probar-crear-subtarea.mjs",
+    "test:aviso-version": "node scripts/probar-aviso-version.mjs",
     "test:recargas": "node scripts/probar-recargas.mjs",
     "tauri": "cd ../backend && tauri"
   },

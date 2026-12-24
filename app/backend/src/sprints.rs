@@ -160,7 +160,7 @@ pub fn crear_sprint(
     } else {
         if datos.duracion_dias.is_some() {
             return Err(Error::Validacion(
-                "Un backlog no tiene duración ni fecha de fin".into(),
+                "Una lista sin fecha no tiene duración ni fecha de fin".into(),
             ));
         }
         (None, None)
@@ -511,7 +511,7 @@ fn aplicar_cerrar_sprint_automatico(
     let mut sprint = db_sprints::obtener(c, payload.sprint_id.trim())?;
     if !sprint.con_fecha {
         return Err(Error::Validacion(format!(
-            "{} es un backlog y no se cierra automáticamente",
+            "{} es una lista sin fecha y no se cierra automáticamente",
             sprint.id
         )));
     }
@@ -552,7 +552,7 @@ fn aplicar_reporte_fecha_fin(c: &Connection, payload: &PayloadCerrarSprint) -> R
     let sprint = db_sprints::obtener(c, payload.sprint_id.trim())?;
     if !sprint.con_fecha {
         return Err(Error::Validacion(format!(
-            "{} es un backlog y no genera reporte por fecha de fin",
+            "{} es una lista sin fecha y no genera reporte por fecha de fin",
             sprint.id
         )));
     }
@@ -589,7 +589,7 @@ fn aplicar_reporte_fecha_fin(c: &Connection, payload: &PayloadCerrarSprint) -> R
 fn aplicar_crear_sprint(c: &Connection, sprint: &Sprint) -> Resultado<()> {
     if sprint.cerrado || sprint.fecha_cierre_real.is_some() {
         return Err(Error::Validacion(
-            "Un sprint o backlog nuevo debe crearse abierto".into(),
+            "Un sprint o una lista sin fecha se crea siempre sin cerrar".into(),
         ));
     }
     db_sprints::insertar(c, sprint)
@@ -615,7 +615,7 @@ fn aplicar_asignar_tarea_a_sprint(
         let sprint = db_sprints::obtener(c, destino_id)?;
         if !sprint.con_fecha {
             return Err(Error::Validacion(format!(
-                "{} es un backlog, no un sprint",
+                "{} es una lista sin fecha, no un sprint",
                 sprint.id
             )));
         }
@@ -650,27 +650,27 @@ fn aplicar_asignar_tarea_a_backlog(
     }
     if tarea.tipo == TipoTarea::SinDefinir {
         return Err(Error::Validacion(
-            "La subtarea En espera aún no puede asignarse a un backlog".into(),
+            "La subtarea En espera aún no puede asignarse a una lista sin fecha".into(),
         ));
     }
     if let Some(ref destino_id) = payload.grupo_id {
         let backlog = db_sprints::obtener(c, destino_id)?;
         if backlog.con_fecha {
             return Err(Error::Validacion(format!(
-                "{} es un sprint con fecha, no un backlog",
+                "{} es un sprint con fecha, no una lista sin fecha",
                 backlog.id
             )));
         }
         if backlog.cerrado {
             return Err(Error::Validacion(format!(
-                "El backlog {} ya está cerrado",
+                "La lista {} ya está cerrada",
                 backlog.id
             )));
         }
         if let Some(ref actual) = tarea.backlog_id {
             if actual != destino_id {
                 return Err(Error::Validacion(
-                    "La tarea ya está en otro backlog; primero hay que quitarla de ese".into(),
+                    "La tarea ya está en otra lista; primero hay que quitarla de esa".into(),
                 ));
             }
         }
@@ -686,7 +686,7 @@ fn validar_asignacion_backlog_a_sprint(
     let sprint = db_sprints::obtener(c, &payload.sprint_id)?;
     if !sprint.con_fecha {
         return Err(Error::Validacion(format!(
-            "{} es un backlog, no un sprint",
+            "{} es una lista sin fecha, no un sprint",
             sprint.id
         )));
     }
@@ -700,13 +700,13 @@ fn validar_asignacion_backlog_a_sprint(
         let backlog = db_sprints::obtener(c, bid)?;
         if backlog.con_fecha {
             return Err(Error::Validacion(format!(
-                "{} no es un backlog",
+                "{} no es una lista sin fecha",
                 backlog.id
             )));
         }
         if backlog.cerrado {
             return Err(Error::Validacion(format!(
-                "El backlog {} ya está cerrado",
+                "La lista {} ya está cerrada",
                 backlog.id
             )));
         }

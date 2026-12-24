@@ -88,7 +88,7 @@ impl AppState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
-            .ok_or_else(|| Error::Validacion("El proyecto abierto no tiene workspace local".into()))
+            .ok_or_else(|| Error::Validacion("El proyecto abierto no tiene carpeta en este equipo".into()))
     }
 
     /// Repositorio (`Proyecto/Repo` y `org`) de Unity VC Cloud del proyecto abierto.

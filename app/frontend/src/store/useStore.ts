@@ -18,7 +18,7 @@ import type {
 } from '../types';
 import { CHAT_GRUPO } from '../types';
 import * as ejemplo from '../data/fixtures';
-import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type CambiosEntrantes, type ConflictoMerge, type ProyectoServidor, type ResumenPolling, type UsuarioVisible } from '../lib/api';
+import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type CambiosEntrantes, type ConflictoMerge, type InfoActualizacion, type ProyectoServidor, type ResumenPolling, type UsuarioVisible } from '../lib/api';
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
 import { mostrarProyecto, idProyecto } from '../lib/proyectosOcultos';
@@ -219,7 +219,7 @@ function tieneProgreso(s: { tareas: Tarea[]; commits: { tarea_id: string }[]; sh
   const conCommits = progresoDe(s.tareas, s.commits, id);
   if (!conCommits.length) return false;
   s.showToast(
-    `No se puede volver a "Por hacer": ${conCommits.join(', ')} ya ${conCommits.length === 1 ? 'tiene' : 'tienen'} commits (hay progreso).`,
+    `No se puede volver a "Por hacer": ${conCommits.join(', ')} ya ${conCommits.length === 1 ? 'tiene' : 'tienen'} envíos (hay progreso).`,
     'danger'
   );
   return true;
@@ -293,7 +293,7 @@ function avisoSubtareasPendientes(pendientes: Tarea[], estado: EstadoTarea): str
     .join(', ');
   const resto = pendientes.length > 3 ? ` y ${pendientes.length - 3} más` : '';
   return estado === 'terminada'
-    ? `No se puede mergear: primero hay que mergear sus subtareas a su rama — ${lista}${resto}`
+    ? `No se puede unir: primero hay que unir sus subtareas a su rama — ${lista}${resto}`
     : `No se puede mandar a revisión: tiene subtareas pendientes — ${lista}${resto}`;
 }
 
@@ -342,6 +342,12 @@ interface State {
   proyectoLocal: string | null;
   sesionUnityVcCaducada: boolean;
   marcarSesionUnityVcCaducada: () => void;
+  /** Versión nueva encontrada al abrir la app o en la revisión de cada hora; `null` si está al día. */
+  actualizacion: InfoActualizacion | null;
+  /** Versión cuyo aviso se cerró con "Más tarde": no se repite hasta volver a abrir la app o salir otra. */
+  versionPospuesta: string | null;
+  revisarVersionNueva: () => Promise<void>;
+  posponerVersionNueva: () => void;
   // Si ya se pasó por las pantallas de acceso al proyecto (Pantalla inicial →
   // workspaces → validación del .db). En el mockup nunca bloquea: se pueden saltar.
   accesoCompletado: boolean;
@@ -720,7 +726,7 @@ export const useStore = create<State>((set, get) => {
         if (!vigente()) return;
         const normalizar = (ruta: string) => ruta.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase();
         const ws = lista.find((w) => normalizar(w.ruta) === normalizar(destino.ruta) && w.tiene_db_branchboard);
-        if (!ws) throw new Error('El workspace ya no está disponible o no tiene sus datos de BranchBoard.');
+        if (!ws) throw new Error('La carpeta ya no está disponible o no tiene sus datos de BranchBoard.');
         workspace = ws.nombre;
       }
       const entrada = destino.tipo === 'servidor'
@@ -767,6 +773,18 @@ export const useStore = create<State>((set, get) => {
   },
   setModoSinUnityVc: (activo) => set({ modoSinUnityVc: activo }),
   proyectoLocal: null,
+  actualizacion: null,
+  versionPospuesta: null,
+  // Sin conexión no se molesta con un error: se vuelve a mirar en la próxima hora.
+  revisarVersionNueva: async () => {
+    try {
+      const info = await api.buscarActualizacion();
+      set({ actualizacion: info.version_nueva ? info : null });
+    } catch {
+      /* se reintenta en la próxima revisión */
+    }
+  },
+  posponerVersionNueva: () => set((s) => ({ versionPospuesta: s.actualizacion?.version_nueva ?? null })),
   sesionUnityVcCaducada: false,
   // Que caduque Unity VC no saca a nadie del proyecto (#124): sus tareas siguen funcionando y solo
   // espera lo que necesita Unity VC (ramas, check-in, merge) hasta que pulse "Reconectar" en el aviso.
@@ -1072,7 +1090,7 @@ export const useStore = create<State>((set, get) => {
         : origen?.estado === 'en producción'
           ? ' — ojo: es trabajo en curso'
           : '';
-    const que = hash ? `Commit ${hash} de ${origenId}` : `Todos los cambios de ${origenId}`;
+    const que = hash ? `Envío ${hash} de ${origenId}` : `Todos los cambios de ${origenId}`;
     const destino = get().tareas.find((t) => t.id === destinoId);
     const recuerda =
       destino?.estado === 'en revisión'
@@ -1102,7 +1120,7 @@ export const useStore = create<State>((set, get) => {
         c.id === registroId ? { ...c, quitado_en: new Date().toISOString(), quitado_por: s.currentEmail } : c
       ),
     }));
-    const que = r.hash ? `el commit ${r.hash} de ${r.origen_id}` : `los cambios de ${r.origen_id}`;
+    const que = r.hash ? `el envío ${r.hash} de ${r.origen_id}` : `los cambios de ${r.origen_id}`;
     get().showToast(`Se devolvió ${que}: ya no está en ${r.tarea_id}`, 'ok');
   },
   eliminarCambiosAjenos: (registroId) => {
@@ -1131,7 +1149,7 @@ export const useStore = create<State>((set, get) => {
         changesets: [],
       }));
       if (!enTauri()) set((st) => ({ entrantesRecibidos: [...st.entrantesRecibidos, ...hijos] }));
-      get().showToast(`Tu workspace ya tiene todos los cambios entrantes de ${destinoId}`, 'ok');
+      get().showToast(`Tu carpeta del proyecto ya tiene todos los cambios entrantes de ${destinoId}`, 'ok');
       get().subirVersionDatos();
       return res;
     } catch (e) {
@@ -1175,10 +1193,10 @@ export const useStore = create<State>((set, get) => {
   },
   eliminarCheckin: async (tareaId, hash) => {
     const s = get();
-    if (s.eliminandoCheckin || s.checkinEnCurso || s.descartandoPendientes) throw new Error('Ya hay una operación de check-ins en curso.');
+    if (s.eliminandoCheckin || s.checkinEnCurso || s.descartandoPendientes) throw new Error('Ya hay una operación de envíos en curso.');
     const tarea = s.tareas.find(t => t.id === tareaId);
     const commit = s.commits.find(c => c.tarea_id === tareaId && c.hash === hash);
-    if (!tarea || !commit) throw new Error('El check-in ya no está en la lista. Actualízala.');
+    if (!tarea || !commit) throw new Error('El envío ya no está en la lista. Actualízala.');
     const motivo = motivoNoEliminarCheckin(s.currentUser(), commit, s.commits, tarea);
     if (motivo) throw new Error(motivo);
     const contexto = contextoEquipo();
@@ -1188,15 +1206,15 @@ export const useStore = create<State>((set, get) => {
       if (contextoEquipo() !== contexto) return;
       set(st => ({ commits: [...st.commits.filter(c => c.tarea_id !== tareaId), ...restantes] }));
       get().subirVersionDatos();
-      get().showToast(`Check-in ${hash} eliminado`, 'ok');
+      get().showToast(`Envío ${hash} eliminado`, 'ok');
     } finally { set({ eliminandoCheckin: false }); }
   },
   hacerCheckin: async (rama, { titulo: mensaje, descripcion, tipo }) => {
     if (get().descartandoPendientes) throw new Error('Espera a que termine el descarte de cambios.');
-    if (get().eliminandoCheckin) throw new Error('Espera a que termine la eliminación del check-in.');
-    if (!mensaje.trim()) throw new Error('Escribe el título del check-in.');
+    if (get().eliminandoCheckin) throw new Error('Espera a que termine la eliminación del envío.');
+    if (!mensaje.trim()) throw new Error('Escribe el título del envío.');
     if (enTauri()) {
-      if (get().checkinEnCurso) throw new Error('Ya hay un check-in en curso.');
+      if (get().checkinEnCurso) throw new Error('Ya hay un envío en curso.');
       const contexto = contextoEquipo();
       set({ checkinEnCurso: true });
       try {
@@ -1206,7 +1224,7 @@ export const useStore = create<State>((set, get) => {
           await Promise.all([get().cargarCommits(), get().cargarTareas(), get().refrescarRamaWorkspace()]);
           if (contextoEquipo() === contexto) {
             get().subirVersionDatos();
-            get().showToast(`Check-in ${commit.hash} en ${rama}`, 'ok');
+            get().showToast(`Envío ${commit.hash} en ${rama}`, 'ok');
           }
         }
         return commit;
@@ -1235,7 +1253,7 @@ export const useStore = create<State>((set, get) => {
     delete sinCheckin[rama];
     set({ commits: [...s.commits, commit], cambiosSinCheckin: sinCheckin });
     set({ tareas: normalizar(get().tareas) });
-    get().showToast(`Check-in ${hash} en ${rama}`, 'ok');
+    get().showToast(`Envío ${hash} en ${rama}`, 'ok');
     return commit;
   },
   crearRamaDesdeEspera: (esperaId, { titulo, detalles, tipo }) => {
@@ -1269,7 +1287,7 @@ export const useStore = create<State>((set, get) => {
         )
       ),
     });
-    get().showToast(`Rama ${rama} creada: los cambios sin check-in pasaron a ${esperaId}`, 'ok');
+    get().showToast(`Rama ${rama} creada: los cambios sin enviar pasaron a ${esperaId}`, 'ok');
   },
   abrirEnUnity: (tareaId, rama, hash) => {
     const destino = hash ? `${rama} @ ${hash}` : rama;
@@ -1292,7 +1310,7 @@ export const useStore = create<State>((set, get) => {
     get().showToast(
       antes === destino
         ? `Abriendo Unity en ${destino} (${tareaId})…`
-        : `Workspace cambiado a ${destino} — abriendo Unity ahí (${tareaId})…`,
+        : `Tu carpeta cambió a ${destino} — abriendo Unity ahí (${tareaId})…`,
       'info'
     );
   },
@@ -1608,7 +1626,7 @@ export const useStore = create<State>((set, get) => {
     const directos = tareas.find((t) => t.id === id)?.cambios_directos;
     if (estado === 'terminada' && directos && !directos.trasladado_en) {
       get().showToast(
-        `Los cambios de ${id} siguen en ${directos.rama}: trasládalos a una rama antes de autorizar el merge`,
+        `Los cambios de ${id} siguen en ${directos.rama}: trasládalos a una rama antes de autorizar la unión`,
         'danger'
       );
       return false;
@@ -1628,7 +1646,7 @@ export const useStore = create<State>((set, get) => {
     // Al merge (terminada) no pueden llegar: bloquea.
     if (estado === 'terminada' && prestados.length > 0) {
       get().showToast(
-        `Antes de mergear, devuelve los cambios prestados de ${origenes} (en los detalles de la tarea)`,
+        `Antes de unir, devuelve los cambios prestados de ${origenes} (en los detalles de la tarea)`,
         'danger'
       );
       return false;
@@ -1699,7 +1717,7 @@ export const useStore = create<State>((set, get) => {
     }));
     get().moverTarea(id, 'por hacer');
     get().showToast(
-      `${id} volvió a "Por hacer": se eliminó su progreso (${nCommits} ${nCommits === 1 ? 'commit' : 'commits'})`,
+      `${id} volvió a "Por hacer": se eliminó su progreso (${nCommits} ${nCommits === 1 ? 'envío' : 'envíos'})`,
       'info'
     );
   },
@@ -2248,11 +2266,11 @@ export const useStore = create<State>((set, get) => {
       const { rama_actual } = await api.abrirResolucionConflicto(conflicto.destino);
       set({ conflictoMerge: null });
       const despues = get().tareas.find((t) => t.id === conflicto.tareaId)?.tarea_padre_id
-        ? 'BranchBoard la cerrará solo al detectar el merge.'
+        ? 'BranchBoard la cerrará solo al detectar la unión.'
         : 'Después vuelve a autorizar la tarea en BranchBoard.';
       get().showToast(
         enTauri()
-          ? `Tu workspace quedó en ${rama_actual}. En Unity VC: clic derecho en ${conflicto.origen} → "Merge from this branch", resuelve los archivos y haz check-in. ${despues}`
+          ? `Tu carpeta del proyecto quedó en ${rama_actual}. En Unity VC: clic derecho en ${conflicto.origen} → "Merge from this branch", resuelve los archivos y envía los cambios desde ahí (check-in). ${despues}`
           : 'En la app de escritorio esto abre Unity VC en la rama destino para resolver el conflicto.',
         'info',
       );
@@ -2322,7 +2340,7 @@ export const useStore = create<State>((set, get) => {
         if (resultado.conflicto) {
           set({ conflictoMerge: { ...resultado.conflicto, tareaId: id } });
         } else {
-          get().showToast('Merge autorizado — tarea terminada');
+          get().showToast('Unión autorizada — tarea terminada');
           get().subirVersionDatos();
         }
       } catch (e) {
@@ -2341,7 +2359,7 @@ export const useStore = create<State>((set, get) => {
         ),
       };
     });
-    get().showToast('Merge autorizado — tarea terminada');
+    get().showToast('Unión autorizada — tarea terminada');
   },
 
   // Las subtareas se quedan "terminada": solo se reabre la rama total. normalizarJerarquiaEstados
@@ -2631,7 +2649,7 @@ export const useStore = create<State>((set, get) => {
         .then(async (cerrado) => {
           await get().cargarSprints();
           await get().cargarTareas();
-          get().showToast(`${cerrado.con_fecha ? 'Sprint' : 'Backlog'} cerrado — se generó su reporte`);
+          get().showToast(`${cerrado.con_fecha ? 'Sprint cerrado' : 'Lista cerrada'} — se generó su reporte`);
         })
         .catch((e) => get().showToast(mensajeDeError(e), 'danger'));
       return;

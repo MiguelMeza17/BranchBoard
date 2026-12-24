@@ -76,7 +76,7 @@ fn commit_de_fila(f: &Row<'_>) -> rusqlite::Result<Commit> {
 /// reemplaza (la copia siempre refleja lo último leído de Unity VC).
 pub fn guardar(c: &Connection, commit: &Commit) -> Resultado<()> {
     if commit.hash.trim().is_empty() {
-        return Err(Error::Validacion("El check-in no tiene changeset".into()));
+        return Err(Error::Validacion("El envío no tiene número".into()));
     }
     c.execute(
         &format!(

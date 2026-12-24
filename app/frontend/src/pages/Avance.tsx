@@ -50,7 +50,7 @@ export function Avance() {
     <div>
       <PageHeader
         title="Avance"
-        desc="¿Vamos bien o mal respecto al tiempo? Curva de tareas restantes del sprint o del backlog."
+        desc="¿Vamos bien o mal respecto al tiempo? Curva de tareas restantes del sprint o de la lista."
         actions={
           sprints.length > 0 ? (
             <div className="flex items-center gap-2">
@@ -73,12 +73,12 @@ export function Avance() {
             >
               {esGeneral && (
                 <option value="" disabled hidden>
-                  Sprint o backlog
+                  Sprint o lista sin fecha
                 </option>
               )}
               {[
                 { titulo: 'Sprints', lista: sprints.filter((sp) => sp.con_fecha) },
-                { titulo: 'Backlogs', lista: sprints.filter((sp) => !sp.con_fecha) },
+                { titulo: 'Tareas sin fecha', lista: sprints.filter((sp) => !sp.con_fecha) },
               ]
                 .filter((g) => g.lista.length > 0)
                 .map((g) => (

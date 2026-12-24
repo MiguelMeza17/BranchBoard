@@ -495,7 +495,7 @@ pub fn clonar_proyecto_en(
 
     al_progresar(ProgresoClonado {
         porcentaje: 10,
-        mensaje: format!("Creando workspace {nombre_wk}…"),
+        mensaje: format!("Creando la carpeta {nombre_wk}…"),
     });
 
     if let Err(e) = Comando::cm()
@@ -802,14 +802,14 @@ pub fn traer_proyecto_en(
     let email = lectura::whoami(estado)?;
     if !carpeta_workspace.is_dir() {
         return Err(Error::Validacion(format!(
-            "No existe la carpeta del workspace: {}",
+            "No existe la carpeta del proyecto: {}",
             carpeta_workspace.display()
         )));
     }
     let cabecera = lectura::rama_actual_workspace(estado, carpeta_workspace)?;
     let repo = RepoUnityVc::desde_especificacion(&cabecera.repositorio).ok_or_else(|| {
         Error::Validacion(
-            "Este workspace no apunta a un repositorio de Unity VC Cloud compatible con BranchBoard."
+            "Esta carpeta no apunta a un repositorio de Unity VC Cloud compatible con BranchBoard."
                 .into(),
         )
     })?;

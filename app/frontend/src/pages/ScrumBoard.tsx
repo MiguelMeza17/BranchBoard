@@ -378,7 +378,7 @@ export function ScrumBoard() {
     // otra columna pide confirmar el salto; al confirmarlo sigue el flujo normal (avanzarA).
     if (tarea.estado === 'por hacer' && !tarea.asignado_a) {
       if (to === 'terminada' && !esLiderOAdmin(user.rol)) {
-        showToast('No puedes mergear directo a dev — manda la tarea a revisión', 'danger');
+        showToast('No puedes unir directo a dev — manda la tarea a revisión', 'danger');
         return;
       }
       setSalto({ id, to });
@@ -417,7 +417,7 @@ export function ScrumBoard() {
 
     // Desarrollador/Tester no pueden mandar a "terminada" directo — solo vía revisión
     if (to === 'terminada' && !esLiderOAdmin(user.rol)) {
-      showToast('No puedes mergear directo a dev — manda la tarea a revisión', 'danger');
+      showToast('No puedes unir directo a dev — manda la tarea a revisión', 'danger');
       return;
     }
 
@@ -472,7 +472,7 @@ export function ScrumBoard() {
             className="btn-primary btn-sm"
             onClick={() => puedeAvanzar(t.id, 'terminada') && setPendingMove({ id: t.id, to: 'terminada' })}
           >
-            <Icono nombre="check" className="h-3.5 w-3.5" sinColor /> Terminar (mergear a dev)
+            <Icono nombre="check" className="h-3.5 w-3.5" sinColor /> Terminar (unir a dev)
           </button>
         )}
       </div>
@@ -629,9 +629,9 @@ export function ScrumBoard() {
                 else params.delete('sprint');
                 setParams(params);
               }}
-              title="Ver solo las tareas de un sprint o backlog"
+              title="Ver solo las tareas de un sprint o una lista sin fecha"
             >
-              <option value="">Todos los sprints y backlogs</option>
+              <option value="">Todos los sprints y listas</option>
               {sprints.some((sp) => sp.con_fecha) && (
                 <optgroup label="Sprints">
                   {sprints
@@ -645,7 +645,7 @@ export function ScrumBoard() {
                 </optgroup>
               )}
               {sprints.some((sp) => !sp.con_fecha) && (
-                <optgroup label="Backlogs">
+                <optgroup label="Tareas sin fecha">
                   {sprints
                     .filter((sp) => !sp.con_fecha)
                     .map((sp) => (
@@ -810,7 +810,7 @@ export function ScrumBoard() {
         justificacionLabel="Motivo de la reapertura"
         description={
           <>
-            La tarea ya se mergeó a dev y volverá a "en revisión". Se avisará a Líderes y Administradores.{' '}
+            La tarea ya se unió a dev y volverá a "en revisión". Se avisará a Líderes y Administradores.{' '}
             <span className="font-semibold text-text">
               Reaperturas: {tareasAll.find((t) => t.id === reabrirId)?.reaperturas ?? 0}/{LIMITE_REAPERTURAS}
             </span>
@@ -828,7 +828,7 @@ export function ScrumBoard() {
         onConfirm={() => {
           if (tomarId) {
             tomarTarea(tomarId, user.email);
-            showToast('Rama creada y workspace cambiado — ¡listo para trabajar!');
+            showToast('Rama creada y tu carpeta ya está en ella — ¡listo para trabajar!');
           }
           setMostrarTomarModal(false);
           setTomarId(null);
@@ -837,7 +837,7 @@ export function ScrumBoard() {
         tone="primary"
         palabra="asignar"
         confirmLabel="Tomar y crear rama"
-        description={'Al tomar la tarea, el backend crea su rama en Unity Version Control y hace el auto-switch de tu workspace. Podrás abrirla en Unity desde la pantalla de éxito.'}
+        description={'Al tomar la tarea se crea su rama y tu carpeta del proyecto pasa a ella. Podrás abrirla en Unity desde la pantalla de éxito.'}
       />
 
       {/* Nueva tarea — en la raíz crea una tarea raíz; dentro de una carpeta, una subtarea de ella */}

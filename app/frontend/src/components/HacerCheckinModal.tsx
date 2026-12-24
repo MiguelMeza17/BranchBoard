@@ -51,18 +51,18 @@ export function HacerCheckinModal({ tarea, rama, onClose }: { tarea: Tarea; rama
     }
   };
 
-  return createPortal(<Modal open title="Hacer check-in" subtitle={tarea.titulo} size="md"
+  return createPortal(<Modal open title="Enviar cambios" subtitle={tarea.titulo} size="md"
     onClose={() => { if (!ocupado) onClose(); }}
     footer={<>
       <button type="button" className="btn-ghost btn-sm" disabled={ocupado} onClick={onClose}>Cancelar</button>
       <button type="button" className="btn-primary btn-sm"
         disabled={ocupado || consultando || !enRama || n === 0 || !titulo.trim() || !!errorConsulta}
-        onClick={() => void confirmar()}>{ocupado ? 'Guardando…' : 'Hacer check-in'}</button>
+        onClick={() => void confirmar()}>{ocupado ? 'Guardando…' : 'Enviar cambios'}</button>
     </>}>
     <div className="space-y-3 text-sm">
       <p className="break-all font-mono text-[11px] text-muted">{rama}</p>
       <p className="text-muted">{consultando ? 'Consultando cambios…' : `${n} ${n === 1 ? 'archivo pendiente' : 'archivos pendientes'}`}</p>
-      {!consultando && !enRama && <p role="alert" className="text-warn">Esta rama no está abierta en tu workspace. Ábrela en Unity antes de hacer check-in.</p>}
+      {!consultando && !enRama && <p role="alert" className="text-warn">Esta rama no está abierta en tu carpeta del proyecto. Ábrela en Unity antes de enviar cambios.</p>}
       {errorConsulta && <p role="alert" className="text-warn">{errorConsulta}</p>}
       <ArchivosPendientes archivos={archivos} />
       <label className="block"><span className="mb-1 block text-xs text-faint">Título</span>
