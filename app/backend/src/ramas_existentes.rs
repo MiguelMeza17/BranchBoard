@@ -10,7 +10,9 @@
 //!   [`MAX_NIVELES`].
 //! - **Terminada** si la rama ya se unió (merge) a su rama padre y no tiene trabajo
 //!   después: su último check-in es el que se unió y nadie tiene en esta PC cambios
-//!   sin check-in en ella. Si no, **En producción**.
+//!   sin check-in en ella. Si no, **En producción**. Una rama sin check-ins propios nunca
+//!   está terminada: Unity VC guarda los merges de las ramas borradas, y uno viejo puede
+//!   ser de otra rama con el mismo nombre.
 //! - Una tarea importada terminada se **reactiva** (vuelve a En producción) cuando
 //!   aparece trabajo después de su último merge: check-ins nuevos o cambios sin
 //!   check-in en el workspace. Viaja como `reactivar_rama_importada`.
@@ -84,7 +86,8 @@ impl Historial {
         let Some(&unido) = self.merges.get(&(k.clone(), clave(&padre_de(ruta)))) else {
             return false;
         };
-        self.cabezas.get(&k).map_or(true, |&cabeza| cabeza <= unido)
+        // Sin check-ins propios no pudo unirse: ese merge es de una rama borrada con el mismo nombre.
+        self.cabezas.get(&k).is_some_and(|&cabeza| cabeza <= unido)
     }
 }
 
@@ -641,6 +644,27 @@ mod tests {
         assert!(!h.terminada(rama));
         // Sin merge a su padre, nunca.
         assert!(!h.terminada("/main/dev/SinUnir"));
+    }
+
+    #[test]
+    fn una_rama_nueva_no_hereda_el_merge_de_una_borrada_con_el_mismo_nombre() {
+        // `etapa1` se unió con el cs 86 y se borró; después se crea `Etapa1`, vacía.
+        let nueva = "/main/dev/Correcciones/Etapa1";
+        let mut h = Historial {
+            merges: interpretar_merges(
+                "merge|br:/main/dev/Correcciones/etapa1|86|br:/main/dev/Correcciones\n",
+            ),
+            cabezas: interpretar_cabezas("/main/dev/Correcciones|127\n"),
+            con_pendientes: None,
+        };
+        assert!(!h.terminada(nueva));
+        // Con su primer check-in tampoco.
+        h.cabezas.insert(clave(nueva), 130);
+        assert!(!h.terminada(nueva));
+        // Al unirse de verdad, sí.
+        h.merges
+            .insert((clave(nueva), clave(&padre_de(nueva))), 130);
+        assert!(h.terminada(nueva));
     }
 
     #[test]
