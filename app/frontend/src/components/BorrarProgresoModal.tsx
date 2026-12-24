@@ -32,13 +32,13 @@ export function BorrarProgresoModal({ tareaId, onClose }: { tareaId: string | nu
           </p>
           <ul className="list-disc space-y-0.5 pl-5 text-muted">
             <li>
-              {nCommits} {nCommits === 1 ? 'commit' : 'commits'}
+              {nCommits} {nCommits === 1 ? 'envío' : 'envíos'}
               {conProgreso.length > 1 || (conProgreso[0] && conProgreso[0] !== tareaId)
                 ? ` (en ${conProgreso.join(', ')})`
                 : ''}
             </li>
             {nPrestados > 0 && <li>{nPrestados} cambios prestados sin devolver</li>}
-            <li>Los cambios sin check-in de su rama</li>
+            <li>Los cambios sin enviar de su rama</li>
           </ul>
           <p className="text-muted">La tarea sigue tomada por la misma persona, con su rama, pero vacía.</p>
         </div>

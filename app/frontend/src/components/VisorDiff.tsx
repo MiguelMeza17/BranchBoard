@@ -39,7 +39,7 @@ export function VisorDiff({ tareaId, hash }: { tareaId: string; hash?: string })
 
   const error = errorLista ?? errorArchivo;
   return (
-    <section aria-label={hash ? `Diferencias del check-in ${hash}` : 'Diferencias de la rama'} className="min-w-0 space-y-2">
+    <section aria-label={hash ? `Diferencias del envío ${hash}` : 'Diferencias de la rama'} className="min-w-0 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-text">{hash ? `Diferencias · cs:${hash}` : 'Diferencias de la rama'}</h3>
         <button type="button" className="btn-ghost btn-sm" onClick={() => setIntento((n) => n + 1)}>Recargar</button>

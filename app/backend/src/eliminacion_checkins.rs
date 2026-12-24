@@ -41,7 +41,7 @@ pub fn preparar(
         .parse::<i64>()
         .ok()
         .filter(|n| *n > 0)
-        .ok_or_else(|| Error::Validacion("El número de check-in no es válido".into()))?;
+        .ok_or_else(|| Error::Validacion("El número de envío no es válido".into()))?;
     let tarea = tareas::obtener(c, tarea_id)?;
     if tarea.eliminada {
         return Err(Error::Validacion("La tarea está en la Papelera".into()));
@@ -50,21 +50,21 @@ pub fn preparar(
         .rama_asociada
         .filter(|r| r.starts_with("/main/dev/"))
         .ok_or_else(|| {
-            Error::Validacion("Solo se pueden eliminar check-ins de una rama de tarea".into())
+            Error::Validacion("Solo se pueden eliminar envíos de una rama de tarea".into())
         })?;
     let lista = repo.listar(&rama)?;
     let cs = lista
         .iter()
         .find(|cs| cs.changeset_id == changeset)
         .ok_or_else(|| {
-            Error::Validacion("El check-in ya no existe en esta rama. Actualiza la lista.".into())
+            Error::Validacion("El envío ya no existe en esta rama. Actualiza la lista.".into())
         })?;
     if !rol.es_lider_o_admin() && normalizar_email(&cs.owner) != normalizar_email(usuario) {
         return Err(Error::SinPermiso);
     }
     if lista.iter().map(|cs| cs.changeset_id).max() != Some(changeset) {
         return Err(Error::Validacion(
-            "Primero elimina los check-ins posteriores de esta rama".into(),
+            "Primero elimina los envíos posteriores de esta rama".into(),
         ));
     }
     repo.comprobar_borrable(&rama, changeset)?;

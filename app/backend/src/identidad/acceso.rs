@@ -238,7 +238,7 @@ fn configurar(carpeta: &Path, repo: &RepoUnityVc, email: &str, hoy: &str) -> Res
 /// Mensaje si el workspace no es de Unity VC Cloud.
 pub fn error_repo_no_cloud(especificacion: &str) -> Error {
     Error::Validacion(format!(
-        "El workspace no es de Unity Version Control Cloud ({especificacion}); BranchBoard trabaja con repositorios de Unity Cloud"
+        "La carpeta no es de Unity Version Control Cloud ({especificacion}); BranchBoard trabaja con repositorios de Unity Cloud"
     ))
 }
 

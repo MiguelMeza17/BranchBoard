@@ -87,7 +87,7 @@ pub fn rama_actual_workspace(estado: &AppState, carpeta: &Path) -> Resultado<Est
         .exigir_exito(estado)?;
     interpretar_cabecera(&texto).ok_or_else(|| {
         Error::Cm(format!(
-            "No se pudo leer en qué rama está el workspace {}",
+            "No se pudo leer en qué rama está la carpeta {}",
             carpeta.display()
         ))
     })

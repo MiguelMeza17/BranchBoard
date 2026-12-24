@@ -48,17 +48,17 @@ export function motivoNoDescartarPendientes(actor: Usuario, tarea: Tarea, tareas
   if (!esLiderOAdmin(actor.rol) && duena.asignado_a?.trim().toLowerCase() !== actor.email.trim().toLowerCase()) {
     return 'Solo la persona responsable de esta rama, un líder o un administrador pueden descartar sus cambios locales';
   }
-  if (ramaWorkspace?.toLowerCase() !== duena.rama_asociada.toLowerCase()) return 'Solo puedes descartar cambios del workspace abierto en esta rama';
+  if (ramaWorkspace?.toLowerCase() !== duena.rama_asociada.toLowerCase()) return 'Solo puedes descartar cambios si tu carpeta del proyecto está en esta rama';
   return undefined;
 }
 export function motivoNoEliminarCheckin(actor: Usuario, commit: Commit, lista: Commit[], tarea: Tarea): string | undefined {
   if (tarea.eliminada) return 'La tarea está en la Papelera';
   if (!esLiderOAdmin(actor.rol) && commit.autor.trim().toLowerCase() !== actor.email.trim().toLowerCase()) {
-    return 'Solo el autor del check-in, un administrador o un líder pueden eliminarlo';
+    return 'Solo el autor del envío, un administrador o un líder pueden eliminarlo';
   }
-  if (!/^[1-9]\d*$/.test(commit.hash)) return 'El número de check-in no es válido';
+  if (!/^[1-9]\d*$/.test(commit.hash)) return 'El número de envío no es válido';
   if (lista.some(c => c.tarea_id === commit.tarea_id && /^[1-9]\d*$/.test(c.hash) && BigInt(c.hash) > BigInt(commit.hash))) {
-    return 'Primero elimina los check-ins posteriores de esta rama';
+    return 'Primero elimina los envíos posteriores de esta rama';
   }
   return undefined;
 }

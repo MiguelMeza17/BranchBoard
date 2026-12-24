@@ -135,7 +135,7 @@ export function CambiosTraidos({ tarea }: { tarea: Tarea }) {
                 <span>
                   {c.hash ? (
                     <>
-                      Commit <span className="font-mono text-text">{c.hash}</span>
+                      Envío <span className="font-mono text-text">{c.hash}</span>
                       {commit && <> — {commit.mensaje}</>}
                     </>
                   ) : (
@@ -207,12 +207,12 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
   const motivoNoCheckin = !rama ? 'Esta tarea no tiene rama'
     : enEspera || conHijos ? 'Esta rama tiene subtareas: crea una rama desde sus cambios en espera'
     : tarea.estado === 'terminada' ? 'La tarea ya está terminada'
-    : enTauri() && tarea.asignado_a?.toLowerCase() !== correo.toLowerCase() ? 'Solo la persona responsable puede hacer check-in'
-    : enTauri() && ramaActual?.toLowerCase() !== rama.toLowerCase() ? 'Abre esta rama en tu workspace antes de hacer check-in'
+    : enTauri() && tarea.asignado_a?.toLowerCase() !== correo.toLowerCase() ? 'Solo la persona responsable puede enviar cambios'
+    : enTauri() && ramaActual?.toLowerCase() !== rama.toLowerCase() ? 'Abre esta rama en tu carpeta del proyecto antes de enviar cambios'
     : sinCheckin === 0 ? 'No hay cambios locales pendientes en esta rama'
     : undefined;
   const motivoNoTraer = enEspera
-    ? 'No se puede traer cambios: esta tarea todavía tiene cambios sin guardar (sin check-in)'
+    ? 'No se puede traer cambios: esta tarea todavía tiene cambios sin enviar'
     : rama && !estadoPermite
       ? tarea.estado === 'en revisión'
         ? 'En revisión solo el Líder o el Administrador pueden traer cambios'
@@ -238,7 +238,7 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
       <EliminarTareaBoton tarea={tarea} onEliminada={onCerrar} />
       <button type="button" className="btn-outline btn-sm" disabled={!!motivoNoCheckin || checkinEnCurso}
         title={motivoNoCheckin} onClick={() => setCheckin(true)}>
-        ⇡ Hacer check-in
+        ⇡ Enviar cambios
       </button>
       {/* "En espera" tiene cambios sin guardar (aún no hay check-in): traerle cambios encima no se permite. */}
       <button
@@ -268,7 +268,7 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
         <Modal
           open
           onClose={() => setAvisoCheckin(false)}
-          title="Primero haz check-in"
+          title="Primero envía tus cambios"
           subtitle={`${rama} (${tarea.id})`}
           size="sm"
           footer={
@@ -291,8 +291,8 @@ export function AccionesRama({ tarea, onCerrar }: { tarea: Tarea; onCerrar: () =
           }
         >
           <p className="text-sm leading-relaxed text-text">
-            Esta rama tiene <span className="font-semibold text-amber-300">{sinCheckin} {sinCheckin === 1 ? 'cambio' : 'cambios'} sin check-in</span>.
-            Haz el check-in antes de traer cambios: así tu trabajo queda guardado aparte y lo que traigas
+            Esta rama tiene <span className="font-semibold text-amber-300">{sinCheckin} {sinCheckin === 1 ? 'cambio' : 'cambios'} sin enviar</span>.
+            Envía tus cambios antes de traer otros: así tu trabajo queda guardado aparte y lo que traigas
             no se mezcla con él.
           </p>
         </Modal>
@@ -466,7 +466,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
               : eleccion.entrante
                 ? `Unir todos los cambios entrantes (${totalEntrantes})`
                 : eleccion.hash
-                ? `Traer commit ${eleccion.hash} de ${eleccion.tarea.id}`
+                ? `Traer envío ${eleccion.hash} de ${eleccion.tarea.id}`
                 : `Traer todo de ${eleccion.tarea.id}`}
           </button>
         </div>
@@ -487,7 +487,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
           onSiguiente={verCommit.idx > 0 ? () => setVerCommit({ ...verCommit, idx: verCommit.idx - 1 }) : undefined}
         />
       )}
-      <input className="input mb-3" placeholder="Buscar rama o check-in…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+      <input className="input mb-3" placeholder="Buscar rama o envío…" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
 
       {elegida?.estado === 'en revisión' && (
         <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
@@ -512,7 +512,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
             </div>
             <p className="mb-2 text-[11px] text-sky-200/80">
               Son de subtareas de {tarea.id} cuyos cambios ya están en <span className="font-mono">{rama}</span>,
-              pero tu workspace todavía no los tiene. Ya son de esta rama: no es un préstamo y no hay que devolverlos.
+              pero tu carpeta del proyecto todavía no los tiene. Ya son de esta rama: no es un préstamo y no hay que devolverlos.
               Unirlos es opcional y se unen <b>todos juntos</b>: Unity VC no permite unir una subtarea sola.
             </p>
             <div className="space-y-1.5">
@@ -532,7 +532,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
                       <span className="block truncate text-text">{h.titulo}</span>
                       <span className="block truncate text-[11px] text-faint">
                         <span className={h.estado !== 'terminada' ? 'text-amber-300' : ''}>{estadoEntrante(h)}</span> · {n}{' '}
-                        {n === 1 ? 'check-in' : 'check-ins'} ·{' '}
+                        {n === 1 ? 'envío' : 'envíos'} ·{' '}
                         desde <span className="font-mono">{h.rama_asociada}</span>
                       </span>
                     </span>
@@ -541,7 +541,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
               })}
               {entrantesRama.otros > 0 && (
                 <div className="rounded-lg border border-sky-500/20 px-3 py-1.5 text-[11px] text-muted">
-                  + {entrantesRama.otros === 1 ? '1 changeset' : `${entrantesRama.otros} changesets`} que no viene
+                  + {entrantesRama.otros === 1 ? '1 envío' : `${entrantesRama.otros} envíos`} que no viene
                   {entrantesRama.otros === 1 ? '' : 'n'} de una subtarea de BranchBoard. También llega
                   {entrantesRama.otros === 1 ? '' : 'n'} al unir.
                 </div>
@@ -569,7 +569,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
           {enRevision.length ? <div className="space-y-1.5">{enRevision.map(fila)}</div> : <div className="text-xs text-faint">Ninguna.</div>}
         </div>
         <div>
-          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-faint">En producción (en curso, con commits)</div>
+          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-faint">En producción (en curso, con envíos)</div>
           {enProduccion.length ? <div className="space-y-1.5">{enProduccion.map(fila)}</div> : <div className="text-xs text-faint">Ninguna.</div>}
         </div>
       </div>

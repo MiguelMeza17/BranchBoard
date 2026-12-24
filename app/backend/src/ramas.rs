@@ -128,7 +128,7 @@ pub fn validar_destino_checkin(rama: &str) -> Resultado<()> {
     let rama = rama.trim().trim_end_matches('/');
     if rama.eq_ignore_ascii_case(RAMA_MAIN) || rama.eq_ignore_ascii_case(RAMA_DEV) {
         return Err(Error::Validacion(format!(
-            "No se puede hacer check-in directo a {rama}: los cambios entran a dev solo por el merge de una tarea revisada"
+            "No se pueden enviar cambios directo a {rama}: los cambios entran a dev solo al unir una tarea revisada"
         )));
     }
     Ok(())
@@ -246,7 +246,7 @@ pub fn cambiar_a_rama(estado: &AppState, carpeta: &Path, rama: &str) -> Resultad
     let pendientes = cambios_pendientes(estado, carpeta)?;
     if !pendientes.is_empty() {
         return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin check-in en esta rama. Haz check-in o deshazlos antes de cambiar de rama",
+            "Tienes {} cambio(s) sin enviar en esta rama. Envíalos o deshazlos antes de cambiar de rama",
             pendientes.len()
         )));
     }
@@ -258,7 +258,7 @@ pub fn cambiar_a_rama(estado: &AppState, carpeta: &Path, rama: &str) -> Resultad
     let ahora = rama_actual_workspace(estado, carpeta)?;
     if ahora.rama != rama {
         return Err(Error::Cm(format!(
-            "El workspace quedó en {} en vez de {rama}",
+            "Tu carpeta quedó en {} en vez de {rama}",
             ahora.rama
         )));
     }
@@ -274,13 +274,13 @@ pub fn cambiar_a_changeset(
 ) -> Resultado<EstadoWorkspace> {
     if changeset <= 0 {
         return Err(Error::Validacion(
-            "El número de changeset debe ser positivo".into(),
+            "El número de envío debe ser positivo".into(),
         ));
     }
     let pendientes = cambios_pendientes(estado, carpeta)?;
     if !pendientes.is_empty() {
         return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin check-in en esta rama. Haz check-in o deshazlos antes de abrir ese changeset",
+            "Tienes {} cambio(s) sin enviar en esta rama. Envíalos o deshazlos antes de abrir ese envío",
             pendientes.len()
         )));
     }
@@ -291,7 +291,7 @@ pub fn cambiar_a_changeset(
     let ahora = rama_actual_workspace(estado, carpeta)?;
     if ahora.changeset != Some(changeset) {
         return Err(Error::Cm(format!(
-            "El workspace quedó en cs:{:?} en vez de cs:{changeset}",
+            "Tu carpeta quedó en cs:{:?} en vez de cs:{changeset}",
             ahora.changeset
         )));
     }
@@ -323,7 +323,7 @@ pub fn cambiar_a_rama_llevando_cambios(
     let ahora = rama_actual_workspace(estado, carpeta)?;
     if !ahora.rama.eq_ignore_ascii_case(rama) {
         return Err(Error::Cm(format!(
-            "El workspace quedó en {} en vez de {rama}",
+            "Tu carpeta quedó en {} en vez de {rama}",
             ahora.rama
         )));
     }
@@ -569,7 +569,7 @@ fn interpretar_pendientes_xml(
                 Ok(Vec::new())
             } else {
                 Err(Error::Cm(
-                    "Unity VC no devolvió un estado completo del workspace".into(),
+                    "Unity VC no devolvió un estado completo de la carpeta".into(),
                 ))
             };
         }
@@ -668,14 +668,14 @@ pub fn hacer_checkin_workspace(
     let actual = rama_actual_workspace(estado, carpeta)?;
     if !actual.rama.eq_ignore_ascii_case(rama_esperada) {
         return Err(Error::Validacion(format!(
-            "Tu workspace está en la rama {}, pero esta tarea es de la rama {rama_esperada} — cambia de rama antes de continuar",
+            "Tu carpeta del proyecto está en la rama {}, pero esta tarea es de la rama {rama_esperada} — cambia de rama antes de continuar",
             actual.rama
         )));
     }
     let pendientes = cambios_pendientes(estado, carpeta)?;
     if pendientes.is_empty() {
         return Err(Error::Validacion(
-            "No hay cambios pendientes para hacer check-in".into(),
+            "No hay cambios pendientes para enviar".into(),
         ));
     }
     Comando::cm()
@@ -729,14 +729,14 @@ fn exigir_workspace_limpio_en_rama(
     let actual = rama_actual_workspace(estado, workspace)?;
     if !actual.rama.eq_ignore_ascii_case(rama_esperada) {
         return Err(Error::Validacion(format!(
-            "Tu workspace está en la rama {}, pero esta tarea es de la rama {rama_esperada} — cambia de rama antes de continuar",
+            "Tu carpeta del proyecto está en la rama {}, pero esta tarea es de la rama {rama_esperada} — cambia de rama antes de continuar",
             actual.rama
         )));
     }
     let pendientes = cambios_pendientes(estado, workspace)?;
     if !pendientes.is_empty() {
         return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin check-in en esta rama. Haz check-in antes de {accion}",
+            "Tienes {} cambio(s) sin enviar en esta rama. Envíalos antes de {accion}",
             pendientes.len()
         )));
     }
@@ -835,7 +835,7 @@ pub fn traer_cambios_workspace(
     let pares = changesets_de_rama_cm(estado, repo_cm, rama_origen)?;
     if pares.is_empty() {
         return Err(Error::Validacion(
-            "La tarea origen todavía no tiene check-ins para traer".into(),
+            "La tarea origen todavía no tiene envíos para traer".into(),
         ));
     }
 
@@ -843,7 +843,7 @@ pub fn traer_cambios_workspace(
         Some(cs) => {
             if !pares.iter().any(|(id, _)| *id == cs) {
                 return Err(Error::NoEncontrado(format!(
-                    "el changeset cs:{cs} en la rama {rama_origen}"
+                    "el envío cs:{cs} en la rama {rama_origen}"
                 )));
             }
             (cs, None)
@@ -904,7 +904,7 @@ pub fn traer_cambios_workspace(
 
     let cs_merge = rama_actual_workspace(estado, workspace)?
         .changeset
-        .ok_or_else(|| Error::Interno("No se pudo leer el changeset del merge".into()))?;
+        .ok_or_else(|| Error::Interno("No se pudo leer el envío de la unión".into()))?;
     let diff = Comando::cm()
         .args([
             "diff",
@@ -1071,7 +1071,7 @@ pub fn eliminar_cambios_ajenos_workspace(
     let actual = rama_actual_workspace(estado, workspace)?;
     if !actual.rama.eq_ignore_ascii_case(rama_destino) {
         return Err(Error::Validacion(format!(
-            "Tu workspace está en la rama {}, pero esta tarea es de la rama {rama_destino} — cambia de rama antes de continuar",
+            "Tu carpeta del proyecto está en la rama {}, pero esta tarea es de la rama {rama_destino} — cambia de rama antes de continuar",
             actual.rama
         )));
     }
@@ -1244,8 +1244,16 @@ fn parsear_ultimo_merge(salida: &str, rama_padre: &str) -> Option<i64> {
         .max()
 }
 
-/// Cerrada = se unió a su padre, después no tuvo check-ins (`cabeza` es su último changeset, si
-/// se sabe) y no tiene cambios sin check-in en el workspace de esta PC.
+/// Cerrada = se unió a su padre, después no tuvo check-ins y no tiene cambios sin check-in en el
+/// workspace de esta PC.
+///
+/// `cabeza` es el changeset en el que está parada la rama: su último check-in o, si está vacía, aquel
+/// del que nació; `None` solo si la rama ya no está. Unity VC conserva los merges de las ramas quitadas:
+/// una rama nueva y vacía con el nombre de otra ya unida nace **después** de ese merge, así que su cabeza
+/// es mayor y no está cerrada (`Etapa1` en VirusTF: merge del cs 86, nacida del 127).
+///
+/// **Única regla**: la usan el cierre por detección (#104) y las ramas importadas (#283). Con dos copias
+/// distintas, una reabría la tarea y la otra la cerraba en cada vuelta.
 pub fn cerrada_sin_trabajo_despues(
     ultimo_merge: Option<i64>,
     cabeza: Option<i64>,
@@ -1315,12 +1323,12 @@ pub fn trasladar_cambios_workspace(
     if !(rama_origen.eq_ignore_ascii_case(RAMA_MAIN) || rama_origen.eq_ignore_ascii_case(RAMA_DEV))
     {
         return Err(Error::Validacion(format!(
-            "Solo se trasladan check-ins directos de {RAMA_MAIN} o {RAMA_DEV}, no de {rama_origen}"
+            "Solo se trasladan envíos directos de {RAMA_MAIN} o {RAMA_DEV}, no de {rama_origen}"
         )));
     }
     validar_destino_checkin(rama_tarea)?;
     if changesets.is_empty() {
-        return Err(Error::Validacion("No hay changesets que trasladar".into()));
+        return Err(Error::Validacion("No hay envíos que trasladar".into()));
     }
     let mut orden: Vec<i64> = changesets.to_vec();
     orden.sort_unstable();
@@ -1329,7 +1337,7 @@ pub fn trasladar_cambios_workspace(
     let pendientes = cambios_pendientes(estado, workspace)?;
     if !pendientes.is_empty() {
         return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin check-in. Haz check-in o deshazlos antes de trasladar los cambios",
+            "Tienes {} cambio(s) sin enviar. Envíalos o deshazlos antes de trasladar los cambios",
             pendientes.len()
         )));
     }
@@ -1945,7 +1953,14 @@ mod tests {
             !cerrada_sin_trabajo_despues(None, Some(121), false),
             "nunca se unió"
         );
-        assert!(cerrada_sin_trabajo_despues(Some(121), None, false));
+        assert!(
+            cerrada_sin_trabajo_despues(Some(120), None, false),
+            "unida y ya no está"
+        );
+        assert!(
+            !cerrada_sin_trabajo_despues(Some(86), Some(127), false),
+            "vacía, con el nombre de otra ya unida"
+        );
     }
 
     #[test]

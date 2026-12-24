@@ -226,7 +226,7 @@ export function AccesoProyecto() {
             proyectosServidor={proyectosServidor}
             onListo={(ws) => {
               setWorkspaces([...workspaces.filter((w) => w.repo !== ws.repo), ws]);
-              showToast(`Workspace ${ws.nombre} clonado en ${ws.ruta}`);
+              showToast(`Proyecto ${ws.nombre} clonado en ${ws.ruta}`);
               setPaso('workspaces');
             }}
           />
@@ -373,7 +373,7 @@ function AvisoInstalarCm({
     <div className="flex flex-col gap-2 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3">
       <div className="text-sm font-medium text-text">Unity Version Control (cm) no está instalado</div>
       <div className="text-xs text-muted">
-        Se necesita para iniciar sesión y sincronizar workspaces en este equipo (incluye Gluon para subtareas simples).
+        Se necesita para iniciar sesión y sincronizar las carpetas en este equipo (incluye Gluon para subtareas simples).
       </div>
       <button
         type="button"
@@ -756,7 +756,7 @@ function PasoWorkspaces({
   return (
     <>
       <div>
-        <h2 className="text-base font-semibold text-text">Tus workspaces de Unity VC</h2>
+        <h2 className="text-base font-semibold text-text">Tus carpetas de Unity VC</h2>
         <p className="mt-1 text-sm text-muted">
           Detectados con <code className="font-mono text-xs">cm workspace list</code> en este equipo.
         </p>
@@ -815,14 +815,14 @@ function PasoWorkspaces({
           ))}
           {!enTauri() && (
             <button className="btn-ghost btn-sm self-start text-faint" onClick={onVaciar}>
-              Demo: simular que no hay workspaces
+              Demo: simular que no hay carpetas
             </button>
           )}
         </div>
       ) : (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-4 py-6 text-center">
           <p className="text-sm text-muted">
-            No tienes ningún workspace de Unity VC en este equipo todavía. Si no tienes Unity VC instalado, instálalo
+            No tienes ninguna carpeta de Unity VC en este equipo todavía. Si no tienes Unity VC instalado, instálalo
             primero; luego puedes clonar el proyecto desde aquí.
           </p>
           <button className="btn-primary btn-sm" onClick={onClonar}>
@@ -896,7 +896,7 @@ export function PasoClonar({
     if (!repoElegido || !carpeta.trim() || !nombreValido) return;
     setErrorClon(null);
     setProgreso(5);
-    setEstadoProgreso('Preparando workspace…');
+    setEstadoProgreso('Preparando la carpeta…');
     const dejar = await api.alProgresoClonado((ev) => {
       setProgreso(ev.porcentaje);
       setEstadoProgreso(ev.mensaje);

@@ -94,5 +94,5 @@ export function ramaDeTarea(t: Tarea, tareas: Tarea[]): string | null {
 }
 
 export function palabraCambios(n: number): string {
-  return n === 1 ? 'commit' : 'commits';
+  return n === 1 ? 'envío' : 'envíos';
 }

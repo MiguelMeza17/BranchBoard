@@ -213,7 +213,7 @@ export function CategoriaScrum() {
     // Desde "Sin asignar" solo se pasa a "Por hacer"; forzar otra columna pide confirmación.
     if (tarea.estado === 'por hacer' && !tarea.asignado_a) {
       if (to === 'terminada' && !esLiderOAdmin(user.rol)) {
-        showToast('No puedes mergear directo a dev — manda la tarea a revisión', 'danger');
+        showToast('No puedes unir directo a dev — manda la tarea a revisión', 'danger');
         return;
       }
       setSalto({ id, to });
@@ -250,7 +250,7 @@ export function CategoriaScrum() {
     }
 
     if (to === 'terminada' && !esLiderOAdmin(user.rol)) {
-      showToast('No puedes mergear directo a dev — manda la tarea a revisión', 'danger');
+      showToast('No puedes unir directo a dev — manda la tarea a revisión', 'danger');
       return;
     }
 
@@ -363,7 +363,7 @@ export function CategoriaScrum() {
                               className="btn-primary btn-sm"
                               onClick={() => puedeAvanzar(t.id, 'terminada') && setPendingMove({ id: t.id, to: 'terminada' })}
                             >
-                              <Icono nombre="check" className="h-3.5 w-3.5" sinColor /> Terminar (mergear a dev)
+                              <Icono nombre="check" className="h-3.5 w-3.5" sinColor /> Terminar (unir a dev)
                             </button>
                           )}
                         </div>
@@ -454,7 +454,7 @@ export function CategoriaScrum() {
         justificacionLabel="Motivo de la reapertura"
         description={
           <>
-            La tarea ya se mergeó a dev y volverá a "en revisión". Se avisará a Líderes y Administradores.{' '}
+            La tarea ya se unió a dev y volverá a "en revisión". Se avisará a Líderes y Administradores.{' '}
             <span className="font-semibold text-text">
               Reaperturas: {tareasAll.find((t) => t.id === reabrirId)?.reaperturas ?? 0}/{LIMITE_REAPERTURAS}
             </span>
@@ -472,7 +472,7 @@ export function CategoriaScrum() {
         onConfirm={() => {
           if (tomarId) {
             tomarTarea(tomarId, user.email);
-            showToast('Rama creada y workspace cambiado — ¡listo para trabajar!');
+            showToast('Rama creada y tu carpeta ya está en ella — ¡listo para trabajar!');
           }
           setMostrarTomarModal(false);
           setTomarId(null);
@@ -481,7 +481,7 @@ export function CategoriaScrum() {
         tone="primary"
         palabra="asignar"
         confirmLabel="Tomar y crear rama"
-        description={'Al tomar la tarea, el backend crea su rama en Unity Version Control y hace el auto-switch de tu workspace.'}
+        description={'Al tomar la tarea se crea su rama y tu carpeta del proyecto pasa a ella.'}
       />
 
       {/* Nueva tarea — individual y ya con el tipo fijo en esta categoría */}

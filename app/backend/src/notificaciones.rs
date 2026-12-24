@@ -381,9 +381,9 @@ pub fn evaluar_inactividad(
         }
 
         let accion = if t.estado == EstadoTarea::PorHacer {
-            "empezar a trabajarla y subir tu primer check-in"
+            "empezar a trabajarla y hacer tu primer envío"
         } else {
-            "subir un check-in o actualizar tu avance"
+            "enviar cambios o actualizar tu avance"
         };
         let cuerpo = format!(
             "Llevas {dias} días sin actividad en \"{}\" ({}), recuerda {accion}.",

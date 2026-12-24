@@ -79,7 +79,7 @@ export function AbrirEnUnityModal({ open, onClose }: { open: boolean; onClose: (
       ) : (
         !mias.some((t) => ramaDe(t)?.toLowerCase() === ramaWsLower) && (
           <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2 text-sm">
-            <span className="text-faint">Tu workspace está en</span>
+            <span className="text-faint">Tu carpeta del proyecto está en</span>
             {tareaWs ? (
               <span className="text-text">
                 <span className="font-mono font-semibold">{tareaWs.id}</span> {tareaWs.titulo}
@@ -131,7 +131,7 @@ export function AbrirEnUnityModal({ open, onClose }: { open: boolean; onClose: (
                     <span className="min-w-0 flex-1">
                       {actual && (
                         <span className="block text-[11px] font-semibold text-primary">
-                          Tu workspace está en
+                          Tu carpeta del proyecto está en
                           {commitWs && <span className="ml-1 font-mono font-normal text-faint">@ {commitWs}</span>}
                         </span>
                       )}
@@ -145,7 +145,7 @@ export function AbrirEnUnityModal({ open, onClose }: { open: boolean; onClose: (
                     onClick={() => setDesplegada(abierta ? null : t.id)}
                     disabled={!suyos.length}
                     className="shrink-0 self-stretch rounded-r-lg border-l border-border px-3 text-[11px] text-faint transition enabled:hover:bg-surface-3 enabled:hover:text-text disabled:opacity-50"
-                    title={suyos.length ? 'Ver sus commits' : 'Sin commits'}
+                    title={suyos.length ? 'Ver sus envíos' : 'Sin envíos'}
                   >
                     {suyos.length} {palabraCambios(suyos.length)} {suyos.length ? (abierta ? '▾' : '▸') : ''}
                   </button>

@@ -177,7 +177,7 @@ pub fn datos_sprint(c: &Connection, sprint_id: &str, hoy: &str) -> Resultado<Ava
     let sprint = db_sprints::obtener(c, sprint_id.trim())?;
     if !sprint.con_fecha {
         return Err(Error::Validacion(format!(
-            "{} es un backlog, no un sprint con fecha",
+            "{} es una lista sin fecha, no un sprint con fecha",
             sprint.id
         )));
     }
@@ -371,7 +371,7 @@ pub fn datos_backlog(c: &Connection, backlog_id: &str, hoy: &str) -> Resultado<A
     let backlog = db_sprints::obtener(c, backlog_id.trim())?;
     if backlog.con_fecha {
         return Err(Error::Validacion(format!(
-            "{} es un sprint con fecha, no un backlog",
+            "{} es un sprint con fecha, no una lista sin fecha",
             backlog.id
         )));
     }

@@ -187,10 +187,10 @@ fn parse_changeset_opcional(changeset: Option<&str>) -> Resultado<Option<i64>> {
         .trim();
     let num: i64 = limpio
         .parse()
-        .map_err(|_| Error::Validacion(format!("El changeset \"{raw}\" no es válido")))?;
+        .map_err(|_| Error::Validacion(format!("El envío \"{raw}\" no es válido")))?;
     if num <= 0 {
         return Err(Error::Validacion(
-            "El número de changeset debe ser positivo".into(),
+            "El número de envío debe ser positivo".into(),
         ));
     }
     Ok(Some(num))
@@ -271,7 +271,7 @@ pub fn preparar_apertura(
         let existe_en_copia = de_la_tarea.iter().any(|c| c.hash == cs_txt);
         if !de_la_tarea.is_empty() && !existe_en_copia {
             return Err(Error::Validacion(format!(
-                "El changeset {cs} no pertenece a la tarea {}",
+                "El envío {cs} no pertenece a la tarea {}",
                 tarea.id
             )));
         }

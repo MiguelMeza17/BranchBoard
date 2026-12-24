@@ -59,7 +59,7 @@ export function Revision() {
 
   return (
     <div>
-      <PageHeader title="Revisión" desc="Estado tipo pull-request de las ramas esperando merge." />
+      <PageHeader title="Revisión" desc="Ramas que esperan revisión." />
 
       <div className="card p-3 sm:p-5">
       {/* Tareas grandes */}
@@ -70,7 +70,7 @@ export function Revision() {
           {!puedeActuarGrande && <ReadOnlyTag />}
         </div>
         {grandes.length === 0 ? (
-          <EmptyState icon="revision" title="Nada esperando merge a dev" />
+          <EmptyState icon="revision" title="Nada esperando unirse a dev" />
         ) : (
           <div className="acotado space-y-2 pr-1">
             {grandes.map((t) => (

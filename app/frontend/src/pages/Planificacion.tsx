@@ -90,7 +90,7 @@ export function Planificacion() {
             {/* Cerrar: solo el Administrador. */}
             {esAdmin && !sp.cerrado && (
               <button className="btn-outline btn-sm" onClick={() => cerrarSprint(sp.id)}>
-                {sp.con_fecha ? 'Cerrar sprint' : 'Cerrar backlog'}
+                {sp.con_fecha ? 'Cerrar sprint' : 'Cerrar lista'}
               </button>
             )}
           </div>
@@ -103,12 +103,12 @@ export function Planificacion() {
     <div>
       <PageHeader
         title="Planificación"
-        desc="Sprints (con fecha de inicio y fin) y backlogs (tareas sin fecha). Las tareas se asignan al crearlas o desde aquí, con «Asignar tareas»."
+        desc="Sprints (con fecha de inicio y fin) y listas de tareas sin fecha. Las tareas se asignan al crearlas o desde aquí, con «Asignar tareas»."
         actions={
           puedeGestionar ? (
             <div className="flex items-center gap-2">
               <button className="btn-outline" onClick={() => setCrear('backlog')}>
-                + Nuevo backlog
+                + Nueva lista sin fecha
               </button>
               <button className="btn-primary" onClick={() => setCrear('sprint')}>
                 + Nuevo sprint
@@ -133,11 +133,11 @@ export function Planificacion() {
 
         <section>
           <div className="mb-3 flex items-center gap-2">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-text"><Icono nombre="caja" className="h-4 w-4" /> Backlogs</h2>
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-text"><Icono nombre="caja" className="h-4 w-4" /> Tareas sin fecha</h2>
             <span className="chip border border-border bg-surface-2 text-muted">{sinFecha.length}</span>
           </div>
           {sinFecha.length === 0 ? (
-            <EmptyState icon="caja" title="Todavía no hay backlogs" desc="Un backlog agrupa tareas sin fecha límite, para planificarlas más adelante." />
+            <EmptyState icon="caja" title="Todavía no hay listas sin fecha" desc="Una lista agrupa tareas sin fecha límite, para planificarlas más adelante." />
           ) : (
             <div className="acotado space-y-2 pr-1">{sinFecha.map(fila)}</div>
           )}

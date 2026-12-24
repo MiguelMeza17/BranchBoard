@@ -44,7 +44,7 @@ export function CrearSubtareaSeccion({ tarea, onCrear }: { tarea: Tarea; onCrear
         !conHijos && (
           <p className="mt-1.5 text-[12px] text-muted">
             {!tarea.tarea_padre_id && 'Con su primera subtarea pasa de tarea individual a tarea general. '}
-            {tarea.rama_asociada && 'Los check-ins se harán en las ramas de sus subtareas y ya no en esta.'}
+            {tarea.rama_asociada && 'Los envíos se harán en las ramas de sus subtareas y ya no en esta.'}
           </p>
         )
       )}

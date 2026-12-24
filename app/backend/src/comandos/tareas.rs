@@ -126,7 +126,7 @@ pub fn tomar_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> {
     let pendientes = ramas::cambios_pendientes(estado, &workspace)?;
     if !pendientes.is_empty() {
         return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin check-in en esta rama. Haz check-in o deshazlos antes de cambiar de rama",
+            "Tienes {} cambio(s) sin enviar en esta rama. Envíalos o deshazlos antes de cambiar de rama",
             pendientes.len()
         )));
     }
@@ -598,7 +598,7 @@ pub fn cambios_pendientes_en(estado: &AppState, rama: Option<&str>) -> Resultado
         || estado.usuario_actual().as_deref() != Some(&yo.email)
     {
         return Err(Error::Validacion(
-            "El workspace cambió durante la consulta. Vuelve a consultar.".into(),
+            "La carpeta cambió durante la consulta. Vuelve a consultar.".into(),
         ));
     }
     let actividad = estado.con_db(|db| {
@@ -650,7 +650,7 @@ pub fn cambiar_a_rama_tarea_en(estado: &AppState, id: &str) -> Resultado<String>
     let pendientes = ramas::cambios_pendientes(estado, &workspace)?;
     if !pendientes.is_empty() {
         return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin check-in en esta rama. Haz check-in o deshazlos antes de cambiar de rama",
+            "Tienes {} cambio(s) sin enviar en esta rama. Envíalos o deshazlos antes de cambiar de rama",
             pendientes.len()
         )));
     }
@@ -784,7 +784,7 @@ pub fn crear_rama_desde_espera_en(
     let actual = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?;
     if !actual.rama.eq_ignore_ascii_case(&rama_padre) {
         return Err(Error::Validacion(format!(
-            "Tu workspace está en la rama {}, pero los cambios en espera son de la rama {rama_padre} — cambia de rama antes de continuar",
+            "Tu carpeta del proyecto está en la rama {}, pero los cambios en espera son de la rama {rama_padre} — cambia de rama antes de continuar",
             actual.rama
         )));
     }
@@ -1032,7 +1032,7 @@ impl crate::eliminacion_checkins::RepositorioCheckins for CheckinsRemotos<'_> {
         if let Ok(workspace) = self.estado.workspace_abierto() {
             let actual = crate::cm::lectura::rama_actual_workspace(self.estado, &workspace)?;
             if actual.rama.eq_ignore_ascii_case(rama) {
-                return Err(Error::Validacion("Cambia tu workspace a otra rama antes de eliminar este check-in. No se cambiarán ni descartarán tus archivos automáticamente.".into()));
+                return Err(Error::Validacion("Cambia tu carpeta del proyecto a otra rama antes de eliminar este envío. No se cambiarán ni descartarán tus archivos automáticamente.".into()));
             }
         }
         let enlaces = crate::cm::Comando::cm()
@@ -1048,7 +1048,7 @@ impl crate::eliminacion_checkins::RepositorioCheckins for CheckinsRemotos<'_> {
             .filter_map(|l| l.trim().parse::<i64>().ok())
             .any(|cs| cs == changeset)
         {
-            return Err(Error::Validacion("Este check-in ya se llevó a otra rama y Unity no permite borrarlo del historial. Sus cambios deben deshacerse conservando el historial.".into()));
+            return Err(Error::Validacion("Este envío ya se llevó a otra rama y Unity no permite borrarlo del historial. Sus cambios deben deshacerse conservando el historial.".into()));
         }
         Ok(())
     }
@@ -1234,7 +1234,7 @@ pub fn preparar_resolucion_conflicto_en(
         destino == ramas::RAMA_DEV || destino.starts_with(&format!("{}/", ramas::RAMA_DEV));
     if !bajo_dev {
         return Err(Error::Validacion(format!(
-            "La rama destino del merge no es válida: {destino}"
+            "La rama destino no es válida: {destino}"
         )));
     }
     let actual = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?;
@@ -1244,7 +1244,7 @@ pub fn preparar_resolucion_conflicto_en(
         let pendientes = ramas::cambios_pendientes(estado, &workspace)?;
         if !pendientes.is_empty() {
             return Err(Error::Validacion(format!(
-                "Tienes {} cambio(s) sin check-in en {}. Haz check-in o deshazlos antes de resolver el conflicto en {destino}",
+                "Tienes {} cambio(s) sin enviar en {}. Envíalos o deshazlos antes de resolver el conflicto en {destino}",
                 pendientes.len(),
                 actual.rama
             )));
@@ -1331,7 +1331,7 @@ pub fn autorizar_merge_en(estado: &AppState, id: &str) -> Resultado<ResultadoAut
                 origen: plan.origen,
                 destino: plan.destino,
                 archivos,
-                mensaje: "Unity VC no puede unir estos archivos solo. Resuélvelo desde un workspace (Merge from) y vuelve a autorizar, o rechaza la revisión para que lo corrija el responsable".into(),
+                mensaje: "No se pueden unir estos archivos automáticamente. Resuélvelo en Unity VC (Merge from) y vuelve a autorizar, o rechaza la revisión para que lo corrija el responsable".into(),
             }),
         });
     }
@@ -1352,7 +1352,7 @@ pub fn autorizar_merge_en(estado: &AppState, id: &str) -> Resultado<ResultadoAut
                     destino: plan.destino,
                     archivos: Vec::new(),
                     mensaje: resultado.message.unwrap_or_else(|| {
-                        "El servidor de Unity VC no pudo hacer el merge por conflictos".into()
+                        "El servidor de Unity VC no pudo unir los cambios por conflictos".into()
                     }),
                 }),
             });
@@ -1363,7 +1363,7 @@ pub fn autorizar_merge_en(estado: &AppState, id: &str) -> Resultado<ResultadoAut
             Some(resultado.changeset_number)
         } else {
             return Err(Error::ServidorUnityVc(format!(
-                "El merge respondió '{}'",
+                "La unión respondió '{}'",
                 resultado.status
             )));
         }
