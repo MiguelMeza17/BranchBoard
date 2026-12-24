@@ -40,10 +40,10 @@ export function CrearSubtareaSeccion({ tarea, onCrear }: { tarea: Tarea; onCrear
       {motivo ? (
         <p className="mt-1.5 text-[12px] text-muted">{motivo}.</p>
       ) : (
-        !conHijos &&
-        tarea.rama_asociada && (
+        !conHijos && (
           <p className="mt-1.5 text-[12px] text-muted">
-            Al tener subtareas, los check-ins se hacen en las ramas de ellas y ya no en esta.
+            {!tarea.tarea_padre_id && 'Con su primera subtarea pasa de tarea individual a tarea general. '}
+            {tarea.rama_asociada && 'Los check-ins se harán en las ramas de sus subtareas y ya no en esta.'}
           </p>
         )
       )}
