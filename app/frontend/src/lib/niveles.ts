@@ -7,9 +7,9 @@ export const MAX_NIVELES_RAMA = 8;
 
 export type AlertaNivel = 'amarilla' | 'naranja' | 'roja';
 
-/** Color de la alerta según el nivel de la rama: 3 y 4 amarilla, 5 naranja, 6 a 8 roja. */
-export const alertaDeNivel = (nivel: number): AlertaNivel =>
-  nivel >= 6 ? 'roja' : nivel === 5 ? 'naranja' : 'amarilla';
+/** Alerta según el nivel de la rama: hasta 3 ninguna, 4 amarilla, 5 y 6 naranja, 7 y 8 roja. */
+export const alertaDeNivel = (nivel: number): AlertaNivel | null =>
+  nivel >= 7 ? 'roja' : nivel >= 5 ? 'naranja' : nivel === 4 ? 'amarilla' : null;
 
 /** De la tarea general hasta `tarea`, incluida. */
 function cadena(tarea: Tarea, tareas: Tarea[]): Tarea[] {
