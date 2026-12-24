@@ -17,7 +17,7 @@ for (const titulo of ['Otra', 'Seis', 'Siete', 'Ocho']) {
 }
 
 assert.deepEqual(tareas.map(x => nivelDeRama(x, tareas)), [3, 4, 5, 6, 7, 8]);
-assert.deepEqual(tareas.map(x => alertaDeNivel(nivelDeRama(x, tareas))), ['amarilla', 'amarilla', 'naranja', 'roja', 'roja', 'roja']);
+assert.deepEqual(tareas.map(x => alertaDeNivel(nivelDeRama(x, tareas))), [null, 'amarilla', 'naranja', 'naranja', 'roja', 'roja']);
 assert.deepEqual(nombresDeRamas(tareas[2], tareas), ['main', 'dev', 'Correcciones', 'Etapa1', 'Otra']);
 // Se puede desde todas menos la última.
 assert.deepEqual(tareas.map(x => !motivoNoCrearSubtarea(x, tareas)), [true, true, true, true, true, false]);

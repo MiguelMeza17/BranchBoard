@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { TIPOS_TAREA, type Rol, type Sprint, type Tarea, type TipoTarea } from '../types';
 import { tipoMeta } from '../lib/ui';
 import { esLiderOAdmin } from '../lib/permisos';
-import { ConfirmarSubtarea } from './CrearSubtarea';
+import { MAX_NIVELES_RAMA, alertaDeNivel, nivelDeRama } from '../lib/niveles';
+import { useStore } from '../store/useStore';
+import { COLORES_ALERTA } from './CrearSubtarea';
 import { Modal } from './Modal';
 import { Icono } from './Icono';
 
@@ -48,10 +50,13 @@ export function CrearTareaModal({
   modoForzado?: 'general' | 'especifica';
   /** Sprint o backlog elegido de entrada (ej. al crear desde el tablero filtrado por uno). */
   sprintInicial?: string;
-  /** Si se da, se crea una subtarea de ella: hereda su sprint y su backlog, y antes de
-   * crearla sale la alerta de su nivel de rama, que pide escribir "crear". */
+  /** Si se da, se crea una subtarea de ella: hereda su sprint y su backlog, y según lo
+   * lejos que quede su rama sale un aviso junto al botón, que toma ese color. */
   tareaPadre?: Tarea;
 }) {
+  const tareas = useStore((s) => s.tareas);
+  const nivel = tareaPadre ? nivelDeRama(tareaPadre, tareas) + 1 : 3;
+  const alerta = alertaDeNivel(nivel);
   const modoInicial = tipoFijo ? 'especifica' : modoForzado ?? 'elegir';
   const saltaElegir = modoInicial !== 'elegir';
   const [modo, setModo] = useState<'elegir' | 'general' | 'especifica'>(modoInicial);
@@ -78,7 +83,6 @@ export function CrearTareaModal({
 
   const necesitaAviso = !esLiderOAdmin(rolUsuario);
   const [mostrarAviso, setMostrarAviso] = useState(false);
-  const [confirmarNivel, setConfirmarNivel] = useState(false);
   const [mostrarErrorMinimas, setMostrarErrorMinimas] = useState(false);
 
   // Subtareas: se agregan de a una (con su tipo), se editan y se "guardan" — al
@@ -135,25 +139,17 @@ export function CrearTareaModal({
       setMostrarAviso(true);
       return;
     }
-    avisarNivel();
-  }
-
-  // Subtarea: antes de crearla sale la alerta de su nivel de rama y hay que escribir "crear".
-  function avisarNivel() {
-    if (tareaPadre) setConfirmarNivel(true);
-    else crear();
+    crear();
   }
 
   return (
     <>
       <Modal
-        open={!mostrarAviso && !confirmarNivel}
+        open={!mostrarAviso}
         onClose={onClose}
-        title={tareaPadre ? 'Nueva subtarea' : 'Nueva tarea'}
+        title="Nueva tarea"
         subtitle={
-          tareaPadre
-            ? `Dentro de ${tareaPadre.id} · ${tareaPadre.titulo}`
-            : modo === 'elegir'
+          modo === 'elegir'
             ? '¿Qué tipo de tarea quieres crear?'
             : 'La tarea es informativa hasta que alguien la tome — ahí se crea la rama.'
         }
@@ -166,8 +162,18 @@ export function CrearTareaModal({
               {!saltaElegir && (
                 <button className="btn-ghost" onClick={() => setModo('elegir')}>← Atrás</button>
               )}
-              <button className="btn-primary" onClick={submit} disabled={!puedeCrear}>
-                {tareaPadre ? 'Crear subtarea' : 'Crear tarea'}
+              {alerta && (
+                <p role="alert" data-alerta={alerta} className={`mr-auto text-xs leading-snug ${COLORES_ALERTA[alerta].texto}`}>
+                  Será la rama {nivel} de {MAX_NIVELES_RAMA}. Entre más lejos esté de la rama principal, más posible es que
+                  se presenten conflictos.
+                </p>
+              )}
+              <button
+                className={`btn-primary shrink-0 ${alerta ? COLORES_ALERTA[alerta].boton : ''}`}
+                onClick={submit}
+                disabled={!puedeCrear}
+              >
+                Crear tarea
               </button>
             </>
           )
@@ -389,7 +395,7 @@ export function CrearTareaModal({
               onClick={() => {
                 setAvisoLeido(true);
                 setMostrarAviso(false);
-                avisarNivel();
+                crear();
               }}
             >
               Entiendo, continuar
@@ -407,16 +413,6 @@ export function CrearTareaModal({
           se creará su rama sin esperar la aprobación.
         </p>
       </Modal>
-
-      {tareaPadre && (
-        <ConfirmarSubtarea
-          open={confirmarNivel}
-          padre={tareaPadre}
-          titulo={titulo.trim()}
-          onClose={() => setConfirmarNivel(false)}
-          onConfirm={crear}
-        />
-      )}
     </>
   );
 }

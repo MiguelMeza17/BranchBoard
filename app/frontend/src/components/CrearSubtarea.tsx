@@ -8,12 +8,12 @@ import {
   nombresDeRamas,
   type AlertaNivel,
 } from '../lib/niveles';
-import { ConfirmLock } from './ConfirmLock';
 
-const COLORES: Record<AlertaNivel, { texto: string; caja: string }> = {
-  amarilla: { texto: 'text-yellow-300', caja: 'border-yellow-400/40 bg-yellow-400/10 text-yellow-200' },
-  naranja: { texto: 'text-orange-400', caja: 'border-orange-500/50 bg-orange-500/15 text-orange-300' },
-  roja: { texto: 'text-red-400', caja: 'border-red-500/60 bg-red-500/15 text-red-300' },
+/** Colores de cada alerta: el texto y el botón "Crear tarea". */
+export const COLORES_ALERTA: Record<AlertaNivel, { texto: string; boton: string }> = {
+  amarilla: { texto: 'text-yellow-300', boton: 'bg-yellow-400 text-black hover:bg-yellow-300' },
+  naranja: { texto: 'text-orange-400', boton: 'bg-orange-500 text-black hover:bg-orange-400' },
+  roja: { texto: 'text-red-400', boton: 'bg-red-600 text-white hover:bg-red-500' },
 };
 
 // Apartado "Crear subtarea" de la ventana de detalles: sale en todas las tareas; si no se puede, el
@@ -22,13 +22,14 @@ export function CrearSubtareaSeccion({ tarea, onCrear }: { tarea: Tarea; onCrear
   const tareas = useStore((s) => s.tareas);
   const motivo = motivoNoCrearSubtarea(tarea, tareas);
   const nivel = nivelDeRama(tarea, tareas);
+  const alerta = alertaDeNivel(nivel);
   const conHijos = tareas.some((t) => t.tarea_padre_id === tarea.id && !t.eliminada);
   return (
     <div className="rounded-xl border border-border bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <dt className="text-xs font-semibold text-muted">
           Crear subtarea{' '}
-          <span className={`font-normal ${COLORES[alertaDeNivel(nivel)].texto}`}>
+          <span className={`font-normal ${alerta ? COLORES_ALERTA[alerta].texto : 'text-faint'}`}>
             · rama {nivel} de {MAX_NIVELES_RAMA}
           </span>
         </dt>
@@ -48,47 +49,5 @@ export function CrearSubtareaSeccion({ tarea, onCrear }: { tarea: Tarea; onCrear
         )
       )}
     </div>
-  );
-}
-
-/** Alerta antes de crear una subtarea, del color del nivel de su rama. Cerrarla no crea nada. */
-export function ConfirmarSubtarea({
-  open,
-  padre,
-  titulo,
-  onClose,
-  onConfirm,
-}: {
-  open: boolean;
-  padre: Tarea;
-  titulo: string;
-  onClose: () => void;
-  onConfirm: () => void;
-}) {
-  const tareas = useStore((s) => s.tareas);
-  const nivel = nivelDeRama(padre, tareas) + 1;
-  const alerta = alertaDeNivel(nivel);
-  return (
-    <ConfirmLock
-      open={open}
-      onClose={onClose}
-      onConfirm={() => onConfirm()}
-      title="Crear subtarea"
-      palabra="crear"
-      confirmLabel="Crear subtarea"
-      tone={alerta === 'roja' ? 'danger' : 'primary'}
-      description={
-        <div role="alert" data-alerta={alerta} className={`space-y-2 rounded-lg border px-3 py-2.5 ${COLORES[alerta].caja}`}>
-          <p className="font-semibold">
-            Será la rama {nivel} de {MAX_NIVELES_RAMA}
-          </p>
-          <p>
-            Entre más lejos esté una rama de la rama principal, más posible es que se presenten conflictos al unirla.
-          </p>
-          <p className="break-words font-mono text-[12px]">{[...nombresDeRamas(padre, tareas), titulo].join(' → ')}</p>
-          {nivel >= MAX_NIVELES_RAMA && <p>Es el último nivel: esta subtarea ya no podrá tener otras.</p>}
-        </div>
-      }
-    />
   );
 }
