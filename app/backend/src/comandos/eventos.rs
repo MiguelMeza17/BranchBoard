@@ -389,11 +389,14 @@ pub fn revisar_actualizaciones_en(
                     .rama_actual
                     .as_deref()
                     .is_some_and(|r| r.eq_ignore_ascii_case(&rama));
-            let cerrada = ramas::cerrada_sin_trabajo_despues(
-                ultimo_merge,
-                changesets.iter().map(|c| c.changeset_id).max(),
-                con_pendientes_aqui,
-            );
+            // Sin check-ins propios: puede ser una rama nueva con el nombre de otra ya unida. Lo
+            // aclara en qué changeset está parada.
+            let mut cabeza = changesets.iter().map(|c| c.changeset_id).max();
+            if cabeza.is_none() && ultimo_merge.is_some() {
+                cabeza = cliente.rama(&repo.repo, &rama)?.map(|r| r.head_changeset);
+            }
+            let cerrada =
+                ramas::cerrada_sin_trabajo_despues(ultimo_merge, cabeza, con_pendientes_aqui);
             let mut diffs_prestamos = Vec::new();
             if let Some(piso_min) = piso_prestamos {
                 for cs in &changesets {

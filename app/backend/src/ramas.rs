@@ -1244,8 +1244,16 @@ fn parsear_ultimo_merge(salida: &str, rama_padre: &str) -> Option<i64> {
         .max()
 }
 
-/// Cerrada = se unió a su padre, después no tuvo check-ins (`cabeza` es su último changeset, si
-/// se sabe) y no tiene cambios sin check-in en el workspace de esta PC.
+/// Cerrada = se unió a su padre, después no tuvo check-ins y no tiene cambios sin check-in en el
+/// workspace de esta PC.
+///
+/// `cabeza` es el changeset en el que está parada la rama: su último check-in o, si está vacía, aquel
+/// del que nació; `None` solo si la rama ya no está. Unity VC conserva los merges de las ramas quitadas:
+/// una rama nueva y vacía con el nombre de otra ya unida nace **después** de ese merge, así que su cabeza
+/// es mayor y no está cerrada (`Etapa1` en VirusTF: merge del cs 86, nacida del 127).
+///
+/// **Única regla**: la usan el cierre por detección (#104) y las ramas importadas (#283). Con dos copias
+/// distintas, una reabría la tarea y la otra la cerraba en cada vuelta.
 pub fn cerrada_sin_trabajo_despues(
     ultimo_merge: Option<i64>,
     cabeza: Option<i64>,
@@ -1945,7 +1953,14 @@ mod tests {
             !cerrada_sin_trabajo_despues(None, Some(121), false),
             "nunca se unió"
         );
-        assert!(cerrada_sin_trabajo_despues(Some(121), None, false));
+        assert!(
+            cerrada_sin_trabajo_despues(Some(120), None, false),
+            "unida y ya no está"
+        );
+        assert!(
+            !cerrada_sin_trabajo_despues(Some(86), Some(127), false),
+            "vacía, con el nombre de otra ya unida"
+        );
     }
 
     #[test]
