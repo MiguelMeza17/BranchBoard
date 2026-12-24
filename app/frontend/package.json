@@ -16,6 +16,7 @@
     "test:eliminar-tarea": "node scripts/probar-eliminar-tarea.mjs",
     "test:eliminar-checkin": "node scripts/probar-eliminar-checkin.mjs",
     "test:descarte-pendientes": "node scripts/probar-descarte-pendientes.mjs",
+    "test:crear-subtarea": "node scripts/probar-crear-subtarea.mjs",
     "test:recargas": "node scripts/probar-recargas.mjs",
     "tauri": "cd ../backend && tauri"
   },

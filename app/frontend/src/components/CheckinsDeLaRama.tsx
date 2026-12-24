@@ -16,6 +16,7 @@ import { HacerCheckinModal } from './HacerCheckinModal';
 import { EliminarCheckinBoton } from './EliminarCheckinBoton';
 import { DescartarPendientesModal } from './DescartarPendientesModal';
 import { motivoNoDescartarPendientes } from '../lib/permisos';
+import { ConfirmarSubtarea } from './CrearSubtarea';
 
 const fecha = (iso: string) => new Date(iso).toLocaleString();
 
@@ -271,6 +272,7 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   const operando = useStore(s => s.descartandoPendientes || s.eliminandoCheckin || s.checkinEnCurso);
   const [descarte, setDescarte] = useState<{ ruta: string | null } | null>(null);
   const [abierto, setAbierto] = useState(false);
+  const [confirmarNivel, setConfirmarNivel] = useState(false);
   const [mensaje, setMensaje] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [tipo, setTipo] = useState<TipoTarea>(TIPOS_TAREA[0]);
@@ -296,8 +298,13 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
         enEspera ? 'esta "En espera"' : 'su "En espera"'
       } pasa a ser esa subtarea y los cambios se van con ella.`
     : 'Al hacer check-in pasan a los check-ins de la rama.';
+  const guardarEspera = () => {
+    if (espera) crearRamaDesdeEspera(espera.id, { titulo: mensaje.trim(), detalles: descripcion.trim(), tipo });
+    cerrar();
+  };
   const cerrar = () => {
     setAbierto(false);
+    setConfirmarNivel(false);
     setMensaje('');
     setDescripcion('');
   };
@@ -347,7 +354,7 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
         n !== undefined && n > 0 &&
         portal(
           <Modal
-            open
+            open={!confirmarNivel}
             onClose={cerrar}
             title="⇡ Pending changes"
             subtitle={`${n === 1 ? '1 cambio' : `${n} cambios`} sin check-in en ${rama}`}
@@ -369,10 +376,7 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
                   className="btn-primary btn-sm"
                   disabled={!mensaje.trim() || (crearRama && !espera)}
                   onClick={() => {
-                    if (crearRama) {
-                      if (espera) crearRamaDesdeEspera(espera.id, { titulo: mensaje.trim(), detalles: descripcion.trim(), tipo });
-                    }
-                    cerrar();
+                    setConfirmarNivel(true);
                   }}
                 >
                   {crearRama ? <><Icono nombre="branches" className="h-3.5 w-3.5" sinColor /> Crear rama</> : '⇡ Hacer check-in'}
@@ -431,6 +435,16 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
               </label>
             </div>
           </Modal>
+        )}
+      {duena &&
+        portal(
+          <ConfirmarSubtarea
+            open={confirmarNivel}
+            padre={duena}
+            titulo={mensaje.trim()}
+            onClose={() => setConfirmarNivel(false)}
+            onConfirm={guardarEspera}
+          />
         )}
     </div>
   );
