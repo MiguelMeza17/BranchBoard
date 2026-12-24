@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { TIPOS_TAREA, type Rol, type Sprint, type TipoTarea } from '../types';
+import { TIPOS_TAREA, type Rol, type Sprint, type Tarea, type TipoTarea } from '../types';
 import { tipoMeta } from '../lib/ui';
 import { esLiderOAdmin } from '../lib/permisos';
+import { ConfirmarSubtarea } from './CrearSubtarea';
 import { Modal } from './Modal';
 import { Icono } from './Icono';
 
@@ -32,6 +33,7 @@ export function CrearTareaModal({
   tipoFijo,
   modoForzado,
   sprintInicial,
+  tareaPadre,
 }: {
   onClose: () => void;
   onCreate: (data: NuevaTareaData) => void;
@@ -46,6 +48,9 @@ export function CrearTareaModal({
   modoForzado?: 'general' | 'especifica';
   /** Sprint o backlog elegido de entrada (ej. al crear desde el tablero filtrado por uno). */
   sprintInicial?: string;
+  /** Si se da, se crea una subtarea de ella: hereda su sprint y su backlog, y antes de
+   * crearla sale la alerta de su nivel de rama, que pide escribir "crear". */
+  tareaPadre?: Tarea;
 }) {
   const modoInicial = tipoFijo ? 'especifica' : modoForzado ?? 'elegir';
   const saltaElegir = modoInicial !== 'elegir';
@@ -63,12 +68,17 @@ export function CrearTareaModal({
   const sprintsAbiertos = sprints.filter((sp) => sp.con_fecha && !sp.cerrado);
   const backlogs = sprints.filter((sp) => !sp.con_fecha && !sp.cerrado);
   const inicial = sprints.find((sp) => sp.id === sprintInicial);
-  const [sprintId, setSprintId] = useState<string>(inicial?.con_fecha ? inicial.id : '');
-  const [backlogId, setBacklogId] = useState<string>(inicial && !inicial.con_fecha ? inicial.id : '');
+  const [sprintId, setSprintId] = useState<string>(
+    inicial?.con_fecha ? inicial.id : sprintsAbiertos.find((sp) => sp.id === tareaPadre?.sprint_id)?.id ?? ''
+  );
+  const [backlogId, setBacklogId] = useState<string>(
+    inicial && !inicial.con_fecha ? inicial.id : backlogs.find((sp) => sp.id === tareaPadre?.backlog_id)?.id ?? ''
+  );
   const [avisoLeido, setAvisoLeido] = useState(false);
 
   const necesitaAviso = !esLiderOAdmin(rolUsuario);
   const [mostrarAviso, setMostrarAviso] = useState(false);
+  const [confirmarNivel, setConfirmarNivel] = useState(false);
   const [mostrarErrorMinimas, setMostrarErrorMinimas] = useState(false);
 
   // Subtareas: se agregan de a una (con su tipo), se editan y se "guardan" — al
@@ -125,17 +135,25 @@ export function CrearTareaModal({
       setMostrarAviso(true);
       return;
     }
-    crear();
+    avisarNivel();
+  }
+
+  // Subtarea: antes de crearla sale la alerta de su nivel de rama y hay que escribir "crear".
+  function avisarNivel() {
+    if (tareaPadre) setConfirmarNivel(true);
+    else crear();
   }
 
   return (
     <>
       <Modal
-        open={!mostrarAviso}
+        open={!mostrarAviso && !confirmarNivel}
         onClose={onClose}
-        title="Nueva tarea"
+        title={tareaPadre ? 'Nueva subtarea' : 'Nueva tarea'}
         subtitle={
-          modo === 'elegir'
+          tareaPadre
+            ? `Dentro de ${tareaPadre.id} · ${tareaPadre.titulo}`
+            : modo === 'elegir'
             ? '¿Qué tipo de tarea quieres crear?'
             : 'La tarea es informativa hasta que alguien la tome — ahí se crea la rama.'
         }
@@ -149,7 +167,7 @@ export function CrearTareaModal({
                 <button className="btn-ghost" onClick={() => setModo('elegir')}>← Atrás</button>
               )}
               <button className="btn-primary" onClick={submit} disabled={!puedeCrear}>
-                Crear tarea
+                {tareaPadre ? 'Crear subtarea' : 'Crear tarea'}
               </button>
             </>
           )
@@ -371,7 +389,7 @@ export function CrearTareaModal({
               onClick={() => {
                 setAvisoLeido(true);
                 setMostrarAviso(false);
-                crear();
+                avisarNivel();
               }}
             >
               Entiendo, continuar
@@ -389,6 +407,16 @@ export function CrearTareaModal({
           se creará su rama sin esperar la aprobación.
         </p>
       </Modal>
+
+      {tareaPadre && (
+        <ConfirmarSubtarea
+          open={confirmarNivel}
+          padre={tareaPadre}
+          titulo={titulo.trim()}
+          onClose={() => setConfirmarNivel(false)}
+          onConfirm={crear}
+        />
+      )}
     </>
   );
 }

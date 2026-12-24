@@ -58,9 +58,9 @@ pub const TIPOS: &[&str] = &[
 ];
 
 /// Máximo de ancestros que puede tener una tarea en `tareas`:
-/// `tarea general (0) -> subtarea (1) -> subtarea de subtarea (2)`, que junto
-/// con `/main/dev` suman los 5 niveles máximos de Unity VC (#83).
-const MAX_ANCESTROS_TAREA: usize = 2;
+/// `tarea general (0) -> subtarea (1) -> … -> (5)`, que junto con `/main/dev` y la
+/// propia tarea suman los niveles máximos de rama ([`crate::ramas::MAX_NIVELES`]).
+const MAX_ANCESTROS_TAREA: usize = crate::ramas::MAX_NIVELES - 3;
 
 /// Valor de `modo_trabajo` de una tarea que ya tiene su rama.
 const MODO_RAMA: &str = "rama";
@@ -498,7 +498,7 @@ fn validar_padre(c: &Connection, id_padre: &str) -> Resultado<usize> {
         niveles += 1;
         if niveles > MAX_ANCESTROS_TAREA {
             return Err(Error::Validacion(
-                "No se puede crear la subtarea: superaría el límite de 5 niveles de ramas".into(),
+                "No se puede crear la subtarea: superaría el límite de 8 niveles de ramas".into(),
             ));
         }
         actual_id = padre.tarea_padre_id;
@@ -608,7 +608,7 @@ pub fn crear_con_subtareas(
     };
     if niveles_raiz + 1 > MAX_ANCESTROS_TAREA {
         return Err(Error::Validacion(
-            "No se pueden agregar subtareas en este nivel: superaría el límite de 5 niveles de ramas"
+            "No se pueden agregar subtareas en este nivel: superaría el límite de 8 niveles de ramas"
                 .into(),
         ));
     }
@@ -723,7 +723,7 @@ fn cadena_hacia_raiz(c: &Connection, tarea: &Tarea, accion: &str) -> Resultado<V
         ancestros += 1;
         if ancestros > MAX_ANCESTROS_TAREA {
             return Err(Error::Validacion(format!(
-                "No se puede {accion} la tarea: superaría el límite de 5 niveles de ramas"
+                "No se puede {accion} la tarea: superaría el límite de 8 niveles de ramas"
             )));
         }
         inversa.push(TareaDeCadena {
@@ -4799,12 +4799,30 @@ mod tests {
         .unwrap();
         assert_eq!(nieto.id, "T-101-1-1");
 
-        // Un nivel más (`T-101-1-1-1`, 6° nivel) se rechaza.
+        // Hasta el 8° nivel también, para cualquier rol.
+        let mut padre = nieto.id;
+        for _ in 6..=crate::ramas::MAX_NIVELES {
+            padre = crear(
+                c,
+                &dev,
+                &DatosNuevaTarea {
+                    tarea_padre_id: Some(padre),
+                    ..datos_base("Más adentro")
+                },
+                "2026-11-15T15:00:03.000Z",
+                HOY,
+            )
+            .unwrap()
+            .id;
+        }
+        assert_eq!(padre, "T-101-1-1-1-1-1");
+
+        // Un nivel más (9°) se rechaza.
         let err = crear(
             c,
             &dev,
             &DatosNuevaTarea {
-                tarea_padre_id: Some("T-101-1-1".into()),
+                tarea_padre_id: Some(padre),
                 ..datos_base("Demasiado profundo")
             },
             AHORA,
@@ -4813,9 +4831,9 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.codigo(), "validacion");
 
-        // B sincroniza el evento compuesto y el individual.
+        // B sincroniza el evento compuesto y los cuatro individuales.
         let r = e.sincronizar_b();
-        assert_eq!(r.aplicados, 2);
+        assert_eq!(r.aplicados, 5);
         assert_eq!(
             listar(e.db_b.conexion()).unwrap(),
             listar(e.db_a.conexion()).unwrap()

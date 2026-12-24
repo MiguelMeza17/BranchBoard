@@ -852,6 +852,7 @@ export function ScrumBoard() {
           sprints={sprints}
           modoForzado={modoForzadoCrear}
           sprintInicial={sprintActual?.id}
+          tareaPadre={tareaEnFoco ?? undefined}
         />
       )}
 

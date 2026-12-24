@@ -695,7 +695,7 @@ mod tests {
             rama("/main/dev/Grande/Mini", ANA),
             rama("/main/dev/Grande", ANA),
             rama("/main/dev/Ya/Hija", ANA),
-            rama("/main/dev/a/b/c/d", ANA), // 6 niveles
+            rama("/main/dev/a/b/c/d/e/f/g", ANA), // 9 niveles
             rama("/main/otra", ANA),
         ];
         let con_tarea: BTreeSet<String> = ["/main/dev/ya".to_string()].into();

@@ -33,8 +33,8 @@ const ALTO_RAMA = 44;
 const GROSOR_MAIN = 10;
 const GROSOR_MAIN_DEV = 5;
 // d = profundidad de la tarea (1 = cuelga de dev): 4px, y cada nivel más abajo la mitad
-// (2, 1, 0.5, ...).
-const grosorTarea = (d: number) => 4 / 2 ** (d - 1);
+// (2, 1), sin bajar de 1px para que los niveles más hondos se sigan viendo.
+const grosorTarea = (d: number) => Math.max(1, 4 / 2 ** (d - 1));
 
 // REGLA DE ESCALA (no romper al agregar cosas; ver FRONTEND.md, "Branches"):
 // - Flecha (siempre con triángulo) = la de destino es HIJA (un nivel más abajo en la jerarquía).

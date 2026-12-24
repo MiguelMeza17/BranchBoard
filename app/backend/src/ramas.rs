@@ -5,7 +5,7 @@
 //!   original no se puede crear (probado 2026-11-14: `BR_NOT_FOUND`).
 //! - Tarea general: hija de `/main/dev`, desde su cabeza **actual**. Subtarea:
 //!   hija de la rama de su tarea padre, también desde su cabeza actual.
-//! - Máximo 5 niveles: `main → dev → tarea → subtarea → subtarea de subtarea`.
+//! - Máximo 8 niveles: `main → dev → tarea` y hasta cinco subtareas, una dentro de otra.
 //!   En Unity VC la ruta completa ya es la cadena de ancestros, así que los
 //!   niveles se cuentan con los segmentos de la ruta, sin pedir nada al servidor.
 //! - Nunca check-in a `/main` ni a `/main/dev`, para ningún rol.
@@ -24,8 +24,8 @@ use crate::servidor::{ClienteServidor, Rama};
 
 pub const RAMA_MAIN: &str = "/main";
 pub const RAMA_DEV: &str = "/main/dev";
-/// Cadena máxima: `main → dev → tarea → subtarea → subtarea de subtarea`.
-pub const MAX_NIVELES: usize = 5;
+/// Cadena máxima: `main → dev → tarea` y hasta cinco subtareas, una dentro de otra.
+pub const MAX_NIVELES: usize = 8;
 /// Largo máximo de la parte del título en el nombre de la rama.
 const MAX_LARGO_TITULO: usize = 30;
 
@@ -116,7 +116,7 @@ pub fn ruta_rama_nueva(rama_padre: Option<&str>, nombre: &str) -> Resultado<Stri
     let ruta = format!("{padre}/{nombre}");
     if niveles(&ruta) > MAX_NIVELES {
         return Err(Error::Validacion(format!(
-            "No se puede crear la rama: pasaría de {MAX_NIVELES} niveles (main → dev → tarea → subtarea → subtarea de subtarea)"
+            "No se puede crear la rama: pasaría de {MAX_NIVELES} niveles, contando main y dev"
         )));
     }
     Ok(ruta)
@@ -1514,11 +1514,12 @@ mod tests {
     }
 
     #[test]
-    fn no_pasa_de_cinco_niveles() {
-        let error =
-            ruta_rama_nueva(Some("/main/dev/T-1-a/T-1-1-b/T-1-1-1-c"), "T-1-1-1-1-d").unwrap_err();
+    fn no_pasa_de_ocho_niveles() {
+        let ocho = ruta_rama_nueva(Some("/main/dev/a/b/c/d/e"), "f").unwrap();
+        assert_eq!(niveles(&ocho), 8);
+        let error = ruta_rama_nueva(Some(&ocho), "g").unwrap_err();
         assert_eq!(error.codigo(), "validacion");
-        assert!(error.to_string().contains("5 niveles"), "{error}");
+        assert!(error.to_string().contains("8 niveles"), "{error}");
     }
 
     fn tarea(id: &str, titulo: &str, rama: Option<&str>) -> TareaDeCadena {
@@ -1579,9 +1580,12 @@ mod tests {
             tarea("T-1-1", "b", None),
             tarea("T-1-1-1", "c", None),
             tarea("T-1-1-1-1", "d", None),
+            tarea("T-1-1-1-1-1", "e", None),
+            tarea("T-1-1-1-1-1-1", "f", None),
+            tarea("T-1-1-1-1-1-1-1", "g", None),
         ])
         .unwrap_err();
-        assert!(e.to_string().contains("5 niveles"), "{e}");
+        assert!(e.to_string().contains("8 niveles"), "{e}");
         assert_eq!(planear_cadena(&[]).unwrap_err().codigo(), "validacion");
     }
 
@@ -1738,18 +1742,37 @@ mod tests {
             println!("creadas {} y {}", sub.name, subsub.name);
             assert_eq!(niveles(&subsub.name), 5);
 
-            // La 6.ª se rechaza antes de llamar al servidor.
+            // Hasta el nivel 8, con títulos largos: el servidor acepta rutas así de hondas.
+            let mut ultima = subsub.name.clone();
+            let mut id_hondo = format!("{id}-1-1");
+            for nivel in 6..=MAX_NIVELES {
+                id_hondo.push_str("-1");
+                let rama = crear_rama_tarea(
+                    &cliente,
+                    &repo,
+                    Some(&ultima),
+                    &id_hondo,
+                    &format!("Nivel {nivel} con un título bien largo"),
+                )
+                .unwrap();
+                creadas.push(rama.name.clone());
+                assert_eq!(niveles(&rama.name), nivel);
+                ultima = rama.name;
+            }
+            println!("creada {ultima}");
+
+            // La 9.ª se rechaza antes de llamar al servidor.
             let e = crear_rama_tarea(
                 &cliente,
                 &repo,
-                Some(&subsub.name),
-                &format!("{id}-1-1-1"),
-                "Nivel 6",
+                Some(&ultima),
+                &format!("{id_hondo}-1"),
+                "Nivel 9",
             )
             .unwrap_err();
             assert_eq!(e.codigo(), "validacion");
             assert!(cliente
-                .rama(&repo, &format!("{}/{id}-1-1-1-nivel-6", subsub.name))
+                .rama(&repo, &format!("{ultima}/{id_hondo}-1-nivel-9"))
                 .unwrap()
                 .is_none());
 

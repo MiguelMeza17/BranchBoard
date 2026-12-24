@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react';
 import { Modal } from './Modal';
+import { CrearSubtareaSeccion } from './CrearSubtarea';
+import { CrearTareaModal } from './CrearTareaModal';
 import { AccionesRama, CambiosTraidos, RamaDeLaTarea } from './AccionesRama';
 import { CambiosEntrantes, CheckinsDeLaRama, PendingChanges } from './CheckinsDeLaRama';
 import { CambiosDirectosSeccion } from './CambiosDirectos';
@@ -13,9 +16,16 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
   // Quien la abre pasa la tarea de ese momento: se muestra la del store para ver los cambios mientras está
   // abierta (ej. "Trasladar a una rama" de una tarea roja, #225).
   const tarea = useStore((s) => (abierta ? s.tareas.find((t) => t.id === abierta.id) : undefined)) ?? abierta;
+  const crearTareaConSubtareas = useStore((s) => s.crearTareaConSubtareas);
+  const rol = useStore((s) => s.currentUser().rol);
+  const sprints = useStore((s) => s.sprints);
+  const [creando, setCreando] = useState(false);
+  useEffect(() => setCreando(false), [abierta?.id]);
   return (
+    <>
+    {/* Mientras se crea una subtarea los detalles se ocultan; al terminar o cerrar, vuelven. */}
     <Modal
-      open={!!tarea}
+      open={!!tarea && !creando}
       onClose={onClose}
       title={tarea?.titulo ?? ''}
       subtitle={tarea ? `${tarea.id} · ${tarea.tipo}` : ''}
@@ -30,6 +40,7 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
           <CambiosEntrantes tarea={tarea} />
           <CheckinsDeLaRama tarea={tarea} />
           <CambiosTraidos tarea={tarea} />
+          <CrearSubtareaSeccion tarea={tarea} onCrear={() => setCreando(true)} />
           <div className="rounded-xl border border-border bg-surface p-3">
             <dt className="mb-2 text-xs font-semibold text-muted">Detalles</dt>
             {tarea.detalles ? (
@@ -75,5 +86,19 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
         </div>
       )}
     </Modal>
+    {tarea && creando && (
+      <CrearTareaModal
+        tareaPadre={tarea}
+        modoForzado="especifica"
+        rolUsuario={rol}
+        sprints={sprints}
+        onClose={() => setCreando(false)}
+        onCreate={(data) => {
+          crearTareaConSubtareas({ ...data, tarea_padre_id: tarea.id });
+          setCreando(false);
+        }}
+      />
+    )}
+    </>
   );
 }
