@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react';
 import { useStore } from '../store/useStore';
 import { tareaVisibleEnTableroPrincipal } from '../lib/permisos';
 import type { Sprint } from '../types';
-import { estaPlanificada, perteneceA } from '../lib/planificacion';
+import { perteneceA } from '../lib/planificacion';
 import { PageHeader, Card, EmptyState } from '../components/primitives';
 import { BurndownChart } from '../components/BurndownChart';
 import { BacklogChart } from '../components/BacklogChart';
 
-// "General" no es un backlog guardado: es el avance de todo el proyecto (la suma de las tareas de todos
-// los sprints y backlogs). Como no tiene fecha de fin se grafica como un backlog. Va en su propio botón.
+// "General" no es un backlog guardado: es el avance de todo el proyecto: todas sus tareas, estén o no
+// en un sprint o backlog. Como no tiene fecha de fin se grafica como un backlog. Va en su propio botón.
 const ID_GENERAL = 'general';
 
 export function Avance() {
@@ -39,7 +39,7 @@ export function Avance() {
     () =>
       tareas.filter(
         (t) =>
-          (esGeneral ? estaPlanificada(t) : !!sprint && perteneceA(t, sprint)) &&
+          (esGeneral || (!!sprint && perteneceA(t, sprint))) &&
           !t.eliminada &&
           tareaVisibleEnTableroPrincipal(t, user)
       ),
@@ -50,7 +50,7 @@ export function Avance() {
     <div>
       <PageHeader
         title="Avance"
-        desc="¿Vamos bien o mal respecto al tiempo? Curva de tareas restantes del sprint o de la lista."
+        desc="¿Vamos bien o mal respecto al tiempo? Tareas restantes del proyecto, de un sprint o de un backlog."
         actions={
           sprints.length > 0 ? (
             <div className="flex items-center gap-2">
@@ -73,12 +73,12 @@ export function Avance() {
             >
               {esGeneral && (
                 <option value="" disabled hidden>
-                  Sprint o lista sin fecha
+                  Sprint o backlog
                 </option>
               )}
               {[
                 { titulo: 'Sprints', lista: sprints.filter((sp) => sp.con_fecha) },
-                { titulo: 'Tareas sin fecha', lista: sprints.filter((sp) => !sp.con_fecha) },
+                { titulo: 'Backlogs', lista: sprints.filter((sp) => !sp.con_fecha) },
               ]
                 .filter((g) => g.lista.length > 0)
                 .map((g) => (
@@ -104,7 +104,7 @@ export function Avance() {
               <BurndownChart sprint={sprint} tareas={delSprint} />
             )
           ) : (
-            <BacklogChart backlog={sprint} tareas={delSprint} />
+            <BacklogChart backlog={sprint} tareas={delSprint} general={esGeneral} />
           )}
         </Card>
       ) : (

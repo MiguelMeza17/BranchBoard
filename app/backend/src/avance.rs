@@ -14,6 +14,8 @@ use crate::error::{Error, Resultado};
 use crate::sprints::sumar_dias;
 
 const VENTANA_RITMO_DIAS: u64 = 28;
+/// Con menos de una semana de datos se divide igual entre 7: un solo día no dispara el ritmo.
+const VENTANA_MINIMA_DIAS: f64 = 7.0;
 const MAX_PROYECCION_SPRINT: f64 = 90.0;
 const MAX_PROYECCION_BACKLOG: f64 = 365.0;
 
@@ -177,7 +179,7 @@ pub fn datos_sprint(c: &Connection, sprint_id: &str, hoy: &str) -> Resultado<Ava
     let sprint = db_sprints::obtener(c, sprint_id.trim())?;
     if !sprint.con_fecha {
         return Err(Error::Validacion(format!(
-            "{} es una lista sin fecha, no un sprint con fecha",
+            "{} es un backlog, no un sprint con fecha",
             sprint.id
         )));
     }
@@ -327,11 +329,21 @@ fn calcular_serie_backlog(
         .iter()
         .filter(|t| t.fecha_creacion.as_str() > desde.as_str() && t.fecha_creacion.as_str() <= hoy)
         .count();
-    let salen_por_semana = (salieron_4_semanas as f64) * 7.0 / (VENTANA_RITMO_DIAS as f64);
-    let entran_por_semana = (entraron_4_semanas as f64) * 7.0 / (VENTANA_RITMO_DIAS as f64);
+    // Si empezó hace menos de 4 semanas, el ritmo es sobre los días que lleva (mínimo una semana).
+    let transcurridos = (dias.len() as f64).max(VENTANA_MINIMA_DIAS);
+    let ventana = transcurridos.min(VENTANA_RITMO_DIAS as f64);
+    let salen_por_semana = (salieron_4_semanas as f64) * 7.0 / ventana;
+    let entran_por_semana = (entraron_4_semanas as f64) * 7.0 / ventana;
     let creciendo = entraron_4_semanas > salieron_4_semanas;
 
-    let ritmo_diario = (salieron_4_semanas as f64) / (VENTANA_RITMO_DIAS as f64);
+    // Proyección prudente: el más lento entre el ritmo reciente y el de todo el recorrido. Sin cierres
+    // recientes, el de todo el recorrido.
+    let ritmo_total = (terminadas_hoy as f64) / transcurridos;
+    let ritmo_diario = if salieron_4_semanas > 0 {
+        ((salieron_4_semanas as f64) / ventana).min(ritmo_total)
+    } else {
+        ritmo_total
+    };
     let (dias_faltan_estimados, fecha_cierre_estimada) = if terminado {
         (Some(0), fecha_ultimo_cierre.clone())
     } else if ritmo_diario > 0.0 && restantes_actuales > 0 {
@@ -371,7 +383,7 @@ pub fn datos_backlog(c: &Connection, backlog_id: &str, hoy: &str) -> Resultado<A
     let backlog = db_sprints::obtener(c, backlog_id.trim())?;
     if backlog.con_fecha {
         return Err(Error::Validacion(format!(
-            "{} es un sprint con fecha, no una lista sin fecha",
+            "{} es un sprint con fecha, no un backlog",
             backlog.id
         )));
     }
@@ -389,8 +401,8 @@ pub fn datos_backlog(c: &Connection, backlog_id: &str, hoy: &str) -> Resultado<A
     )
 }
 
-/// Calcula los datos de la vista **General** en Avance: todas las tareas activas que
-/// pertenecen a algún sprint o backlog (cada una contada una sola vez, #115).
+/// Calcula los datos de la vista **General** en Avance: todas las tareas del
+/// proyecto fuera de la Papelera, estén o no en un sprint o backlog (cada una contada una vez).
 pub fn datos_general(c: &Connection, hoy: &str) -> Resultado<AvanceBacklog> {
     let sprints = db_sprints::listar(c)?;
     let inicio_min = sprints
@@ -400,7 +412,7 @@ pub fn datos_general(c: &Connection, hoy: &str) -> Resultado<AvanceBacklog> {
         .unwrap_or(hoy);
     let tareas: Vec<Tarea> = db_tareas::listar(c)?
         .into_iter()
-        .filter(|t| !t.eliminada && (t.sprint_id.is_some() || t.backlog_id.is_some()))
+        .filter(|t| !t.eliminada)
         .collect();
     calcular_serie_backlog("general", "General", true, inicio_min, &tareas, hoy)
 }
@@ -632,6 +644,37 @@ mod tests {
     }
 
     #[test]
+    fn ritmo_de_algo_nuevo_y_sin_cierres_recientes() {
+        let tarea = |id: &str, creada: &str, hecha: Option<&str>| {
+            let mut t = Tarea::nueva(id, id, TipoTarea::Scripting, ADMIN, creada);
+            t.fecha_completada = hecha.map(str::to_string);
+            t
+        };
+        let serie = |tareas: &[Tarea], hoy: &str| {
+            calcular_serie_backlog("general", "General", true, hoy, tareas, hoy).unwrap()
+        };
+        // 10 días de proyecto y 2 cierres: 0,2 por día, no 2/28. Faltan 2 → 10 días.
+        let nuevo = [
+            tarea("T-1", "2026-11-01", Some("2026-11-05")),
+            tarea("T-2", "2026-11-01", Some("2026-11-09")),
+            tarea("T-3", "2026-11-01", None),
+            tarea("T-4", "2026-11-01", None),
+        ];
+        assert_eq!(serie(&nuevo, "2026-11-10").dias_faltan_estimados, Some(10));
+        // 100 días y 2 cierres, ninguno reciente: sigue habiendo proyección (2 / 0,02 = 100 días).
+        let viejo = serie(&nuevo, "2027-02-08");
+        assert_eq!(viejo.ritmo.salieron_4_semanas, 0);
+        assert_eq!(viejo.dias_faltan_estimados, Some(100));
+        // 100 días con los 2 cierres en la última semana: manda el recorrido (100 días), no la racha (28).
+        let mut racha = nuevo.clone();
+        racha[0].fecha_completada = Some("2027-02-05".into());
+        racha[1].fecha_completada = Some("2027-02-07".into());
+        assert_eq!(serie(&racha, "2027-02-08").dias_faltan_estimados, Some(100));
+        // Nada terminado nunca: no hay con qué calcular.
+        assert_eq!(serie(&nuevo[2..], "2026-11-10").dias_faltan_estimados, None);
+    }
+
+    #[test]
     fn backlog_y_general_calculan_restantes_ritmo_4_semanas_y_cierre_sin_duplicar() {
         let e = setup();
         let s1 = crear_sprint(
@@ -674,7 +717,7 @@ mod tests {
         )
         .unwrap();
 
-        // Tareas en B-1 + compartida con S-1 (no debe duplicarse en General), más suelta sin planificación.
+        // Tareas en B-1 + compartida con S-1 (no debe duplicarse en General), más una suelta, que también cuenta.
         let t1 = mk_tarea(
             &e,
             "Hecha antigua",
@@ -698,7 +741,7 @@ mod tests {
         let t_b2 = mk_tarea(&e, "Hecha B2", "2026-10-20", "2026-10-20T10:00:00.000Z");
         let t_suelta = mk_tarea(
             &e,
-            "Suelta no entra en General",
+            "Suelta también entra en General",
             "2026-11-01",
             "2026-11-01T10:01:00.000Z",
         );
@@ -788,12 +831,12 @@ mod tests {
         assert_eq!(av_b2.fecha_ultimo_cierre.as_deref(), Some("2026-10-25"));
         assert_eq!(av_b2.dias_faltan_estimados, Some(0));
 
-        // General: incluye B1 (5) + B2 (1) sin duplicar `t2` que está en B1 y S1, ni incluir `t_suelta` -> total 6.
+        // General: incluye B1 (5) + B2 (1) + `t_suelta`, sin duplicar `t2` que está en B1 y S1 -> total 7.
         let gen = datos_general(e.db_a.conexion(), hoy).unwrap();
         assert!(gen.es_general);
-        assert_eq!(gen.total_tareas, 6);
+        assert_eq!(gen.total_tareas, 7);
         assert_eq!(gen.terminadas, 4);
-        assert_eq!(gen.restantes_actuales, 2);
+        assert_eq!(gen.restantes_actuales, 3);
         assert_eq!(gen.dias.first().map(String::as_str), Some("2026-10-01"));
 
         // Sincroniza máquina B y comprueba cálculos idénticos.
@@ -812,7 +855,7 @@ mod tests {
     /// 2. Sprint ya cerrado manualmente (grafica desde la copia de `reportes_sprint`).
     /// 3. Backlog (restantes por día, ritmo de 4 semanas y cierre estimado).
     /// 4. General (todas las tareas en algún sprint o backlog sin duplicar,
-    ///    excluyendo las sueltas).
+    ///    incluyendo las sueltas).
     /// 5. Sincronización en máquina B por OneDrive obteniendo métricas idénticas.
     ///
     /// Al terminar borra el workspace y la subcarpeta de OneDrive.
@@ -976,10 +1019,10 @@ mod tests {
             assert_eq!(av_b1.ritmo.salieron_4_semanas, 0);
             assert_eq!(av_b1.fecha_cierre_estimada, None);
 
-            // General: t_s1_ayer + t_s1_hoy (solo 1 vez aunque esté en S1 y B1) + t_b1_pend = 3 (sin t_suelta).
+            // General: t_s1_ayer + t_s1_hoy (solo 1 vez aunque esté en S1 y B1) + t_b1_pend + t_suelta = 4.
             let gen_antes = datos_avance_general_en(&estado_a).unwrap();
             assert!(gen_antes.es_general);
-            assert_eq!(gen_antes.total_tareas, 3);
+            assert_eq!(gen_antes.total_tareas, 4);
             assert_eq!(gen_antes.terminadas, 1);
             assert_eq!(gen_antes.ritmo.salieron_4_semanas, 1);
             assert!(gen_antes.fecha_cierre_estimada.is_some());

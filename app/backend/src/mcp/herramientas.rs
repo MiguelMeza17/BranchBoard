@@ -94,7 +94,7 @@ const HERRAMIENTAS: &[Herramienta] = &[
     },
     Herramienta {
         nombre: "ver_avance",
-        descripcion: "Avance general, o el de un sprint o backlog.",
+        descripcion: "Avance general (todas las tareas del proyecto), o el de un sprint o backlog.",
         escribe: false,
         datos: || {
             (

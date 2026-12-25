@@ -708,7 +708,7 @@ Se muestra en los detalles de la tarea, en la sección **"Cambios prestados"**.
 - `fecha_creacion` (AAAA-MM-DD, fecha **local** del equipo, se pone sola al crear la tarea) y `fecha_completada` (al pasar a "terminada"; se borra si se reabre).
 - **Sprint** (`con_fecha = true`): tareas restantes por día entre `fecha_inicio` y `fecha_fin` = total − terminadas hasta ese día; línea ideal recta de total a 0; proyección por **regresión lineal** de los días ya transcurridos (el cierre estimado es el primer día en que la recta llega a 0). Un sprint por empezar solo muestra la línea ideal. Un sprint cerrado se grafica con la **copia de sus tareas al cierre** (ver `reportes_sprint` en [Modelo de datos: tabla `sprints`](#modelo-de-datos-tabla-sprints)).
 - **Backlog** (`con_fecha = false`): restantes por día desde su primera tarea hasta hoy = creadas − terminadas (sube cuando entran tareas, baja cuando se cierran). Ritmo = tareas terminadas en las **últimas 4 semanas**; también se muestran las que entran por semana. Cierre estimado = restantes ÷ ritmo (sin ritmo: "Sin avance todavía"; sin restantes: "Terminado" con la fecha del último cierre).
-- **General**: no es un backlog guardado; es el avance de todo el proyecto = todas las tareas que están en algún sprint o backlog (cada una una vez), calculado como un backlog.
+- **General**: no es un backlog guardado; es el avance de todo el proyecto = todas las tareas fuera de la Papelera, estén o no en un sprint o backlog (cada una una vez), calculado como un backlog.
 - **Descartado**: la línea secundaria de "changesets hechos por día" de todo el repositorio no está en el frontend.
 
 ## Identidad de usuario

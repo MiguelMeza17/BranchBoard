@@ -1,12 +1,15 @@
 import { Line } from 'react-chartjs-2';
-import type { ScriptableContext } from 'chart.js';
+import type { Chart, ScriptableContext } from 'chart.js';
 import '../lib/charts';
-import type { Sprint, Tarea } from '../types';
+import { ESTADOS, type Sprint, type Tarea } from '../types';
+import { estadoMeta } from '../lib/ui';
 import { IconoEnLinea } from './Icono';
 import { REJILLA, TINTA, TINTA_SUAVE, VERDE, fechaCorta, lineaHoy, listarDias, sumarDias } from './BurndownChart';
 
-// Avance de un backlog (sin fecha de fin): el ritmo se mide con las últimas 4 semanas.
+// Avance de un backlog (sin fecha de fin): el ritmo se mide con las últimas 4 semanas, o con los días que
+// lleve si empezó hace menos (mínimo una semana, para que un solo día no lo dispare). Mismas reglas en avance.rs.
 const VENTANA_DIAS = 28;
+const VENTANA_MINIMA = 7;
 const MAX_PROYECCION_DIAS = 365;
 
 const degradado = (rgb: string, alfa: number) => (ctx: ScriptableContext<'line'>) => {
@@ -30,6 +33,36 @@ const tooltip = {
   usePointStyle: true,
 };
 
+// "7 de enero": con el mes completo no se confunde con una cantidad de días.
+const fechaLarga = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString('es', { day: 'numeric', month: 'long' });
+
+// La fecha estimada, escrita donde la recta de proyección llega a 0.
+const etiquetaFin = (texto: string | null) => ({
+  id: 'etiquetaFin',
+  afterDatasetsDraw(chart: Chart) {
+    const punto = chart.getDatasetMeta(1)?.data?.[1];
+    if (!texto || !punto) return;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.font = '600 12px Inter, sans-serif';
+    const ancho = ctx.measureText(texto).width + 14;
+    const x = punto.x + 8 - ancho;
+    const y = punto.y - 34;
+    // Con fondo: la recta pasa por detrás y no tapa la fecha.
+    ctx.fillStyle = '#1b1f2a';
+    ctx.strokeStyle = 'rgba(34,197,94,0.5)';
+    ctx.beginPath();
+    ctx.roundRect(x, y, ancho, 22, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#86efac';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(texto, x + 7, y + 11.5);
+    ctx.restore();
+  },
+});
+
 function Dato({ titulo, valor, tono }: { titulo: string; valor: string; tono?: string }) {
   return (
     <div>
@@ -52,10 +85,40 @@ function Leyenda({ items }: { items: { nombre: string; estilo: React.CSSProperti
   );
 }
 
-export function BacklogChart({ backlog, tareas }: { backlog: Sprint; tareas: Tarea[] }) {
+/** Cómo están hoy las tareas: una barra repartida por estado y su cuenta. */
+function PorEstado({ tareas }: { tareas: Tarea[] }) {
+  const cuentas = ESTADOS.map((e) => ({ ...estadoMeta[e], n: tareas.filter((t) => t.estado === e).length })).filter((c) => c.n > 0);
+  return (
+    <div className="mb-6">
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+        {cuentas.map((c) => (
+          <span key={c.label} style={{ flexGrow: c.n, background: c.dot }} />
+        ))}
+      </div>
+      <ul className="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-muted">
+        {cuentas.map((c) => (
+          <li key={c.label} className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full" style={{ background: c.dot }} />
+            {c.label}
+            <span className="font-semibold tabular-nums text-text">{c.n}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Avance de un backlog, o de todo el proyecto (`general`). */
+export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; tareas: Tarea[]; general?: boolean }) {
   const hoy = new Date().toISOString().slice(0, 10);
   const primera = tareas.reduce((min, t) => (t.fecha_creacion < min ? t.fecha_creacion : min), backlog.fecha_inicio);
-  const dias = listarDias(primera, hoy < primera ? primera : hoy);
+  const diasTranscurridos = listarDias(primera, hoy < primera ? primera : hoy).length;
+  // Terminado: la gráfica acaba el día en que se cerró la última tarea.
+  const ultimoCierre = tareas.every((t) => t.fecha_completada)
+    ? tareas.reduce((max, t) => (t.fecha_completada! > max ? t.fecha_completada! : max), primera)
+    : hoy;
+  const fin = ultimoCierre < hoy ? ultimoCierre : hoy;
+  const dias = listarDias(primera, fin < primera ? primera : fin);
   const idxHoy = dias.length - 1;
 
   const totales = dias.map((d) => tareas.filter((t) => t.fecha_creacion <= d).length);
@@ -69,16 +132,40 @@ export function BacklogChart({ backlog, tareas }: { backlog: Sprint; tareas: Tar
   const desde = sumarDias(hoy, -VENTANA_DIAS);
   const salen = tareas.filter((t) => t.fecha_completada && t.fecha_completada > desde).length;
   const entran = tareas.filter((t) => t.fecha_creacion > desde).length;
-  const porSemana = (n: number) => (n * 7) / VENTANA_DIAS;
-  const ritmoDia = salen / VENTANA_DIAS;
+  const ventana = Math.min(VENTANA_DIAS, Math.max(VENTANA_MINIMA, diasTranscurridos));
+  const porSemana = (n: number) => (n * 7) / ventana;
+  // Proyección prudente: el más lento entre el ritmo reciente y el de todo el recorrido, para que unas
+  // semanas muy buenas no prometan una fecha irreal. Sin cierres recientes, el de todo el recorrido.
+  const ritmoTotal = terminadas / Math.max(VENTANA_MINIMA, diasTranscurridos);
+  const ritmoDia = salen > 0 ? Math.min(salen / ventana, ritmoTotal) : ritmoTotal;
   const diasFaltan = restantes === 0 ? 0 : ritmoDia > 0 ? Math.min(MAX_PROYECCION_DIAS, Math.ceil(restantes / ritmoDia)) : null;
   const fechaEstimada = diasFaltan !== null ? sumarDias(hoy, diasFaltan) : null;
   const crece = entran > salen;
   const terminado = total > 0 && restantes === 0;
   const fechaUltimoCierre = tareas.reduce((max, t) => (t.fecha_completada && t.fecha_completada > max ? t.fecha_completada : max), '');
 
+  // Lo mejor que está pasando, siempre con datos reales: la recta es prudente y este mensaje anima.
+  const cuantas = (e: Tarea['estado']) => tareas.filter((t) => t.estado === e).length;
+  const n = (c: number) => `${c} ${c === 1 ? 'tarea' : 'tareas'}`;
+  const diasSiSiguenAsi = salen > 0 ? Math.ceil(restantes / (salen / ventana)) : null;
+  const animo = terminado
+    ? `¡Lo lograron! ${total === 1 ? 'La tarea se terminó' : `Las ${total} tareas se terminaron`} el ${fechaLarga(fechaUltimoCierre)}.`
+    : diasSiSiguenAsi !== null && diasFaltan !== null && diasSiSiguenAsi < diasFaltan
+      ? `¡Van más rápido que antes! Si siguen así, podrían terminar el ${fechaLarga(sumarDias(hoy, diasSiSiguenAsi))}.`
+      : salen > 0
+        ? `¡Buen ritmo! ${n(salen)} ${salen === 1 ? 'terminada' : 'terminadas'} en los últimos ${ventana} días.`
+        : terminadas * 2 >= total
+          ? `¡Ya van por la mitad o más! ${terminadas} de ${total} terminadas.`
+          : cuantas('en revisión') > 0
+            ? `¡Ya casi! ${n(cuantas('en revisión'))} en revisión, a un paso de terminar.`
+            : cuantas('en producción') > 0
+              ? `¡Ya arrancaron! ${n(cuantas('en producción'))} en marcha.`
+              : terminadas > 0
+                ? `Ya llevan ${n(terminadas)} ${terminadas === 1 ? 'terminada' : 'terminadas'}. ¡A por la siguiente!`
+                : 'Todo listo para empezar. ¡A por la primera tarea!';
+
   if (total === 0) {
-    return <p className="text-sm text-muted">Esta lista todavía no tiene tareas.</p>;
+    return <p className="text-sm text-muted">{general ? 'El proyecto todavía no tiene tareas.' : 'Este backlog todavía no tiene tareas.'}</p>;
   }
 
   const etiqueta = (x: number) => fechaCorta(sumarDias(primera, x));
@@ -130,11 +217,19 @@ export function BacklogChart({ backlog, tareas }: { backlog: Sprint; tareas: Tar
           ) : (
             <Dato
               titulo="Cierre estimado"
-              valor={fechaEstimada ? `${fechaCorta(fechaEstimada)} · ${diasFaltan} días` : 'Sin avance todavía'}
+              valor={
+                diasFaltan === MAX_PROYECCION_DIAS
+                  ? 'Más de un año'
+                  : fechaEstimada
+                    ? `${fechaLarga(fechaEstimada)} · en ${diasFaltan} ${diasFaltan === 1 ? 'día' : 'días'}`
+                    : 'Al terminar la primera tarea'
+              }
             />
           )}
         </dl>
       </div>
+
+      {!terminado && <PorEstado tareas={tareas} />}
 
       <div style={{ height: 320 }}>
         <Line
@@ -160,14 +255,18 @@ export function BacklogChart({ backlog, tareas }: { backlog: Sprint; tareas: Tar
                 ? [
                     {
                       label: 'Proyección',
+                      clip: false as const,
                       data: [
                         { x: idxHoy, y: restantes },
                         { x: xFin, y: 0 },
                       ],
-                      borderColor: 'rgba(34,197,94,0.55)',
-                      borderDash: [2, 4],
+                      borderColor: 'rgba(34,197,94,0.8)',
+                      borderDash: [6, 5],
                       borderWidth: 2,
-                      pointRadius: 0,
+                      pointRadius: [0, 5],
+                      pointBackgroundColor: '#151922',
+                      pointBorderColor: VERDE,
+                      pointBorderWidth: 2,
                       pointHoverRadius: 0,
                       fill: false,
                     },
@@ -175,11 +274,14 @@ export function BacklogChart({ backlog, tareas }: { backlog: Sprint; tareas: Tar
                 : []),
             ],
           }}
-          plugins={[lineaHoy(hayProyeccion ? idxHoy : null)]}
+          plugins={[
+            lineaHoy(hayProyeccion ? idxHoy : null),
+            etiquetaFin(hayProyeccion && fechaEstimada && diasFaltan !== MAX_PROYECCION_DIAS ? `Fin estimado: ${fechaLarga(fechaEstimada)}` : null),
+          ]}
           options={{
             maintainAspectRatio: false,
             parsing: false,
-            layout: { padding: { top: 20, right: 8 } },
+            layout: { padding: { top: 20, right: 12 } },
             interaction: { mode: 'nearest', axis: 'x', intersect: false },
             plugins: {
               legend: { display: false },
@@ -204,14 +306,15 @@ export function BacklogChart({ backlog, tareas }: { backlog: Sprint; tareas: Tar
               : []),
           ]}
         />
-        <p className={`mt-3 flex items-center gap-1.5 text-xs ${crece && !terminado ? 'text-orange-300' : 'text-green-300'}`}>
-          <IconoEnLinea nombre={crece && !terminado ? 'alerta' : 'check'} sinColor />
-          {terminado
-            ? `Lista terminada: las ${total} tareas se cerraron el ${fechaCorta(fechaUltimoCierre)}.`
-            : crece
-              ? 'Entran más tareas de las que se terminan: la lista crece.'
-              : 'Se terminan más tareas de las que entran: la lista baja.'}
-        </p>
+        <div className="mt-3 text-right">
+          <p className="flex items-center justify-end gap-1.5 text-sm font-medium text-green-300">
+            <IconoEnLinea nombre={terminado ? 'check' : 'avance'} sinColor />
+            {animo}
+          </p>
+          {crece && !terminado && hayProyeccion && (
+            <p className="mt-0.5 text-xs text-faint">Están entrando más tareas de las que se terminan: la fecha se puede mover.</p>
+          )}
+        </div>
       </div>
     </section>
   );

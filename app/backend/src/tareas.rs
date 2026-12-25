@@ -2815,7 +2815,7 @@ fn aplicar_cambios_en_fila(tarea: &mut Tarea, c_edit: &CambiosTarea) -> Resultad
         if let (Some(ref actual), Some(ref destino)) = (&tarea.backlog_id, &nuevo) {
             if actual != destino {
                 return Err(Error::Validacion(
-                    "La tarea ya está en otra lista; primero hay que quitarla de esa".into(),
+                    "La tarea ya está en otro backlog; primero hay que quitarla de ese".into(),
                 ));
             }
         }
