@@ -232,7 +232,7 @@ pub fn registrar_deteccion(
         .map(|cd| {
             cd.changesets
                 .iter()
-                .map(|x| format!("cs:{}", x.changeset))
+                .map(|x| format!("envío {}", x.changeset))
                 .collect::<Vec<_>>()
                 .join(", ")
         })
@@ -404,7 +404,7 @@ pub fn changeset_base(cd: &CambiosDirectos, cabeza_dev: i64) -> Resultado<i64> {
         .ok_or_else(|| Error::Validacion("La tarea roja no tiene envíos".into()))?;
     primero.padre.ok_or_else(|| {
         Error::Validacion(format!(
-            "No se sabe de qué envío sale cs:{}: vuelve a revisar Unity VC",
+            "No se sabe de qué envío sale el {}: vuelve a revisar Unity VC",
             primero.changeset
         ))
     })

@@ -120,7 +120,7 @@ export function BurndownChart({
     return (
       <>
         <h3 className="mb-2 text-sm font-semibold text-text">{sprint.nombre}</h3>
-        <p className="text-sm text-muted">Este sprint no tiene fechas — no se puede graficar el burndown.</p>
+        <p className="text-sm text-muted">Este sprint no tiene fechas — no se puede hacer la gráfica.</p>
       </>
     );
   }

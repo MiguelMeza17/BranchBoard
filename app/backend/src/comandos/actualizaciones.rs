@@ -6,7 +6,7 @@
 //! fuera de la carpeta de instalación, así que no se pierden.
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::error::{Error, Resultado};
@@ -71,6 +71,10 @@ pub async fn instalar_actualizacion(app: AppHandle, estado: State<'_, AppState>)
         return Err(Error::Validacion("Ya tienes la última versión.".into()));
     };
 
+    // El instalador cierra la app sin pasar por el botón de cerrar.
+    if let Some(principal) = app.get_webview_window("main") {
+        crate::ventana::recordar(&principal);
+    }
     let mut descargado: u64 = 0;
     let avisar = app.clone();
     nueva

@@ -85,7 +85,7 @@ pub fn unir_en(estado: &AppState, tarea_id: &str) -> Resultado<CambiosEntrantes>
     let antes = calcular(estado, &workspace, &rama, &todas)?;
     if !antes.en_rama {
         return Err(Error::Validacion(format!(
-            "Tu carpeta del proyecto está en la rama {}, no en {rama}: cambia a esa rama antes de unir sus cambios entrantes",
+            "Tu carpeta del proyecto está en la rama {}, no en {rama}: cambia a esa rama antes de unir sus cambios por recibir",
             antes.rama_actual
         )));
     }
@@ -95,7 +95,7 @@ pub fn unir_en(estado: &AppState, tarea_id: &str) -> Resultado<CambiosEntrantes>
     let pendientes = ramas::cambios_pendientes(estado, &workspace)?;
     if !pendientes.is_empty() {
         return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin enviar en esta rama. Guárdalos o deshazlos antes de unir los cambios entrantes",
+            "Tienes {} cambio(s) sin enviar en esta rama. Guárdalos o deshazlos antes de unir los cambios por recibir",
             pendientes.len()
         )));
     }

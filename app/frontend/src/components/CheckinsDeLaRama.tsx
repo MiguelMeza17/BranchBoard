@@ -70,7 +70,7 @@ export function CheckinsDeLaRama({ tarea }: { tarea: Tarea }) {
             onCerrar={() => setVer(null)}
             onCopiar={(hash) => {
               navigator.clipboard?.writeText(hash);
-              showToast(`Hash ${hash} copiado`, 'info');
+              showToast(`Número de envío ${hash} copiado`, 'info');
             }}
             onAnterior={ver < lista.length - 1 ? () => setVer(ver + 1) : undefined}
             onSiguiente={ver > 0 ? () => setVer(ver - 1) : undefined}
@@ -122,7 +122,7 @@ export function CambiosEntrantes({ tarea }: { tarea: Tarea }) {
   );
   return (
     <div className="rounded-xl border border-border bg-surface p-3">
-      <dt className="mb-2 text-xs font-semibold text-muted">⇣ Incoming changes ({enRama ? total : '—'})</dt>
+      <dt className="mb-2 text-xs font-semibold text-muted">⇣ Cambios por recibir ({enRama ? total : '—'})</dt>
       {!enRama ? (
         <div className="flex flex-wrap items-center gap-2 text-[12px] text-faint">
           <span className="min-w-0 flex-1">
@@ -179,7 +179,7 @@ export function CambiosEntrantes({ tarea }: { tarea: Tarea }) {
             open
             onClose={() => setVer(null)}
             title={`⇣ ${viendo.titulo}`}
-            subtitle={`Incoming change de ${viendo.id} hacia ${rama}`}
+            subtitle={`Cambios por recibir de ${viendo.id} hacia ${rama}`}
             size="md"
             footer={
               <div className="flex w-full items-center justify-end gap-2">

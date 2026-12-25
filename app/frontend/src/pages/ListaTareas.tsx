@@ -346,7 +346,7 @@ export function ListaTareas() {
               Expandir todo
             </button>
             <button className="btn-ghost text-xs" onClick={() => expandirTodo(false)}>
-              Colapsar todo
+              Contraer todo
             </button>
           </div>
         )}

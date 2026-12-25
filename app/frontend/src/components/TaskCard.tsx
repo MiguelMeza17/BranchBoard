@@ -108,7 +108,7 @@ export function TaskCard({
                   title={`Envíos directos en ${tarea.cambios_directos.rama}`}
                 >
                   ⚠ En {ramaCorta(tarea.cambios_directos.rama)} ·{' '}
-                  {tarea.cambios_directos.changesets.map((c) => `cs:${c.changeset}`).join(', ')}
+                  {tarea.cambios_directos.changesets.map((c) => `envío ${c.changeset}`).join(', ')}
                 </span>
               )}
               {tarea.pendiente_aprobacion && (

@@ -8,7 +8,7 @@ import { Icono } from './Icono';
 
 // Vista "Historial" de Branches: cada rama es una caja que contiene a sus hijas (main guarda a
 // todo: dentro dev, dentro de dev las tareas y dentro de cada tarea sus subtareas). Cada una
-// con su historia (de dónde salió, qué se fusionó en ella, en qué se fusionó) y sus commits.
+// con su historia (de dónde salió, qué se unió a ella, en qué se fusionó) y sus commits.
 // Solo datos: las explicaciones viven en documentacion/AGENTE.md.
 
 const normalizar = (s: string) =>
@@ -105,7 +105,7 @@ export function HistorialRamas({ busqueda, abierta, onAbrir }: {
                 <Fusionada key={h.id} tarea={h} destino={t.id} commits={commitsDe.get(h.id) ?? []} usuarios={usuarios} enfocada={abierta === h.id} />
               ))}
               <Evento
-                texto={t.estado === 'terminada' ? `${t.id} se fusionó en ${padre ? padre.id : 'dev'}` : `${t.id} ahora: ${m.label}`}
+                texto={t.estado === 'terminada' ? `${t.id} se unió a ${padre ? padre.id : 'dev'}` : `${t.id} ahora: ${m.label}`}
                 detalle={t.estado === 'terminada' ? t.fecha_completada ?? undefined : undefined}
                 color={m.dot}
               />
@@ -138,7 +138,7 @@ export function HistorialRamas({ busqueda, abierta, onAbrir }: {
           historial={
             <Seccion titulo="Historia">
               <Evento texto="main" detalle="antes del PR #17" />
-              <Evento texto="dev fusionado en main" detalle="PR #17" />
+              <Evento texto="dev unido a main" detalle="PR #17" />
             </Seccion>
           }
         >
@@ -147,7 +147,7 @@ export function HistorialRamas({ busqueda, abierta, onAbrir }: {
             nombre="dev"
             color="#2dd4bf"
             nivel={1}
-            detalle={`${mergesDev.length} fusionadas`}
+            detalle={`${mergesDev.length} unidas`}
             abierta={abierta === 'dev' || mergesDev.some((t) => t.id === abierta)}
             onClick={() => alternar('dev')}
             historial={
@@ -234,7 +234,7 @@ function Fusionada({ tarea, destino, commits, usuarios, enfocada }: {
         <span className="shrink-0 font-mono text-faint">{tarea.id}</span>
         <span className="min-w-0 flex-1 truncate text-faint">{tarea.titulo}</span>
         <span className="shrink-0 text-faint">
-          se fusionó en {destino} · <span className="font-mono">{tarea.fecha_completada ?? ''}</span>
+          se unió a {destino} · <span className="font-mono">{tarea.fecha_completada ?? ''}</span>
         </span>
         <span className="shrink-0 text-faint">
           {commits.length} envío{commits.length === 1 ? '' : 's'} {ver ? '▾' : '▸'}
@@ -302,7 +302,7 @@ function LineaCommits({ commits, color, usuarios }: { commits: Commit[]; color: 
 
   const copiar = (hash: string) => {
     navigator.clipboard?.writeText(hash);
-    showToast(`Hash ${hash} copiado`, 'info');
+    showToast(`Número de envío ${hash} copiado`, 'info');
   };
 
   return (
@@ -468,7 +468,7 @@ export function DetalleCommit({ commit, posicion, total, usuario, onCerrar, onCo
           <span className="ml-2 text-faint">{haceCuanto(commit.fecha)}</span>
         </FilaDetalle>
         <DiffCommitAbierto key={`${commit.tarea_id}:${commit.hash}`} tareaId={commit.tarea_id} hash={commit.hash} />
-        <FilaDetalle k="Hash">
+        <FilaDetalle k="Número">
           <span className="font-mono text-text">{commit.hash}</span>
           <button
             type="button"

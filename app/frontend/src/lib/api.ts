@@ -174,7 +174,7 @@ export interface ProgresoActualizacion {
 }
 
 /** Versión que muestra el mockup en el navegador. */
-const VERSION_MOCKUP = '0.2.0';
+const VERSION_MOCKUP = '0.2.1';
 
 /** Resultado de un escaneo de `ops/` (`sincronizar_eventos`). */
 export interface ResumenSincronizacion {
@@ -1231,7 +1231,7 @@ export const api = {
           instalado_ahora: false,
           abrio_descarga: false,
           estado: { instalado: true, ruta: null },
-          mensaje: 'Unity Version Control (cm) ya está instalado.',
+          mensaje: 'Unity Version Control ya está instalado.',
         })),
     ),
 

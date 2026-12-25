@@ -59,7 +59,7 @@ export function CambiosDirectosSeccion({ tarea }: { tarea: Tarea }) {
         {cd.changesets.map((c) => (
           <li key={c.changeset} className="rounded-lg border border-border bg-surface-2 px-3 py-2">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-              <span className="font-mono text-text">cs:{c.changeset}</span>
+              <span className="font-mono text-text">Envío {c.changeset}</span>
               <span className="text-muted">{c.autor}</span>
               <span className="text-faint">{fechaLocal(c.fecha)}</span>
             </div>
@@ -92,7 +92,7 @@ export function CambiosDirectosSeccion({ tarea }: { tarea: Tarea }) {
             <div className="col-span-2">
               <dt className="text-faint">Revertidos en {ramaCorta(cd.rama)}</dt>
               <dd className="font-mono text-text">
-                {cd.changesets_reversion.map((n) => `cs:${n}`).join(', ')}
+                {cd.changesets_reversion.map((n) => `envío ${n}`).join(', ')}
               </dd>
             </div>
           )}

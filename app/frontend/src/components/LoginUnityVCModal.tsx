@@ -4,7 +4,7 @@ import { Modal } from './Modal';
 import { Icono } from './Icono';
 
 // "Iniciar sesión con Unity VC". BranchBoard no tiene login propio: la identidad es la sesión de
-// Unity Version Control (`cm whoami`). En escritorio llama a `iniciar_sesion_unity_vc`, que abre el
+// Unity Version Control. En escritorio llama a `iniciar_sesion_unity_vc`, que abre el
 // inicio de sesión de Unity en el navegador (sin Plastic SCM) y guarda la sesión donde la guarda el cliente
 // oficial, así que sirve también para Plastic SCM; BranchBoard nunca ve ni guarda la contraseña. En navegador (mockup) simula el flujo.
 type Paso = 'elegir' | 'correo' | 'esperando' | 'tauri-listo' | 'tauri-error';
@@ -76,7 +76,7 @@ export function LoginUnityVCModal({
       if (res.activa && res.email) {
         onSesionIniciada(res.email);
       } else {
-        setErrorReal('Unity VC todavía no reporta una sesión activa (`cm whoami`).');
+        setErrorReal('Unity VC todavía no reporta una sesión activa.');
         setPaso('tauri-error');
       }
     } catch (e) {
@@ -112,7 +112,7 @@ export function LoginUnityVCModal({
               className="btn-ghost btn-sm w-full"
               onClick={() => void verificarAhoraReal()}
             >
-              Ya inicié sesión, verificar con cm whoami
+              Ya inicié sesión, verificar
             </button>
           </div>
         )}

@@ -1149,7 +1149,7 @@ export const useStore = create<State>((set, get) => {
         changesets: [],
       }));
       if (!enTauri()) set((st) => ({ entrantesRecibidos: [...st.entrantesRecibidos, ...hijos] }));
-      get().showToast(`Tu carpeta del proyecto ya tiene todos los cambios entrantes de ${destinoId}`, 'ok');
+      get().showToast(`Tu carpeta del proyecto ya tiene todos los cambios que llegaron a ${destinoId}`, 'ok');
       get().subirVersionDatos();
       return res;
     } catch (e) {

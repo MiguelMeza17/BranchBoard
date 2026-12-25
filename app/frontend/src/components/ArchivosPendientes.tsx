@@ -4,7 +4,7 @@ import { Icono } from './Icono';
 
 const estados: Record<string, string> = {
   CH: 'Modificado', AD: 'Añadido', DE: 'Eliminado', LD: 'Eliminado localmente',
-  MV: 'Movido', LM: 'Movido localmente', CO: 'Checkout', 'CO+CH': 'Checkout · modificado',
+  MV: 'Movido', LM: 'Movido localmente', CO: 'En edición', 'CO+CH': 'En edición · modificado',
   CP: 'Copiado', RP: 'Reemplazado', PENDIENTE: 'Pendiente',
 };
 

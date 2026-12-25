@@ -39,7 +39,7 @@ const SECCIONES: { titulo: string | null; items: NavItem[] }[] = [
       { to: '/avance', icon: 'avance', label: 'Avance' },
       { to: '/pendientes', icon: 'pendientes', label: 'Pendientes' },
       { to: '/reportes', icon: 'reportes', label: 'Reportes' },
-      { to: '/branches', icon: 'branches', label: 'Branches' },
+      { to: '/branches', icon: 'branches', label: 'Ramas' },
     ],
   },
   { titulo: 'Equipo', items: [{ to: '/usuarios', icon: 'usuarios', label: 'Usuarios' }] },

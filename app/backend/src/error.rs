@@ -18,7 +18,7 @@ pub enum Error {
     #[error("{0}")]
     Validacion(String),
     /// `cm` (Unity Version Control) no está instalado en la máquina.
-    #[error("Unity Version Control (cm) no está instalado")]
+    #[error("Unity Version Control no está instalado")]
     CmNoInstalado,
     /// No hay sesión de Unity VC iniciada (`cm whoami` falla).
     #[error("No se detectó una sesión de Unity VC")]

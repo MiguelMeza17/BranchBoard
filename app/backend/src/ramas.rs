@@ -291,7 +291,7 @@ pub fn cambiar_a_changeset(
     let ahora = rama_actual_workspace(estado, carpeta)?;
     if ahora.changeset != Some(changeset) {
         return Err(Error::Cm(format!(
-            "Tu carpeta quedó en cs:{:?} en vez de cs:{changeset}",
+            "Tu carpeta quedó en el envío {:?} en vez del {changeset}",
             ahora.changeset
         )));
     }
@@ -843,7 +843,7 @@ pub fn traer_cambios_workspace(
         Some(cs) => {
             if !pares.iter().any(|(id, _)| *id == cs) {
                 return Err(Error::NoEncontrado(format!(
-                    "el envío cs:{cs} en la rama {rama_origen}"
+                    "el envío {cs} en la rama {rama_origen}"
                 )));
             }
             (cs, None)
@@ -1399,7 +1399,7 @@ fn merge_y_checkin(
         || tiene_conflicto_merge_preview(&preview.stderr)
     {
         return Err(Error::Validacion(format!(
-            "Hay conflictos al trasladar cs:{cs}: resuélvelo en Unity VC y vuelve a intentarlo"
+            "Hay conflictos al trasladar el envío {cs}: resuélvelo en Unity VC y vuelve a intentarlo"
         )));
     }
     if !preview.exito() {

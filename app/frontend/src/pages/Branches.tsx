@@ -383,7 +383,7 @@ export function Branches() {
       // Sin textos explicativos en pantalla: las explicaciones viven en documentacion/AGENTE.md.
       // Cabeza de main = último merge en main (main/dev), igual que la cabeza de dev es su último
       // merge: no hay un recuadro "main" aparte. Click en ella cierra/abre el historial de main.
-      data: { nombre: CABEZA_MAIN, info: 'dev fusionado en main · PR #17' } satisfies RamaData,
+      data: { nombre: CABEZA_MAIN, info: 'dev unido a main · PR #17' } satisfies RamaData,
       style: { ...estiloRamaBase, border: '2px solid #60a5fa', cursor: 'pointer' },
     });
     if (historialMain) {
@@ -921,7 +921,7 @@ export function Branches() {
     // Ocupa todo el alto disponible: pantalla menos la barra superior (57px) y el margen de la
     // página (48px). El panel se estira y la leyenda queda abajo.
     <div className="flex flex-col" style={{ height: 'calc(100vh - 105px)' }}>
-      <PageHeader title="Branches" />
+      <PageHeader title="Ramas" />
       <div ref={panelRef} className="card relative min-h-[420px] flex-1 overflow-hidden">
         {/* Pestañas: Árbol / Historial */}
         <div className="absolute left-3 top-3 z-10 flex rounded-lg border border-border bg-surface-2 p-0.5 text-xs">
@@ -1050,7 +1050,7 @@ export function Branches() {
       <div className="mt-3 flex shrink-0 flex-wrap gap-4 text-xs text-muted">
         <span className="flex items-center gap-1.5">
           <span className="h-3 w-4 rounded border-2" style={{ borderColor: '#475063', background: '#161922' }} />
-          Fusionada
+          Unida
         </span>
         {(['en producción', 'en revisión'] as const).map((e) => (
           <span key={e} className="flex items-center gap-1.5">

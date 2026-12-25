@@ -83,7 +83,7 @@ pub fn instalar_cm(estado: &AppState) -> Resultado<ResultadoInstalacionCm> {
             instalado_ahora: false,
             abrio_descarga: false,
             estado: estado_cm(),
-            mensaje: "Unity Version Control (cm) ya está instalado en este equipo.".into(),
+            mensaje: "Unity Version Control ya está instalado en este equipo.".into(),
         });
     }
 
