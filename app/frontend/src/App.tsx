@@ -7,6 +7,7 @@ import { useAvisoActualizacion } from './lib/useAvisoActualizacion';
 import { CambiosSinEnviarModal } from './components/CambiosSinEnviarModal';
 import { ConflictoMergeModal } from './components/ConflictoMergeModal';
 import { Layout } from './components/Layout';
+import { RecuperarGuardadosModal } from './components/CambiosGuardados';
 import { SplashScreen } from './components/SplashScreen';
 import { AccesoProyecto } from './components/AccesoProyecto';
 import { ModalSolicitarAcceso } from './components/SolicitarAcceso';
@@ -120,6 +121,7 @@ export function App() {
       {splash}
       <ConflictoMergeModal />
       <CambiosSinEnviarModal />
+      <RecuperarGuardadosModal />
       <ModalSolicitarAcceso />
       <HashRouter>
         <Routes>

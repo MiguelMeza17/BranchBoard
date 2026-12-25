@@ -4,7 +4,7 @@ import { build } from 'vite';
 // Cambiar de rama con cambios sin enviar: abre la ventana en vez de un aviso, y al resolverlo sigue.
 const A = '/main/dev/T-1-a', B = '/main/dev/T-2-b';
 const llamadas = [];
-let limpia = false, falloLlevar = null, rama = A;
+let limpia = false, falloLlevar = null, rama = A, guardado = null, falloRecuperar = null;
 const sinEnviar = { codigo: 'cambios_sin_enviar', mensaje: 'Tienes 1 cambio(s) sin enviar' };
 globalThis.window = Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {
   invoke: async (comando, args) => {
@@ -21,6 +21,9 @@ globalThis.window = Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {
       rama = '/main/dev/T-3-c';
       return [{ ...get().tareas.find((t) => t.id === 'T-3'), rama_asociada: rama }];
     }
+    if (comando === 'guardar_cambios') { limpia = true; guardado = { shelve: 7, tarea_id: args.tareaId, fecha: '2026-12-24T21:00:00', archivos: ['a.cs'] }; return guardado; }
+    if (comando === 'recuperar_cambios') { if (!limpia) throw sinEnviar; if (falloRecuperar) throw falloRecuperar; limpia = false; guardado = null; return A; }
+    if (comando === 'cambios_guardados') return guardado ? [guardado] : [];
     return [];
   },
 } });
@@ -66,4 +69,32 @@ limpia = true;
 await get().seguirCambioDeRama(false);
 await espera(() => rama === A);
 assert.equal(cuantas('llevar_cambios_a_tarea'), 2);
-console.log('OK: ventana en vez de aviso, llevar con y sin fallo, tomar llevando y seguir con la carpeta limpia.');
+
+// Guardar para después: la carpeta queda limpia y el cambio sigue; al volver ofrece recuperarlos.
+limpia = false;
+get().abrirEnUnity('T-2', B);
+await espera(() => get().cambioDeRama);
+await get().guardarCambios('T-1');
+assert.equal(get().guardados.length, 1);
+await get().seguirCambioDeRama(false);
+await espera(() => rama === B);
+let abiertas = cuantas('abrir_en_unity');
+get().abrirEnUnity('T-1', A);
+assert.deepEqual({ ...get().ofrecerGuardados }, { tareaId: 'T-1', rama: A });
+assert.equal(cuantas('abrir_en_unity'), abiertas, 'primero pregunta');
+
+falloRecuperar = { codigo: 'validacion', mensaje: 'a.cs cambió' };
+await assert.rejects(get().recuperarGuardados(get().guardados[0]), /cambió/);
+await espera(() => get().guardados.length === 1);
+falloRecuperar = null;
+limpia = false;
+assert.equal(await get().recuperarGuardados(get().guardados[0]), false, 'con otros cambios abre su ventana');
+await espera(() => get().cambioDeRama);
+get().cerrarCambioDeRama();
+limpia = true;
+assert.equal(await get().recuperarGuardados(get().guardados[0]), true);
+assert.equal(get().guardados.length, 0);
+rama = A;
+get().abrirEnUnity('T-1', A, undefined, true);
+await espera(() => cuantas('abrir_en_unity') === abiertas + 1);
+console.log('OK: ventana en vez de aviso, llevar, tomar llevando, seguir con la carpeta limpia, guardar y recuperar.');

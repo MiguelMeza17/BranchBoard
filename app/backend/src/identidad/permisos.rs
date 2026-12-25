@@ -121,6 +121,11 @@ pub const PERMISOS: &[(&str, Acceso)] = &[
     ("listar_actividad_pendiente", Acceso::Roles(TODOS)),
     ("cambiar_a_rama_tarea", Acceso::Roles(TODOS)),
     ("llevar_cambios_a_tarea", Acceso::Roles(TODOS)),
+    // Cambios guardados para después (shelve): solo los de la propia cuenta.
+    ("cambios_guardados", Acceso::Roles(TODOS)),
+    ("guardar_cambios", Acceso::Roles(TODOS)),
+    ("recuperar_cambios", Acceso::Roles(TODOS)),
+    ("descartar_guardados", Acceso::Roles(TODOS)),
     ("cambios_entrantes", Acceso::Roles(TODOS)),
     ("unir_cambios_entrantes", Acceso::Roles(TODOS)),
     ("hacer_checkin", Acceso::Roles(TODOS)),

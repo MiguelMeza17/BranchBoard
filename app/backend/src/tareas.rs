@@ -9696,6 +9696,105 @@ mod tests {
 
     #[test]
     #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
+    fn entorno_real_guardar_y_recuperar_cambios() {
+        use crate::cm::lectura::rama_actual_workspace;
+        use crate::comandos::tareas::{hacer_checkin_en, tomar_en};
+        use crate::guardados::{cuantos, descartar_en, guardar_en, listar_en, recuperar_en};
+
+        correr_entorno_real("guardar", |env| {
+            let admin = env.admin_fila.email.clone();
+            let id = env
+                .crear_tarea(&admin, Rol::Administrador, "Guardar 1")
+                .id;
+            let tomada = tomar_en(&env.estado_a, &id).unwrap();
+            env.registrar_ramas_de(&tomada);
+            let rama = tomada[0].rama_asociada.clone().unwrap();
+            let ruta = |r: &str| env.ws_ruta.join(r);
+            let leer = |r: &str| std::fs::read_to_string(ruta(r)).unwrap();
+            let cm = |args: &[&str]| {
+                crate::cm::Comando::cm()
+                    .args(args.iter().copied())
+                    .en(&env.ws_ruta)
+                    .exigir_exito(&env.estado_a)
+                    .unwrap()
+            };
+            let pendientes =
+                || crate::ramas::cambios_pendientes(&env.estado_a, &env.ws_ruta).unwrap();
+            let original = leer("LEEME.txt");
+
+            // Lo que dejó una corrida anterior que falló a la mitad.
+            for g in listar_en(&env.estado_a).unwrap() {
+                descartar_en(&env.estado_a, &g.tarea_id, g.shelve).unwrap();
+            }
+            // Solo otra fecha: no hay nada que guardar.
+            std::fs::write(ruta("LEEME.txt"), &original).unwrap();
+            assert!(guardar_en(&env.estado_a, &id).is_err(), "sin cambios");
+
+            // Nuevo en carpeta nueva, modificado, movido y borrado; un privado que no se toca.
+            std::fs::create_dir_all(ruta("nueva")).unwrap();
+            std::fs::write(ruta("nueva/n.txt"), "nuevo").unwrap();
+            cm(&["add", "-R", "nueva"]);
+            std::fs::write(ruta("LEEME.txt"), "mio").unwrap();
+            cm(&["move", "T-104.txt", "movido.txt"]);
+            cm(&["remove", "directo_en_dev.txt"]);
+            std::fs::write(ruta("privado.txt"), "p").unwrap();
+            let sin_enviar = pendientes();
+
+            let g = guardar_en(&env.estado_a, &id).unwrap();
+            assert!(pendientes().is_empty());
+            assert_eq!(leer("LEEME.txt"), original);
+            assert!(!ruta("nueva").exists() && ruta("T-104.txt").exists());
+            assert_eq!(leer("privado.txt"), "p");
+            assert_eq!(cuantos(&env.estado_a, &id).unwrap(), 1);
+            let lista = listar_en(&env.estado_a).unwrap();
+            let mio = lista.iter().find(|x| x.shelve == g.shelve).unwrap();
+            assert_eq!(mio.archivos.len(), sin_enviar.len(), "{:?}", mio.archivos);
+            assert!(recuperar_en(&env.estado_a, "T-999", g.shelve).is_err());
+
+            // Con otros cambios sin enviar no se mezcla nada.
+            std::fs::write(ruta("LEEME.txt"), "otro").unwrap();
+            let e = recuperar_en(&env.estado_a, &id, g.shelve).unwrap_err();
+            assert_eq!(e.codigo(), "cambios_sin_enviar");
+            assert_eq!(leer("LEEME.txt"), "otro");
+            cm(&["undo", "LEEME.txt"]);
+
+            // Desde otra rama: vuelve a la suya, los pone todos y borra el guardado.
+            env.volver_a_dev();
+            recuperar_en(&env.estado_a, &id, g.shelve).unwrap();
+            assert_eq!(
+                rama_actual_workspace(&env.estado_a, &env.ws_ruta)
+                    .unwrap()
+                    .rama,
+                rama
+            );
+            assert_eq!(leer("LEEME.txt"), "mio");
+            assert_eq!(leer("nueva/n.txt"), "nuevo");
+            assert!(ruta("movido.txt").exists() && !ruta("directo_en_dev.txt").exists());
+            assert_eq!(pendientes().len(), sin_enviar.len());
+            assert_eq!(cuantos(&env.estado_a, &id).unwrap(), 0);
+
+            // Recuperados se pueden volver a guardar. Si la rama cambió uno de ellos, no se pisa.
+            // (`cm` da por «sin cambios» un archivo recuperado: tiene que quedar dentro igual.)
+            let g = guardar_en(&env.estado_a, &id).unwrap();
+            assert!(g.archivos.contains(&"LEEME.txt".to_string()), "{:?}", g.archivos);
+            assert_eq!(g.archivos.len(), sin_enviar.len());
+            assert!(!ruta("nueva").exists());
+            std::fs::write(ruta("LEEME.txt"), "enviado").unwrap();
+            hacer_checkin_en(&env.estado_a, &rama, "c1", "", TipoTarea::Scripting).unwrap();
+            let e = recuperar_en(&env.estado_a, &id, g.shelve)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("LEEME.txt") && !e.contains("nueva"), "{e}");
+            assert!(pendientes().is_empty());
+            assert_eq!(cuantos(&env.estado_a, &id).unwrap(), 1);
+
+            descartar_en(&env.estado_a, &id, g.shelve).unwrap();
+            assert_eq!(cuantos(&env.estado_a, &id).unwrap(), 0);
+        });
+    }
+
+    #[test]
+    #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
     fn entorno_real_llevar_cambios_a_otra_tarea() {
         use crate::cm::lectura::rama_actual_workspace;
         use crate::comandos::tareas::{
@@ -9742,8 +9841,18 @@ mod tests {
                 .exigir_exito(&env.estado_a)
                 .unwrap();
 
-            // Sin choques llegan a B, que está en otro punto, y se pueden enviar.
+            // Sin choques llegan a B, que está en otro punto, sin dejar un shelve, y se pueden enviar.
+            let shelves = || {
+                crate::cm::Comando::cm()
+                    .args(["find", "shelve", "where owner='me'"])
+                    .args(["--format={shelveid}", "--nototal"])
+                    .en(&env.ws_ruta)
+                    .exigir_exito(&env.estado_a)
+                    .unwrap()
+            };
+            let antes = shelves();
             llevar_cambios_a_tarea_en(&env.estado_a, &b).unwrap();
+            assert_eq!(shelves(), antes);
             assert_eq!(rama(env), rama_b);
             assert_eq!(leer(), "mio");
             assert_eq!(

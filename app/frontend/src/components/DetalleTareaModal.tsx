@@ -4,6 +4,7 @@ import { CrearSubtareaSeccion } from './CrearSubtarea';
 import { CrearTareaModal } from './CrearTareaModal';
 import { AccionesRama, CambiosTraidos, RamaDeLaTarea } from './AccionesRama';
 import { CambiosEntrantes, CheckinsDeLaRama, PendingChanges } from './CheckinsDeLaRama';
+import { CambiosGuardadosSeccion } from './CambiosGuardados';
 import { CambiosDirectosSeccion } from './CambiosDirectos';
 import { estadoMeta } from '../lib/ui';
 import { useStore } from '../store/useStore';
@@ -39,6 +40,7 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
             <CambiosDirectosSeccion tarea={tarea} />
             <RamaDeLaTarea tarea={tarea} />
             <PendingChanges tarea={tarea} />
+            <CambiosGuardadosSeccion tarea={tarea} />
             <CambiosEntrantes tarea={tarea} />
             <CheckinsDeLaRama tarea={tarea} />
             <CambiosTraidos tarea={tarea} />

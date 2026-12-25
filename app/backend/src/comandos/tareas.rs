@@ -256,6 +256,17 @@ pub async fn cambiar_estado(
     id: String,
     nuevo_estado: EstadoTarea,
 ) -> Resultado<ResultadoCambioEstado> {
+    // Lo guardado para después no está en la rama: se avisa antes de mandarla a revisión. Si no se puede
+    // consultar (sin Unity VC o sin conexión), no se frena.
+    if nuevo_estado == EstadoTarea::EnRevision {
+        let n = crate::guardados::cuantos(&estado, &id).unwrap_or(0);
+        if n > 0 {
+            return Err(Error::Validacion(format!(
+                "{} tiene cambios guardados sin enviar. Recupéralos y envíalos, o descártalos, antes de mandarla a revisión",
+                id.trim()
+            )));
+        }
+    }
     cambiar_estado_en(&estado, &id, nuevo_estado)
 }
 
@@ -708,6 +719,43 @@ pub fn llevar_cambios_a_tarea_en(estado: &AppState, id: &str) -> Resultado<Strin
     })?;
     ramas::cambiar_a_rama_llevando_cambios(estado, &workspace, &rama)?;
     Ok(rama)
+}
+
+/// Cambios guardados para después de la propia cuenta (shelves de BranchBoard).
+#[tauri::command]
+pub async fn cambios_guardados(
+    estado: State<'_, AppState>,
+) -> Resultado<Vec<crate::guardados::CambiosGuardados>> {
+    crate::guardados::listar_en(&estado)
+}
+
+/// Guarda para después los cambios sin enviar de la rama de `tarea_id` y deja limpia la carpeta.
+#[tauri::command]
+pub async fn guardar_cambios(
+    estado: State<'_, AppState>,
+    tarea_id: String,
+) -> Resultado<crate::guardados::CambiosGuardados> {
+    crate::guardados::guardar_en(&estado, &tarea_id)
+}
+
+/// Vuelve a poner en la carpeta los cambios guardados `shelve` de `tarea_id`, en su rama.
+#[tauri::command]
+pub async fn recuperar_cambios(
+    estado: State<'_, AppState>,
+    tarea_id: String,
+    shelve: i64,
+) -> Resultado<String> {
+    crate::guardados::recuperar_en(&estado, &tarea_id, shelve)
+}
+
+/// Borra los cambios guardados `shelve` de `tarea_id` sin recuperarlos.
+#[tauri::command]
+pub async fn descartar_guardados(
+    estado: State<'_, AppState>,
+    tarea_id: String,
+    shelve: i64,
+) -> Resultado<()> {
+    crate::guardados::descartar_en(&estado, &tarea_id, shelve)
 }
 
 /// `hacer_checkin(rama, titulo, descripcion, tipo)`: ejecuta `cm checkin` en la rama
@@ -1316,10 +1364,12 @@ pub fn abrir_en_unity_preparar_en(
         changeset: estado_ws.changeset,
         ejecutable: lanzador.ejecutable.to_string_lossy().to_string(),
         usa_hub: lanzador.es_hub,
+        ya_abierto: false,
     })
 }
 
-/// Versión sin envoltorio Tauri completa de [`abrir_en_unity`] (#112).
+/// Versión sin envoltorio Tauri completa de [`abrir_en_unity`] (#112). Unity no abre dos veces la misma
+/// carpeta: si ya la tiene abierta, la rama cambia en ese mismo Unity y no se lanza otro.
 pub fn abrir_en_unity_en(
     estado: &AppState,
     tarea_id: &str,
@@ -1328,14 +1378,18 @@ pub fn abrir_en_unity_en(
 ) -> Resultado<ResultadoAbrirUnity> {
     let _yo = estado.exigir_permiso("abrir_en_unity")?;
     let workspace = estado.workspace_abierto()?;
+    let ya_abierto = unity::unity_abierto(&workspace);
     let (lanzador, estado_ws) = estado
         .con_db(|db| unity::preparar_apertura(estado, db, &workspace, tarea_id, rama, changeset))?;
-    unity::lanzar_unity(&lanzador, &workspace)?;
+    if !ya_abierto {
+        unity::lanzar_unity(&lanzador, &workspace)?;
+    }
     Ok(ResultadoAbrirUnity {
         rama_actual: estado_ws.rama,
         changeset: estado_ws.changeset,
         ejecutable: lanzador.ejecutable.to_string_lossy().to_string(),
         usa_hub: lanzador.es_hub,
+        ya_abierto,
     })
 }
 
