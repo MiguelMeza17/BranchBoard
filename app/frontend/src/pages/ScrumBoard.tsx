@@ -27,6 +27,8 @@ import { Modal } from '../components/Modal';
 import { DetalleTareaModal } from '../components/DetalleTareaModal';
 import { CrearTareaModal } from '../components/CrearTareaModal';
 import { Icono } from '../components/Icono';
+import { alSoltarEnPestana, columnaDeDestino, PestanasEstado, UNA_COLUMNA } from '../components/PestanasEstado';
+import { useMediaQuery } from '../lib/useMediaQuery';
 
 // Columnas del tablero: "Sin asignar" no es un estado real de la tarea — es un
 // recorte puramente visual de "por hacer" (sin dueño vs ya tomada por alguien).
@@ -105,8 +107,8 @@ function Column({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: droppableId });
   return (
-    <div className="flex min-w-[280px] flex-1 flex-col">
-      <div className="mb-3 flex items-center justify-between px-1">
+    <div className="flex min-w-0 flex-1 flex-col sm:min-w-[280px]">
+      <div className="mb-3 hidden items-center justify-between px-1 sm:flex">
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-2.5 rounded-full" style={{ background: col.dot }} />
           <span className="text-sm font-semibold text-text">{col.label}</span>
@@ -115,7 +117,7 @@ function Column({
       </div>
       <div
         ref={setNodeRef}
-        className={`acotado escalonado flex-1 space-y-3 rounded-2xl border p-3 transition-colors ${col.bg} ${
+        className={`acotado escalonado flex-1 space-y-3 rounded-2xl border p-2 transition-colors sm:p-3 ${col.bg} ${
           col.dashed ? 'border-dashed' : ''
         } ${isOver ? 'border-primary ring-2 ring-primary/30' : col.border}`}
         style={{ minHeight: 200 }}
@@ -166,6 +168,10 @@ export function ScrumBoard() {
   const [modoForzadoCrear, setModoForzadoCrear] = useState<'general' | 'especifica'>('especifica');
   const [detalle, setDetalle] = useState<Tarea | null>(null);
   const [ocultas, setOcultas] = useState<Set<ColVisual>>(new Set());
+  // Ventana delgada: una sola columna, la de la pestaña elegida.
+  const unaColumna = useMediaQuery(UNA_COLUMNA);
+  const [pestana, setPestana] = useState<ColVisual>('en producción');
+  const seVe = (id: ColVisual) => (unaColumna ? id === pestana : !ocultas.has(id));
   const [soloMias, setSoloMias] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [bloqueado, setBloqueado] = useState(false); // bloquea la UI mientras la tarjeta termina de acomodarse
@@ -257,6 +263,7 @@ export function ScrumBoard() {
     const t = tareasAll.find((x) => x.id === focusTareaId);
     if (!t) return;
     setFocusId(t.tarea_padre_id);
+    setPestana(t.estado === 'por hacer' && !t.asignado_a ? 'sin-asignar' : t.estado);
     setResaltada(focusTareaId);
     const scroll = setTimeout(
       () => document.getElementById(`scrum-tarea-${focusTareaId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
@@ -335,7 +342,7 @@ export function ScrumBoard() {
     const id = String(e.active.id);
     if (!e.over) return;
     const overId = String(e.over.id);
-    const toCol = overId.slice(overId.indexOf(':') + 1) as ColVisual;
+    const toCol = columnaDeDestino(overId) as ColVisual;
     if (!COLUMNAS.some((c) => c.id === toCol)) return;
     const tarea = tareasAll.find((t) => t.id === id);
     if (!tarea) return;
@@ -499,7 +506,7 @@ export function ScrumBoard() {
   function renderTablero(items: Tarea[], grupoKey: string, modoForzadoAqui: 'general' | 'especifica') {
     return (
       <div className="flex gap-4 overflow-x-auto pb-2">
-        {COLUMNAS.filter((col) => !ocultas.has(col.id)).map((col) => {
+        {COLUMNAS.filter((col) => seVe(col.id)).map((col) => {
           const colItems = porColumnaVisualDe(items, col.id);
           return (
             <Column
@@ -523,7 +530,7 @@ export function ScrumBoard() {
               {colItems.map((t) => renderCard(t))}
               {colItems.length === 0 && col.id !== 'sin-asignar' && (
                 <div className="grid h-24 place-items-center rounded-lg border border-dashed border-border/60 text-xs text-faint">
-                  Suelta tarjetas aquí
+                  {unaColumna ? 'No hay tareas aquí' : 'Suelta tarjetas aquí'}
                 </div>
               )}
             </Column>
@@ -679,7 +686,7 @@ export function ScrumBoard() {
               </span>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
             {COLUMNAS.map((col) => {
               const activa = !ocultas.has(col.id);
               return (
@@ -714,12 +721,21 @@ export function ScrumBoard() {
           </div>
         </div>
 
-        <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={unaColumna ? alSoltarEnPestana : undefined}
+          autoScroll={!unaColumna}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+        >
+          {unaColumna && (
+            <PestanasEstado columnas={COLUMNAS} elegida={pestana} cuantas={(id) => porColumnaVisualDe(nivelFiltrado, id).length} onElegir={setPestana} />
+          )}
           {focusId ? (
             renderTablero(nivelFiltrado, 'focus', 'especifica')
           ) : (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-border border-l-4 border-l-primary bg-surface-2 p-4">
+              <div className="rounded-2xl border border-border border-l-4 border-l-primary bg-surface-2 p-2 sm:p-4">
                 <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-text">
                   <Icono nombre="caja" className="h-4 w-4" /> Tareas generales
                   <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-normal text-indigo-200">
@@ -728,7 +744,7 @@ export function ScrumBoard() {
                 </h3>
                 {renderTablero(generales, 'generales', 'general')}
               </div>
-              <div className="rounded-2xl border border-border border-l-4 border-l-accent bg-surface-2 p-4">
+              <div className="rounded-2xl border border-border border-l-4 border-l-accent bg-surface-2 p-2 sm:p-4">
                 <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-text">
                   <Icono nombre="usuario" className="h-4 w-4" /> Tareas individuales
                   <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-normal text-teal-200">
@@ -742,7 +758,7 @@ export function ScrumBoard() {
 
           <DragOverlay>
             {activeTask ? (
-              <div className="w-[300px] rotate-2">
+              <div className={unaColumna ? 'w-[220px] opacity-80' : 'w-[300px] rotate-2'}>
                 <TaskCard
                   tarea={activeTask}
                   childCount={childrenCount(activeTask.id)}

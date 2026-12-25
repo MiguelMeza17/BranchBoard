@@ -26,6 +26,8 @@ import { Modal } from '../components/Modal';
 import { DetalleTareaModal } from '../components/DetalleTareaModal';
 import { CrearTareaModal } from '../components/CrearTareaModal';
 import { Icono } from '../components/Icono';
+import { alSoltarEnPestana, columnaDeDestino, PestanasEstado, UNA_COLUMNA } from '../components/PestanasEstado';
+import { useMediaQuery } from '../lib/useMediaQuery';
 
 // Tablero Scrum de una categoría: distinto del tablero principal — no agrupa por
 // jerarquía (generales/individuales), solo muestra, todas al mismo nivel, las tareas
@@ -78,8 +80,8 @@ function DraggableCard({
 function Column({ col, children, count }: { col: (typeof COLUMNAS)[number]; children: React.ReactNode; count: number }) {
   const { setNodeRef, isOver } = useDroppable({ id: col.id });
   return (
-    <div className="flex min-w-[280px] flex-1 flex-col">
-      <div className="mb-3 flex items-center justify-between px-1">
+    <div className="flex min-w-0 flex-1 flex-col sm:min-w-[280px]">
+      <div className="mb-3 hidden items-center justify-between px-1 sm:flex">
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-2.5 rounded-full" style={{ background: col.dot }} />
           <span className="text-sm font-semibold text-text">{col.label}</span>
@@ -88,7 +90,7 @@ function Column({ col, children, count }: { col: (typeof COLUMNAS)[number]; chil
       </div>
       <div
         ref={setNodeRef}
-        className={`acotado escalonado flex-1 space-y-3 rounded-2xl border p-3 transition-colors ${col.bg} ${
+        className={`acotado escalonado flex-1 space-y-3 rounded-2xl border p-2 transition-colors sm:p-3 ${col.bg} ${
           col.dashed ? 'border-dashed' : ''
         } ${isOver ? 'border-primary ring-2 ring-primary/30' : col.border}`}
         style={{ minHeight: 200 }}
@@ -134,17 +136,29 @@ export function CategoriaScrum() {
   const [detalle, setDetalle] = useState<Tarea | null>(null);
   const [bloqueado, setBloqueado] = useState(false);
   const [ocultas, setOcultas] = useState<Set<ColVisual>>(new Set());
+  // Ventana delgada: una sola columna, la de la pestaña elegida.
+  const unaColumna = useMediaQuery(UNA_COLUMNA);
+  const [pestana, setPestana] = useState<ColVisual>('en producción');
+  const seVe = (id: ColVisual) => (unaColumna ? id === pestana : !ocultas.has(id));
   const [resaltada, setResaltada] = useState<string | null>(null);
 
   // Llegada desde el ícono de tipo en Scrum: hace scroll hasta la tarea y la resalta un momento.
   useEffect(() => {
     const focusTareaId = (location.state as { focusTareaId?: string } | null)?.focusTareaId;
     if (!focusTareaId) return;
-    const el = document.getElementById(`categoria-tarea-${focusTareaId}`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const destino = useStore.getState().tareas.find((t) => t.id === focusTareaId);
+    if (destino) setPestana(destino.estado === 'por hacer' && !destino.asignado_a ? 'sin-asignar' : destino.estado);
+    // Espera a que la pestaña de la tarea esté pintada.
+    const scroll = setTimeout(
+      () => document.getElementById(`categoria-tarea-${focusTareaId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+      60
+    );
     setResaltada(focusTareaId);
     const t = setTimeout(() => setResaltada(null), 625);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(scroll);
+      clearTimeout(t);
+    };
   }, [location.state]);
 
 
@@ -178,7 +192,7 @@ export function CategoriaScrum() {
   function onDragEnd(e: DragEndEvent) {
     setActiveId(null);
     const id = String(e.active.id);
-    const toCol = e.over ? (String(e.over.id) as ColVisual) : null;
+    const toCol = e.over ? (columnaDeDestino(String(e.over.id)) as ColVisual) : null;
     if (!toCol || !COLUMNAS.some((c) => c.id === toCol)) return;
     const tarea = tareasAll.find((t) => t.id === id);
     if (!tarea) return;
@@ -292,7 +306,7 @@ export function CategoriaScrum() {
 
       <div className="card p-3 sm:p-5" style={{ background: `${colorTipo}0d`, border: `1px solid ${colorTipo}55` }}>
         {/* Interruptores de columnas visibles — no a todos le interesan todos los estados */}
-        <div className="mb-4 flex flex-wrap items-center gap-1.5">
+        <div className="mb-4 hidden flex-wrap items-center gap-1.5 sm:flex">
           {COLUMNAS.map((col) => {
             const activa = !ocultas.has(col.id);
             return (
@@ -326,9 +340,18 @@ export function CategoriaScrum() {
           })}
         </div>
 
-        <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={unaColumna ? alSoltarEnPestana : undefined}
+          autoScroll={!unaColumna}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
+        >
+          {unaColumna && (
+            <PestanasEstado columnas={COLUMNAS} elegida={pestana} cuantas={(id) => porColumnaVisual(id).length} onElegir={setPestana} />
+          )}
           <div className="flex gap-4 overflow-x-auto pb-2">
-            {COLUMNAS.filter((col) => !ocultas.has(col.id)).map((col) => {
+            {COLUMNAS.filter((col) => seVe(col.id)).map((col) => {
               const colItems = porColumnaVisual(col.id);
               return (
                 <Column key={col.id} col={col} count={colItems.length}>
@@ -383,7 +406,7 @@ export function CategoriaScrum() {
                   })}
                   {colItems.length === 0 && col.id !== 'sin-asignar' && (
                     <div className="grid h-24 place-items-center rounded-lg border border-dashed border-border/60 text-xs text-faint">
-                      Suelta tarjetas aquí
+                      {unaColumna ? 'No hay tareas aquí' : 'Suelta tarjetas aquí'}
                     </div>
                   )}
                 </Column>
@@ -393,7 +416,7 @@ export function CategoriaScrum() {
 
           <DragOverlay>
             {activeTask ? (
-              <div className="w-[300px] rotate-2">
+              <div className={unaColumna ? 'w-[220px] opacity-80' : 'w-[300px] rotate-2'}>
                 <TaskCard tarea={activeTask} />
               </div>
             ) : null}

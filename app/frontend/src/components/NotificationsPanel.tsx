@@ -40,7 +40,7 @@ export function NotificationsPanel({
 
   useLayoutEffect(() => {
     const r = anchorRef.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 8, right: window.innerWidth - r.right });
+    if (r) setPos({ top: r.bottom + 8, right: Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - 368)) });
   }, [anchorRef]);
   const email = useStore((s) => s.currentEmail);
   const notifs = useStore((s) => s.notificaciones).filter((n) => n.para === email);
@@ -74,7 +74,7 @@ export function NotificationsPanel({
     <div
       ref={panelRef}
       style={{ top: pos.top, right: pos.right }}
-      className="fixed z-50 w-[360px] card animate-scale-in overflow-hidden"
+      className="fixed z-50 w-[360px] max-w-[calc(100vw-1rem)] card animate-scale-in overflow-hidden"
     >
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <span className="text-sm font-semibold">Notificaciones</span>
