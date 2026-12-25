@@ -73,12 +73,12 @@ export function Pendientes() {
       <div className="card p-3 sm:p-5">
       {/* Tareas nuevas */}
       <section className="mb-8">
-        <div className="mb-3 flex items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="chip border border-amber-500/40 bg-amber-500/15 text-amber-300">Nueva</span>
-          <h2 className="text-sm font-semibold text-text">Tareas nuevas pendientes</h2>
+          <h2 className="whitespace-nowrap text-sm font-semibold text-text">Tareas nuevas pendientes</h2>
           <span className="chip border border-border bg-surface-2 text-muted">{nuevas.length}</span>
           {puedeActuar && nuevas.length > 0 && (
-            <button className="btn-outline btn-sm ml-auto" onClick={() => setTodasTareas(true)}>
+            <button className="btn-outline btn-sm w-full justify-center whitespace-nowrap sm:ml-auto sm:w-auto" onClick={() => setTodasTareas(true)}>
               <Icono nombre="check" className="h-3.5 w-3.5" /> Marcar todo como revisado
             </button>
           )}
@@ -100,8 +100,8 @@ export function Pendientes() {
                   } ${puedeActuar ? 'cursor-pointer hover:border-border-strong' : ''}`}
                 >
                   <div className="min-w-0 flex-[1_1_14rem]">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] text-faint">{t.id}</span>
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="whitespace-nowrap font-mono text-[11px] text-faint">{t.id}</span>
                       <span className="font-medium text-text">{t.titulo}</span>
                       {t.tarea_padre_id && <span className="text-xs text-faint">↳ subtarea de {t.tarea_padre_id}</span>}
                     </div>
@@ -130,12 +130,12 @@ export function Pendientes() {
 
       {/* Ediciones pendientes */}
       <section>
-        <div className="mb-3 flex items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="chip border border-warn/40 bg-yellow-500/15 text-yellow-300">Edición</span>
-          <h2 className="text-sm font-semibold text-text">Ediciones pendientes</h2>
+          <h2 className="whitespace-nowrap text-sm font-semibold text-text">Ediciones pendientes</h2>
           <span className="chip border border-border bg-surface-2 text-muted">{edicionesPendientes.length}</span>
           {puedeActuar && edicionesPendientes.length > 0 && (
-            <button className="btn-outline btn-sm ml-auto" onClick={() => setTodasEdiciones(true)}>
+            <button className="btn-outline btn-sm w-full justify-center whitespace-nowrap sm:ml-auto sm:w-auto" onClick={() => setTodasEdiciones(true)}>
               <Icono nombre="check" className="h-3.5 w-3.5" /> Marcar todo como revisado
             </button>
           )}
@@ -174,9 +174,9 @@ export function Pendientes() {
 
       {/* Documentos del proyecto subidos por quien no es Líder/Administrador */}
       <section className="mt-8">
-        <div className="mb-3 flex items-center gap-2">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
           <span className="chip border border-sky-500/40 bg-sky-500/15 text-sky-300">Documento</span>
-          <h2 className="text-sm font-semibold text-text">Documentos pendientes</h2>
+          <h2 className="whitespace-nowrap text-sm font-semibold text-text">Documentos pendientes</h2>
           <span className="chip border border-border bg-surface-2 text-muted">{documentos.filter((d) => d.pendiente).length}</span>
         </div>
         {documentos.every((d) => !d.pendiente) ? (

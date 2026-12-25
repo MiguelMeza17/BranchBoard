@@ -183,7 +183,7 @@ export interface ProgresoActualizacion {
 }
 
 /** Versión que muestra el mockup en el navegador. */
-const VERSION_MOCKUP = '0.2.5';
+const VERSION_MOCKUP = '0.2.6';
 
 /** Resultado de un escaneo de `ops/` (`sincronizar_eventos`). */
 export interface ResumenSincronizacion {

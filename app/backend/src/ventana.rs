@@ -9,7 +9,7 @@ use tauri::{LogicalSize, Manager, Runtime, WebviewWindow};
 const ARCHIVO: &str = "ventana.json";
 /// Los mismos valores de `tauri.conf.json`.
 const NORMAL: (f64, f64) = (1280.0, 800.0);
-const MINIMO: (f64, f64) = (960.0, 600.0);
+const MINIMO: (f64, f64) = (360.0, 600.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Preferencia {

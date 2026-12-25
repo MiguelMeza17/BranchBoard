@@ -68,12 +68,13 @@ Barra superior persistente: switch de VPN, campana de notificaciones, botón "Ab
 
 ### Pantallas angostas (celular y tablet) — nuevo, 2026-11-10
 
-La versión de escritorio no cambia: todo lo de abajo aplica solo por debajo de **900 px** de ancho (la ventana de la app tiene un mínimo de 960 × 600, así que dentro de Tauri nunca se llega ahí; es para abrir el mockup en un celular o una tablet).
+La versión de escritorio no cambia: todo lo de abajo aplica solo por debajo de **900 px** de ancho de la ventana. **Actualizado (2026-12-24)**: la ventana de la app se puede reducir hasta 360 × 600 (antes 960 × 600), para tenerla al lado de otra.
 
 - **Menú lateral**: pasa a ser un cajón que se abre con el botón de menú de la barra superior y se cierra al elegir una página o tocar fuera. No se puede contraer a íconos.
 - **Barra superior**: en celular quedan solo los controles (interruptor de VPN, ícono de "Abrir en Unity", rol, campana e iniciales); los textos vuelven a aparecer cuando hay espacio.
 - **Filas con botones** (Planificación, Revisión, Pendientes, Papelera): si no caben, los botones bajan debajo del texto en vez de apretarlo.
-- **Tablas** (Lista de tareas, Usuarios): conservan un ancho mínimo legible y se desplazan en horizontal dentro de su recuadro. Los tableros siguen desplazándose en horizontal por columnas.
+- **Tablas** (Lista de tareas, Usuarios): conservan un ancho mínimo legible y se desplazan en horizontal dentro de su recuadro. Los tableros siguen desplazándose en horizontal por columnas hasta los 640 px.
+- **Tableros en una sola columna** (2026-12-24, por debajo de **640 px**; Scrum y Categorías): los estados son pestañas con su número, siempre a la vista al bajar, y solo se ve la columna de la elegida (al entrar, «En producción»). Para cambiar una tarea de estado se arrastra hasta la pestaña. Al llegar a una tarea desde otra pantalla se elige sola su pestaña.
 - **Ancho mínimo**: por debajo de 320 px la página se desplaza en horizontal en vez de desarmarse.
 
 ## Alcance
