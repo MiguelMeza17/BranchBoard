@@ -1,4 +1,4 @@
-//! Lo que la IA puede hacer. No hay herramientas para eliminar, hacer check-in, tomar tareas, cambiar
+//! Lo que la IA puede hacer. No hay herramientas para eliminar, hacer check-in, tomar tareas ya creadas, cambiar
 //! roles ni autorizar o rechazar revisiones: no están, así que no se pueden pedir.
 
 use std::collections::HashMap;
@@ -136,6 +136,22 @@ const HERRAMIENTAS: &[Herramienta] = &[
         datos: || (datos_tarea(), &["titulo", "tipo"]),
     },
     Herramienta {
+        nombre: "crear_subtarea_con_cambios",
+        descripcion: "Crea una subtarea con su rama y le pasa TODOS los cambios sin enviar de la tarea padre. Cambia la carpeta del proyecto a la rama nueva, así que úsala solo si la persona pidió mover sus cambios, y pídele antes que guarde la escena en Unity.",
+        escribe: true,
+        datos: || {
+            (
+                json!({
+                    "tarea_padre_id": texto("Tarea que tiene los cambios sin enviar, ej. T-101-1"),
+                    "titulo": texto("Título corto"),
+                    "detalles": texto("Qué hay que hacer y cuándo se da por terminada"),
+                    "tipo": tipos(),
+                }),
+                &["tarea_padre_id", "titulo", "tipo"],
+            )
+        },
+    },
+    Herramienta {
         nombre: "crear_tarea_general",
         descripcion: "Crea una tarea general junto con sus subtareas.",
         escribe: true,
@@ -248,6 +264,7 @@ fn opcional(valor: &Option<String>) -> Option<&str> {
 #[serde(default)]
 struct Args {
     id: String,
+    tarea_padre_id: String,
     estado: Option<String>,
     buscar: Option<String>,
     sprint_id: Option<String>,
@@ -353,6 +370,22 @@ pub fn usar(estado: &AppState, nombre: &str, mut args: Value) -> Resultado<Value
                 "ruta": f.ruta, "estado": f.estado, "binario": f.binario, "aviso": f.aviso,
                 "diferencias": lineas, "recortado": recortado,
             }))
+        }
+        "crear_subtarea_con_cambios" => {
+            let tipo = a
+                .tipo
+                .ok_or_else(|| Error::Validacion("Falta el tipo de la subtarea".into()))?;
+            let (t, archivos) = comandos::crear_subtarea_con_cambios_en(
+                estado,
+                &a.tarea_padre_id,
+                a.titulo.as_deref().unwrap_or_default(),
+                a.detalles.as_deref().unwrap_or_default(),
+                tipo,
+            )?;
+            let rama = t.rama_asociada.clone();
+            Ok(
+                json!({ "tarea": resumenes(estado, &[t])?[0], "rama": rama, "cambios_movidos": archivos }),
+            )
         }
         "editar_tarea" => {
             let actual = obtener(estado, &a.id)?;
@@ -687,6 +720,27 @@ mod tests {
             .texto
             .unwrap()
             .contains("-32602"));
+    }
+
+    #[test]
+    fn subtarea_con_cambios_que_falla_no_deja_nada() {
+        let e = proyecto(ADMIN);
+        let t = bien(
+            &e,
+            "crear_tarea",
+            json!({ "titulo": "Etapa 1", "tipo": "Scripting" }),
+        );
+        let id = &t[0]["id"];
+        for args in [
+            json!({ "tarea_padre_id": id, "titulo": "Luz" }),
+            json!({ "tarea_padre_id": id, "titulo": " ", "tipo": "Scripting" }),
+            json!({ "tarea_padre_id": id, "titulo": "Luz", "tipo": "Scripting" }),
+        ] {
+            let (texto, fallo, cambio) = llamar(&e, "crear_subtarea_con_cambios", args);
+            assert!(fallo && !cambio, "{texto}");
+        }
+        let todas = bien(&e, "listar_tareas", json!({}));
+        assert_eq!(todas.as_array().unwrap().len(), 1);
     }
 
     #[test]

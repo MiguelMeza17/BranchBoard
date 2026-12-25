@@ -1073,8 +1073,9 @@ Deja que Claude u otra IA compatible con [MCP](https://modelcontextprotocol.io) 
 - **Apagado por defecto**. Se enciende en Ajustes → "Conectar una IA" y se recuerda en `mcp.json`, en la carpeta de ajustes de la app. La clave y sus reglas están en [SEGURIDAD.md](./SEGURIDAD.md#servidor-mcp-315).
 - **Mismo código que la interfaz**: cada herramienta llama a la versión `_en` del comando, con el usuario y el rol de quien tiene la app abierta. Lo que cambia se sincroniza por la bandeja de salida de siempre y se avisa con el evento `mcp-cambio`, para que la pantalla se refresque.
 - **Leer**: `ver_proyecto`, `listar_tareas`, `ver_tarea`, `listar_sprints`, `ver_avance`, `cambios_de_rama` y `cambios_de_archivo` (solo lo cambiado con 3 líneas de contexto, hasta 1500 líneas).
+- **Mover cambios a una subtarea nueva** (2026-12-24): `crear_subtarea_con_cambios` crea la subtarea con su rama y le pasa **todos** los cambios sin enviar de la tarea padre. Usa por dentro la «En espera» (la que haya o una que crea en el momento) y `crear_rama_desde_espera`. Exige la carpeta en la rama del padre y al menos un cambio; si falla antes de moverlos, quita la «En espera» que creó. Es la única herramienta que cambia de rama la carpeta del proyecto.
 - **Escribir**: `crear_tarea`, `crear_tarea_general` (con sus subtareas), `editar_tarea` (título y detalles: queda como edición pendiente, igual que en la app), `planificar_tarea` (tipo y fecha límite), `asignar_a_sprint` y `asignar_a_backlog`.
-- **Decisión (2026-12-23): en las revisiones la IA solo opina.** No hay herramientas para autorizar o rechazar, eliminar, borrar progreso, tomar tareas, cambiar roles ni hacer check-in.
+- **Decisión (2026-12-23): en las revisiones la IA solo opina.** No hay herramientas para autorizar o rechazar, eliminar, borrar progreso, tomar tareas ya creadas, cambiar roles ni hacer check-in.
 
 Comandos de la app (libres, no dependen de un proyecto): `estado_mcp()`, `activar_mcp(activo)` y `renovar_clave_mcp()`; devuelven `{ activo, url, clave }`, con `clave` solo si está encendido.
 
