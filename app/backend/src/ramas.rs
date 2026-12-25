@@ -245,10 +245,7 @@ pub fn cambiar_a_rama(estado: &AppState, carpeta: &Path, rama: &str) -> Resultad
     }
     let pendientes = cambios_pendientes(estado, carpeta)?;
     if !pendientes.is_empty() {
-        return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin enviar en esta rama. Envíalos o deshazlos antes de cambiar de rama",
-            pendientes.len()
-        )));
+        return Err(Error::CambiosSinEnviar(pendientes.len()));
     }
     Comando::cm()
         .arg("switch")
@@ -279,10 +276,7 @@ pub fn cambiar_a_changeset(
     }
     let pendientes = cambios_pendientes(estado, carpeta)?;
     if !pendientes.is_empty() {
-        return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin enviar en esta rama. Envíalos o deshazlos antes de abrir ese envío",
-            pendientes.len()
-        )));
+        return Err(Error::CambiosSinEnviar(pendientes.len()));
     }
     Comando::cm()
         .args(["switch", &format!("cs:{changeset}")])
@@ -298,9 +292,121 @@ pub fn cambiar_a_changeset(
     Ok(ahora)
 }
 
-/// Cambia el workspace local a `rama` llevándose los cambios sin check-in mediante
-/// `cm switch br:<rama> --noinput` (shelve temporal automático de Unity VC, #106).
-/// Re-agrega (`cm add`) los archivos nuevos que `cm switch --noinput` deja como privados al moverlos.
+/// Comprueba que los cambios sin enviar se puedan pasar a `rama` tal como está en el servidor: ninguno
+/// de esos archivos puede ser distinto entre el punto de la carpeta y la cabeza de `rama`. No toca nada.
+pub fn comprobar_que_se_pueden_llevar(
+    estado: &AppState,
+    carpeta: &Path,
+    rama: &str,
+) -> Resultado<()> {
+    let pendientes = cambios_pendientes_detallados(estado, carpeta)?;
+    if pendientes.is_empty() {
+        return Ok(());
+    }
+    let actual = rama_actual_workspace(estado, carpeta)?
+        .changeset
+        .ok_or_else(|| Error::Cm("no se supo en qué envío está tu carpeta".into()))?;
+    let cabeza = cabeza_de_rama(estado, carpeta, rama)?;
+    if actual == cabeza {
+        return Ok(());
+    }
+    let diff = Comando::cm()
+        .args(["diff", &format!("cs:{actual}"), &format!("cs:{cabeza}")])
+        .arg("--format={status}|{path}|{srccmpath}")
+        .en(carpeta)
+        .exigir_exito(estado)?;
+    let rutas: Vec<String> = pendientes
+        .into_iter()
+        .flat_map(|p| std::iter::once(p.ruta).chain(p.ruta_anterior))
+        .collect();
+    let choques = rutas_que_chocan(&rutas, &diff);
+    if choques.is_empty() {
+        return Ok(());
+    }
+    let muestra = choques[..choques.len().min(5)].join(", ");
+    let resto = match choques.len().saturating_sub(5) {
+        0 => String::new(),
+        n => format!(" y {n} más"),
+    };
+    Err(Error::Validacion(format!(
+        "No se pueden pasar tus cambios: en {rama} estos archivos son distintos: {muestra}{resto}. Tus cambios siguen donde estaban"
+    )))
+}
+
+/// Changeset de la cabeza de `rama`. `cm find branch` filtra por el último nombre, no por la ruta.
+fn cabeza_de_rama(estado: &AppState, carpeta: &Path, rama: &str) -> Resultado<i64> {
+    let rama = rama.trim().trim_end_matches('/');
+    let nombre = rama.rsplit('/').next().unwrap_or(rama);
+    let salida = Comando::cm()
+        .args(["find", "branch"])
+        .arg(format!("where name='{nombre}'"))
+        .args(["--format={changeset}|{name}", "--nototal"])
+        .en(carpeta)
+        .exigir_exito(estado)?;
+    interpretar_cabeza(&salida, rama)
+        .ok_or_else(|| Error::NoEncontrado(format!("la rama {rama} en Unity VC")))
+}
+
+fn interpretar_cabeza(salida: &str, rama: &str) -> Option<i64> {
+    salida.lines().find_map(|l| {
+        let (cs, nombre) = l.trim().split_once('|')?;
+        nombre
+            .eq_ignore_ascii_case(rama)
+            .then(|| cs.parse().ok())
+            .flatten()
+    })
+}
+
+/// Rutas de un `cm diff --format={status}|{path}|{srccmpath}`; las borradas también cuentan.
+fn rutas_de_diff(diff: &str, con_origen: bool) -> Vec<String> {
+    diff.lines()
+        .flat_map(|l| {
+            l.split('|')
+                .skip(1)
+                .take(if con_origen { 2 } else { 1 })
+                .map(normalizar_ruta_repo)
+                .collect::<Vec<_>>()
+        })
+        .filter(|r| !r.is_empty())
+        .collect()
+}
+
+/// De `pendientes`, las que el diff también toca: la misma ruta o una carpeta que la contiene.
+fn rutas_que_chocan(pendientes: &[String], diff: &str) -> Vec<String> {
+    let otras: Vec<String> = rutas_de_diff(diff, true)
+        .iter()
+        .map(|r| normalizar_ruta_status(r))
+        .collect();
+    let dentro = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.starts_with('/'));
+    pendientes
+        .iter()
+        .filter(|p| {
+            let p = normalizar_ruta_status(p);
+            otras
+                .iter()
+                .any(|o| *o == p || dentro(&p, o) || dentro(o, &p))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Número del shelve que `cm switch --noinput` dice haber creado (`sh:21@repo…`).
+fn shelve_creado(salida: &str) -> Option<i64> {
+    salida.match_indices("sh:").find_map(|(i, _)| {
+        let resto = &salida[i + 3..];
+        let fin = resto.find(|c: char| !c.is_ascii_digit())?;
+        (resto[fin..].starts_with('@'))
+            .then(|| resto[..fin].parse().ok())
+            .flatten()
+    })
+}
+
+/// Cambia la carpeta a `rama` **llevándose** los cambios sin enviar (#106, corregido 2026-12-24).
+///
+/// `cm switch --noinput` los guarda en un shelve. Según el equipo, `cm` los vuelve a poner solo y borra el
+/// shelve (visto en 2026-11) o **los deja ahí sin avisar**, aunque las dos ramas estén en el mismo punto
+/// (visto en 2026-12). En el segundo caso se aplica aquí y se comprueba que estén todos; si algo falla, se
+/// vuelve a donde estaba con los cambios puestos. Ese shelve no se borra: queda en Unity VC como copia.
 pub fn cambiar_a_rama_llevando_cambios(
     estado: &AppState,
     carpeta: &Path,
@@ -312,41 +418,139 @@ pub fn cambiar_a_rama_llevando_cambios(
             "Rama de tarea no válida: {rama}"
         )));
     }
-    let pendientes_antes: std::collections::HashSet<String> = cambios_pendientes(estado, carpeta)?
-        .into_iter()
-        .map(|p| normalizar_ruta_status(&p))
-        .collect();
-    Comando::cm()
+    let antes = rama_actual_workspace(estado, carpeta)?;
+    if antes.rama.eq_ignore_ascii_case(rama) {
+        return Ok(antes);
+    }
+    let pendientes = cambios_pendientes(estado, carpeta)?;
+    if pendientes.is_empty() {
+        return cambiar_a_rama(estado, carpeta, rama);
+    }
+    comprobar_que_se_pueden_llevar(estado, carpeta, rama)?;
+
+    let salida = Comando::cm()
         .args(["switch", &format!("br:{rama}"), "--noinput"])
         .en(carpeta)
         .exigir_exito(estado)?;
-    let ahora = rama_actual_workspace(estado, carpeta)?;
+    let shelve = shelve_creado(&salida);
+    let guardado = |e: Error| {
+        match shelve {
+        Some(sh) => Error::Cm(format!(
+            "no se pudieron pasar tus cambios a {rama}. Búscalos en Unity VC, en el shelve {sh}. {e}"
+        )),
+        None => e,
+    }
+    };
+    let ahora = rama_actual_workspace(estado, carpeta).map_err(guardado)?;
     if !ahora.rama.eq_ignore_ascii_case(rama) {
-        return Err(Error::Cm(format!(
+        return Err(guardado(Error::Cm(format!(
             "Tu carpeta quedó en {} en vez de {rama}",
             ahora.rama
-        )));
+        ))));
     }
-    if !pendientes_antes.is_empty() {
-        let privados = Comando::cm()
-            .args(["status", "--private", "--short"])
+    // Sin shelve no había nada que guardar (ej. archivos con otra fecha y el mismo contenido).
+    let Some(sh) = shelve else {
+        return Ok(ahora);
+    };
+    let puestos = cambios_pendientes(estado, carpeta).map_err(guardado)?;
+    let contenido = contenido_de_shelve(estado, carpeta, sh).unwrap_or_default();
+    if !puestos.is_empty() || contenido.is_empty() {
+        // `cm` ya los puso: solo falta agregar los nuevos, que deja como privados.
+        reagregar_privados(estado, carpeta, &pendientes).map_err(guardado)?;
+        exigir_puestos(estado, carpeta, &pendientes).map_err(guardado)?;
+        return Ok(ahora);
+    }
+    let Err(error) = aplicar_shelve(estado, carpeta, sh, &contenido) else {
+        return Ok(ahora);
+    };
+
+    // El shelve existe y los tiene todos: se quita lo que alcanzó a ponerse y se vuelve al punto de partida.
+    let vuelta = (|| {
+        Comando::cm()
+            .args(["undo", ".", "-r"])
             .en(carpeta)
             .exigir_exito(estado)?;
-        let mut a_reagregar: Vec<String> = interpretar_pendientes_en(carpeta, &privados)
-            .into_iter()
-            .filter(|p| pendientes_antes.contains(&normalizar_ruta_status(p)))
-            .collect();
-        if !a_reagregar.is_empty() {
-            // Padres primero si se movió un directorio agregado junto con sus hijos.
-            a_reagregar.sort_by_key(|p| p.len());
-            Comando::cm()
-                .arg("add")
-                .args(&a_reagregar)
-                .en(carpeta)
-                .exigir_exito(estado)?;
-        }
+        Comando::cm()
+            .args(["switch", &format!("br:{}", antes.rama), "--noinput"])
+            .en(carpeta)
+            .exigir_exito(estado)?;
+        aplicar_shelve(estado, carpeta, sh, &contenido)
+    })();
+    Err(match vuelta {
+        Ok(()) => Error::Cm(format!(
+            "no se pudieron pasar tus cambios a {rama}; siguen en {}. {error}",
+            antes.rama
+        )),
+        Err(_) => guardado(error),
+    })
+}
+
+/// Archivos guardados en el shelve `sh`; error si ya no existe.
+fn contenido_de_shelve(estado: &AppState, carpeta: &Path, sh: i64) -> Resultado<Vec<String>> {
+    let diff = Comando::cm()
+        .args(["diff", &format!("sh:{sh}")])
+        .arg("--format={status}|{path}|{srccmpath}")
+        .en(carpeta)
+        .exigir_exito(estado)?;
+    Ok(rutas_de_diff(&diff, false))
+}
+
+/// Pone en la carpeta los cambios del shelve `sh` y comprueba que estén todos.
+fn aplicar_shelve(
+    estado: &AppState,
+    carpeta: &Path,
+    sh: i64,
+    contenido: &[String],
+) -> Resultado<()> {
+    Comando::cm()
+        .args(["shelveset", "apply", &format!("sh:{sh}")])
+        .en(carpeta)
+        .exigir_exito(estado)?;
+    exigir_puestos(estado, carpeta, contenido)
+}
+
+/// Comprueba que todas las `rutas` salgan como cambios sin enviar.
+fn exigir_puestos(estado: &AppState, carpeta: &Path, rutas: &[String]) -> Resultado<()> {
+    let puestos: std::collections::HashSet<String> = cambios_pendientes(estado, carpeta)?
+        .iter()
+        .map(|p| normalizar_ruta_status(p))
+        .collect();
+    let faltan: Vec<&str> = rutas
+        .iter()
+        .filter(|r| !puestos.contains(&normalizar_ruta_status(r)))
+        .map(String::as_str)
+        .collect();
+    if faltan.is_empty() {
+        return Ok(());
     }
-    Ok(ahora)
+    Err(Error::Cm(format!("faltaron: {}", faltan.join(", "))))
+}
+
+/// `cm add` de los archivos de `pendientes` que quedaron como privados.
+fn reagregar_privados(estado: &AppState, carpeta: &Path, pendientes: &[String]) -> Resultado<()> {
+    let antes: std::collections::HashSet<String> = pendientes
+        .iter()
+        .map(|p| normalizar_ruta_status(p))
+        .collect();
+    let privados = Comando::cm()
+        .args(["status", "--private", "--short"])
+        .en(carpeta)
+        .exigir_exito(estado)?;
+    let mut faltan: Vec<String> = interpretar_pendientes_en(carpeta, &privados)
+        .into_iter()
+        .filter(|p| antes.contains(&normalizar_ruta_status(p)))
+        .collect();
+    if faltan.is_empty() {
+        return Ok(());
+    }
+    // Padres primero si se movió un directorio agregado junto con sus hijos.
+    faltan.sort_by_key(|p| p.len());
+    Comando::cm()
+        .arg("add")
+        .args(&faltan)
+        .en(carpeta)
+        .exigir_exito(estado)?;
+    Ok(())
 }
 
 fn normalizar_ruta_status(ruta: &str) -> String {
@@ -1961,6 +2165,40 @@ mod tests {
             !cerrada_sin_trabajo_despues(Some(86), Some(127), false),
             "vacía, con el nombre de otra ya unida"
         );
+    }
+
+    #[test]
+    fn llevar_cambios_detecta_choques_shelve_y_cabeza() {
+        // Salidas reales de `cm` (BranchBoard-Pruebas, 2026-12-24).
+        let diff = "A|\"/choque.txt\"|\"\"\nD|\"/Assets/Viejo\"|\"\"\nM|\"/b.txt\"|\"/a.txt\"\n";
+        let p = |r: &[&str]| r.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            rutas_que_chocan(
+                &p(&[
+                    "Choque.txt",
+                    "Assets/Viejo/x.cs",
+                    "a.txt",
+                    "Assets/Viejos.cs",
+                    "libre.txt"
+                ]),
+                diff
+            ),
+            p(&["Choque.txt", "Assets/Viejo/x.cs", "a.txt"])
+        );
+        assert_eq!(
+            rutas_de_diff(diff, false),
+            p(&["choque.txt", "Assets/Viejo", "b.txt"])
+        );
+        assert_eq!(
+            shelve_creado(
+                "Modificado c:\\ws\\sh:x\nCreado shelve sh:21@Repo/Repo@Org@cloud (mount:'/')"
+            ),
+            Some(21)
+        );
+        assert_eq!(shelve_creado("Descargado choque.txt"), None);
+        let ramas = "7|/main/otra/T-1-x\n580|/main/dev/T-1-x\n";
+        assert_eq!(interpretar_cabeza(ramas, "/main/dev/t-1-X"), Some(580));
+        assert_eq!(interpretar_cabeza(ramas, "/main/dev/T-1"), None);
     }
 
     #[test]

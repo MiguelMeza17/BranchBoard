@@ -105,13 +105,26 @@ pub fn editar_tarea_en(estado: &AppState, id: &str, campos: &CambiosTarea) -> Re
 /// `cm switch`, y publica el evento `tomar_tarea` en `ops/`.
 /// Devuelve todas las tareas de la cadena actualizadas.
 #[tauri::command]
-pub async fn tomar_tarea(estado: State<'_, AppState>, id: String) -> Resultado<Vec<Tarea>> {
-    tomar_en(&estado, &id)
+pub async fn tomar_tarea(
+    estado: State<'_, AppState>,
+    id: String,
+    llevar_cambios: Option<bool>,
+) -> Resultado<Vec<Tarea>> {
+    tomar_llevando_en(&estado, &id, llevar_cambios.unwrap_or(false))
 }
 
 /// Lo mismo que [`tomar_tarea`], sin el envoltorio de Tauri (para pruebas en el
 /// entorno real).
 pub fn tomar_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> {
+    tomar_llevando_en(estado, id, false)
+}
+
+/// [`tomar_en`]; con `llevar_cambios`, los cambios sin enviar de la carpeta se van a la rama tomada.
+pub fn tomar_llevando_en(
+    estado: &AppState,
+    id: &str,
+    llevar_cambios: bool,
+) -> Resultado<Vec<Tarea>> {
     let yo = estado.exigir_permiso("tomar_tarea")?;
     let workspace = estado.workspace_abierto()?;
     let repo = estado.repo_abierto()?;
@@ -123,12 +136,15 @@ pub fn tomar_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> {
     let cadena = estado.con_db(|db| tareas::cadena_para_tomar(db.conexion(), &autor, id))?;
 
     // Antes de crear nada en el servidor, revisamos que el workspace pueda cambiar de rama.
-    let pendientes = ramas::cambios_pendientes(estado, &workspace)?;
-    if !pendientes.is_empty() {
-        return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin enviar en esta rama. Envíalos o deshazlos antes de cambiar de rama",
-            pendientes.len()
-        )));
+    if llevar_cambios {
+        // La rama que falte nace de la última que ya existe en la cadena, o de dev.
+        let base = cadena.iter().rev().find_map(|t| t.rama.as_deref());
+        ramas::comprobar_que_se_pueden_llevar(estado, &workspace, base.unwrap_or(ramas::RAMA_DEV))?;
+    } else {
+        let pendientes = ramas::cambios_pendientes(estado, &workspace)?;
+        if !pendientes.is_empty() {
+            return Err(Error::CambiosSinEnviar(pendientes.len()));
+        }
     }
 
     let cliente = conectar(estado, &LlaveroSistema, &yo.email, &repo.org)?;
@@ -142,7 +158,11 @@ pub fn tomar_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> {
         .or_else(|| cadena.last().and_then(|t| t.rama.clone()))
         .ok_or_else(|| Error::Interno("No se determinó la rama de la tarea tomada".into()))?;
 
-    ramas::cambiar_a_rama(estado, &workspace, &rama_final)?;
+    if llevar_cambios {
+        ramas::cambiar_a_rama_llevando_cambios(estado, &workspace, &rama_final)?;
+    } else {
+        ramas::cambiar_a_rama(estado, &workspace, &rama_final)?;
+    }
 
     estado
         .con_db(|db| tareas::registrar_toma(db.conexion(), &autor, &cadena, &creadas, &ahora_iso()))
@@ -649,12 +669,44 @@ pub fn cambiar_a_rama_tarea_en(estado: &AppState, id: &str) -> Resultado<String>
     let rama = estado.con_db(|db| tareas::rama_para_cambiar(db.conexion(), id))?;
     let pendientes = ramas::cambios_pendientes(estado, &workspace)?;
     if !pendientes.is_empty() {
-        return Err(Error::Validacion(format!(
-            "Tienes {} cambio(s) sin enviar en esta rama. Envíalos o deshazlos antes de cambiar de rama",
-            pendientes.len()
-        )));
+        return Err(Error::CambiosSinEnviar(pendientes.len()));
     }
     ramas::cambiar_a_rama(estado, &workspace, &rama)?;
+    Ok(rama)
+}
+
+/// `llevar_cambios_a_tarea(id)`: cambia la carpeta a la rama de `id` llevándose los cambios sin enviar.
+#[tauri::command]
+pub async fn llevar_cambios_a_tarea(estado: State<'_, AppState>, id: String) -> Resultado<String> {
+    llevar_cambios_a_tarea_en(&estado, &id)
+}
+
+/// Versión sin envoltorio Tauri de [`llevar_cambios_a_tarea`].
+pub fn llevar_cambios_a_tarea_en(estado: &AppState, id: &str) -> Resultado<String> {
+    let yo = estado.exigir_permiso("llevar_cambios_a_tarea")?;
+    let workspace = estado.workspace_abierto()?;
+    let rama = estado.con_db(|db| {
+        let rama = tareas::rama_para_cambiar(db.conexion(), id)?;
+        let tarea = crate::db::tareas::obtener(db.conexion(), id.trim())?;
+        let mia = tarea.asignado_a.as_deref().is_some_and(|d| {
+            crate::modelo::normalizar_email(d) == crate::modelo::normalizar_email(&yo.email)
+        });
+        if !mia && !yo.rol.es_lider_o_admin() {
+            return Err(Error::SinPermiso);
+        }
+        // En una rama con subtareas no se envían cambios: allí quedarían atascados.
+        if crate::db::tareas::hijas(db.conexion(), &tarea.id)?
+            .iter()
+            .any(|h| !h.eliminada)
+        {
+            return Err(Error::Validacion(format!(
+                "{} tiene subtareas: allí no se envían cambios. Llévalos a una de sus subtareas",
+                tarea.id
+            )));
+        }
+        Ok(rama)
+    })?;
+    ramas::cambiar_a_rama_llevando_cambios(estado, &workspace, &rama)?;
     Ok(rama)
 }
 
@@ -788,6 +840,9 @@ pub fn crear_rama_desde_espera_en(
             actual.rama
         )));
     }
+
+    // La rama hija nace de la cabeza del padre: se comprueba antes de crearla, para no dejarla suelta.
+    ramas::comprobar_que_se_pueden_llevar(estado, &workspace, &rama_padre)?;
 
     let cliente = conectar(estado, &LlaveroSistema, &yo.email, &repo.org)?;
     let rama_hija = ramas::crear_rama_tarea(

@@ -101,6 +101,7 @@ export type CodigoError =
   | 'sin_permiso'
   | 'no_encontrado'
   | 'validacion'
+  | 'cambios_sin_enviar'
   | 'cm_no_instalado'
   | 'sin_sesion_unity_vc'
   | 'sesion_unity_vc_caducada'
@@ -174,7 +175,7 @@ export interface ProgresoActualizacion {
 }
 
 /** Versión que muestra el mockup en el navegador. */
-const VERSION_MOCKUP = '0.2.3';
+const VERSION_MOCKUP = '0.2.4';
 
 /** Resultado de un escaneo de `ops/` (`sincronizar_eventos`). */
 export interface ResumenSincronizacion {
@@ -659,7 +660,8 @@ export const api = {
    * general hasta `id`), cambia el workspace local a ella con `cm switch` y publica el evento en
    * `ops/`. Devuelve las tareas de la cadena actualizadas.
    */
-  tomarTarea: (id: string, mockup: () => Tarea[]) => llamar<Tarea[]>('tomar_tarea', { id }, mockup),
+  tomarTarea: (id: string, mockup: () => Tarea[], llevarCambios = false) =>
+    llamar<Tarea[]>('tomar_tarea', { id, llevarCambios }, mockup),
 
   /** Asigna la tarea `id` a `email` (Líder/Admin, #98) sin cambiar el workspace local. */
   asignarTarea: (id: string, email: string, mockup: () => Tarea[]) =>
@@ -855,6 +857,10 @@ export const api = {
   /** Cambia el workspace local hacia la rama de `id` (#105). */
   cambiarARamaTarea: (id: string) =>
     llamar<string>('cambiar_a_rama_tarea', { id }, () => '/main/dev'),
+
+  /** Como `cambiarARamaTarea`, pero los cambios sin enviar se van con la carpeta. */
+  llevarCambiosATarea: (id: string, mockup: () => string) =>
+    llamar<string>('llevar_cambios_a_tarea', { id }, mockup),
 
   /** Comprueba el autor, el orden y las restricciones reales antes de confirmar. */
   prepararEliminarCheckin: (tareaId: string, hash: string, mockup: () => PlanEliminarCheckin) =>

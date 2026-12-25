@@ -234,6 +234,7 @@ pub fn run() {
             comandos_tareas::descartar_pendientes,
             comandos_tareas::listar_actividad_pendiente,
             comandos_tareas::cambiar_a_rama_tarea,
+            comandos_tareas::llevar_cambios_a_tarea,
             comandos_tareas::hacer_checkin,
             comandos_tareas::preparar_eliminar_checkin,
             comandos_tareas::eliminar_checkin,

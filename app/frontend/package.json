@@ -1,7 +1,7 @@
 {
   "name": "branchboard-frontend",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,6 +19,7 @@
     "test:crear-subtarea": "node scripts/probar-crear-subtarea.mjs",
     "test:aviso-version": "node scripts/probar-aviso-version.mjs",
     "test:recargas": "node scripts/probar-recargas.mjs",
+    "test:cambio-rama": "node scripts/probar-cambio-rama.mjs",
     "tauri": "cd ../backend && tauri"
   },
   "dependencies": {

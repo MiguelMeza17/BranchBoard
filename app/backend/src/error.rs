@@ -17,6 +17,10 @@ pub enum Error {
     /// Los datos no cumplen una regla de negocio. El texto es el mensaje para la persona.
     #[error("{0}")]
     Validacion(String),
+    /// La carpeta tiene cambios sin enviar y no puede cambiar de rama: el frontend ofrece enviarlos,
+    /// llevarlos o descartarlos.
+    #[error("Tienes {0} cambio(s) sin enviar en esta rama. Envíalos o deshazlos antes de cambiar de rama")]
+    CambiosSinEnviar(usize),
     /// `cm` (Unity Version Control) no está instalado en la máquina.
     #[error("Unity Version Control no está instalado")]
     CmNoInstalado,
@@ -70,6 +74,7 @@ impl Error {
             Error::SinPermiso => "sin_permiso",
             Error::NoEncontrado(_) => "no_encontrado",
             Error::Validacion(_) => "validacion",
+            Error::CambiosSinEnviar(_) => "cambios_sin_enviar",
             Error::CmNoInstalado => "cm_no_instalado",
             Error::SinSesionUnityVc => "sin_sesion_unity_vc",
             Error::SesionUnityVcCaducada => "sesion_unity_vc_caducada",

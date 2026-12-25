@@ -44,7 +44,7 @@ export function CheckinsDeLaRama({ tarea }: { tarea: Tarea }) {
     <div className="rounded-xl border border-border bg-surface p-3">
       <dt className="mb-2 text-xs font-semibold text-muted"><IconoEnLinea nombre="checkin" />Envíos de la rama ({lista.length})</dt>
       {lista.length === 0 && <p className="text-[12px] text-faint">Todavía no hay envíos en esta rama.</p>}
-      <ul className="max-h-56 space-y-1 overflow-y-auto">
+      <ul className="max-h-56 space-y-1 overflow-y-auto overflow-x-hidden">
         {lista.map((c, i) => (
           <li
             key={c.id}
