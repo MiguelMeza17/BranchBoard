@@ -128,6 +128,23 @@ fn duena(estado: &AppState, tarea_id: &str) -> Resultado<(String, String)> {
     })
 }
 
+/// Si `ruta` tiene en la carpeta el mismo contenido que en el envío `cs`: solo cambió su fecha.
+fn igual_que_en_la_rama(estado: &AppState, carpeta: &Path, ruta: &str, cs: i64) -> bool {
+    let Ok(local) = ramas::validar_ruta_relativa_workspace(carpeta, ruta) else {
+        return false;
+    };
+    let copia = std::env::temp_dir().join(format!("branchboard-{}-{cs}.tmp", std::process::id()));
+    let bajado = Comando::cm()
+        .args(["getfile", &format!("serverpath:/{ruta}#cs:{cs}")])
+        .args([&format!("--file={}", copia.display()), "--raw"])
+        .en(carpeta)
+        .exigir_exito(estado);
+    let igual = bajado.is_ok()
+        && matches!((std::fs::read(&local), std::fs::read(&copia)), (Ok(a), Ok(b)) if a == b);
+    let _ = std::fs::remove_file(&copia);
+    igual
+}
+
 /// Guarda los cambios sin enviar de la carpeta y la deja limpia, en la misma rama.
 pub fn guardar_en(estado: &AppState, tarea_id: &str) -> Resultado<CambiosGuardados> {
     estado.exigir_permiso("guardar_cambios")?;
@@ -142,11 +159,6 @@ pub fn guardar_en(estado: &AppState, tarea_id: &str) -> Resultado<CambiosGuardad
                 "Tu carpeta del proyecto no está en la rama de esta tarea".into(),
             ));
         }
-        // Los que solo cambiaron de fecha no entran en un shelve: se sueltan antes.
-        Comando::cm()
-            .args(["undo", ".", "-r", "--unchanged"])
-            .en(&carpeta)
-            .exigir_exito(estado)?;
         let rutas = ramas::cambios_pendientes(estado, &carpeta)?;
         if rutas.is_empty() {
             return Err(Error::Validacion("No hay cambios sin enviar".into()));
@@ -166,12 +178,22 @@ pub fn guardar_en(estado: &AppState, tarea_id: &str) -> Resultado<CambiosGuardad
             .iter()
             .map(|(_, r)| ramas::normalizar_ruta_status(r))
             .collect();
+        // Un shelve no incluye los que solo cambiaron de fecha. No se sueltan antes con
+        // `cm undo --unchanged`: también desharía los movidos y los recuperados de otro shelve.
+        let cs = rama_actual_workspace(estado, &carpeta)?.changeset;
         let ahora = ramas::cambios_pendientes(estado, &carpeta)?;
         let completo = ahora
             .iter()
-            .all(|r| dentro.contains(&ramas::normalizar_ruta_status(r)));
+            .filter(|r| !dentro.contains(&ramas::normalizar_ruta_status(r)))
+            .all(|r| cs.is_some_and(|cs| igual_que_en_la_rama(estado, &carpeta, r, cs)));
+        if completo && contenido.is_empty() {
+            let _ = ramas::borrar_shelve(estado, &carpeta, sh);
+            return Err(Error::Validacion(
+                "No hay cambios que guardar: los archivos son iguales a los de la rama".into(),
+            ));
+        }
         if !completo || foto(&carpeta, &rutas) != antes {
-            let _ = borrar_shelve(estado, &carpeta, sh);
+            let _ = ramas::borrar_shelve(estado, &carpeta, sh);
             return Err(Error::Validacion(
                 "Los archivos cambiaron mientras se guardaban. No se tocó nada: vuelve a intentarlo"
                     .into(),
@@ -214,14 +236,6 @@ fn quitar_agregados(carpeta: &Path, contenido: &[(String, String)]) -> Resultado
             Err(_) => {}
         }
     }
-    Ok(())
-}
-
-fn borrar_shelve(estado: &AppState, carpeta: &Path, sh: i64) -> Resultado<()> {
-    Comando::cm()
-        .args(["shelveset", "delete", &format!("sh:{sh}")])
-        .en(carpeta)
-        .exigir_exito(estado)?;
     Ok(())
 }
 
@@ -288,7 +302,7 @@ pub fn recuperar_en(estado: &AppState, tarea_id: &str, sh: i64) -> Resultado<Str
             )));
         }
         // Si no se pudo borrar, los cambios ya están en la carpeta: no es un fallo de la recuperación.
-        let _ = borrar_shelve(estado, &carpeta, sh);
+        let _ = ramas::borrar_shelve(estado, &carpeta, sh);
         Ok(rama.clone())
     })
 }
@@ -299,7 +313,7 @@ pub fn descartar_en(estado: &AppState, tarea_id: &str, sh: i64) -> Resultado<()>
     let carpeta = estado.workspace_abierto()?;
     exclusivo(estado, || {
         exigir_guardado(estado, &carpeta, tarea_id, sh)?;
-        borrar_shelve(estado, &carpeta, sh)
+        ramas::borrar_shelve(estado, &carpeta, sh)
     })
 }
 

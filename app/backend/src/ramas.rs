@@ -420,7 +420,7 @@ pub(crate) fn shelve_creado(salida: &str) -> Option<i64> {
 /// `cm switch --noinput` los guarda en un shelve. Según el equipo, `cm` los vuelve a poner solo y borra el
 /// shelve (visto en 2026-11) o **los deja ahí sin avisar**, aunque las dos ramas estén en el mismo punto
 /// (visto en 2026-12). En el segundo caso se aplica aquí y se comprueba que estén todos; si algo falla, se
-/// vuelve a donde estaba con los cambios puestos. Ese shelve no se borra: queda en Unity VC como copia.
+/// vuelve a donde estaba con los cambios puestos. El shelve se borra solo cuando están todos.
 pub fn cambiar_a_rama_llevando_cambios(
     estado: &AppState,
     carpeta: &Path,
@@ -479,6 +479,8 @@ pub fn cambiar_a_rama_llevando_cambios(
         return Ok(ahora);
     }
     let Err(error) = aplicar_shelve(estado, carpeta, sh, &contenido) else {
+        // Ya están todos en la carpeta. Si el shelve se quedara, no dejaría borrar la rama de la que salió.
+        let _ = borrar_shelve(estado, carpeta, sh);
         return Ok(ahora);
     };
 
@@ -536,6 +538,14 @@ pub(crate) fn aplicar_shelve(
         .en(carpeta)
         .exigir_exito(estado)?;
     exigir_puestos(estado, carpeta, contenido)
+}
+
+pub(crate) fn borrar_shelve(estado: &AppState, carpeta: &Path, sh: i64) -> Resultado<()> {
+    Comando::cm()
+        .args(["shelveset", "delete", &format!("sh:{sh}")])
+        .en(carpeta)
+        .exigir_exito(estado)?;
+    Ok(())
 }
 
 /// Comprueba que todas las `rutas` salgan como cambios sin enviar.

@@ -9722,6 +9722,12 @@ mod tests {
                 || crate::ramas::cambios_pendientes(&env.estado_a, &env.ws_ruta).unwrap();
             let original = leer("LEEME.txt");
 
+            // Lo que dejó una corrida anterior que falló a la mitad.
+            for g in listar_en(&env.estado_a).unwrap() {
+                descartar_en(&env.estado_a, &g.tarea_id, g.shelve).unwrap();
+            }
+            // Solo otra fecha: no hay nada que guardar.
+            std::fs::write(ruta("LEEME.txt"), &original).unwrap();
             assert!(guardar_en(&env.estado_a, &id).is_err(), "sin cambios");
 
             // Nuevo en carpeta nueva, modificado, movido y borrado; un privado que no se toca.
@@ -9768,7 +9774,10 @@ mod tests {
             assert_eq!(cuantos(&env.estado_a, &id).unwrap(), 0);
 
             // Recuperados se pueden volver a guardar. Si la rama cambió uno de ellos, no se pisa.
+            // (`cm` da por «sin cambios» un archivo recuperado: tiene que quedar dentro igual.)
             let g = guardar_en(&env.estado_a, &id).unwrap();
+            assert!(g.archivos.contains(&"LEEME.txt".to_string()), "{:?}", g.archivos);
+            assert_eq!(g.archivos.len(), sin_enviar.len());
             assert!(!ruta("nueva").exists());
             std::fs::write(ruta("LEEME.txt"), "enviado").unwrap();
             hacer_checkin_en(&env.estado_a, &rama, "c1", "", TipoTarea::Scripting).unwrap();
@@ -9832,8 +9841,18 @@ mod tests {
                 .exigir_exito(&env.estado_a)
                 .unwrap();
 
-            // Sin choques llegan a B, que está en otro punto, y se pueden enviar.
+            // Sin choques llegan a B, que está en otro punto, sin dejar un shelve, y se pueden enviar.
+            let shelves = || {
+                crate::cm::Comando::cm()
+                    .args(["find", "shelve", "where owner='me'"])
+                    .args(["--format={shelveid}", "--nototal"])
+                    .en(&env.ws_ruta)
+                    .exigir_exito(&env.estado_a)
+                    .unwrap()
+            };
+            let antes = shelves();
             llevar_cambios_a_tarea_en(&env.estado_a, &b).unwrap();
+            assert_eq!(shelves(), antes);
             assert_eq!(rama(env), rama_b);
             assert_eq!(leer(), "mio");
             assert_eq!(
