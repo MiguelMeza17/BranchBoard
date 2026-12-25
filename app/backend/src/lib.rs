@@ -32,6 +32,7 @@ pub mod error;
 pub mod estado;
 pub mod eventos;
 pub mod exportacion;
+pub mod guardados;
 pub mod identidad;
 pub mod instalacion;
 pub mod mcp;
@@ -235,6 +236,10 @@ pub fn run() {
             comandos_tareas::listar_actividad_pendiente,
             comandos_tareas::cambiar_a_rama_tarea,
             comandos_tareas::llevar_cambios_a_tarea,
+            comandos_tareas::cambios_guardados,
+            comandos_tareas::guardar_cambios,
+            comandos_tareas::recuperar_cambios,
+            comandos_tareas::descartar_guardados,
             comandos_tareas::hacer_checkin,
             comandos_tareas::preparar_eliminar_checkin,
             comandos_tareas::eliminar_checkin,

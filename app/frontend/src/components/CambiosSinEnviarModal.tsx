@@ -22,7 +22,7 @@ function Opcion({ titulo, motivo, ocupado, onClick, peligro, children }: {
 }
 
 /** Al cambiar de rama con cambios sin enviar: muestra de qué tarea son y deja enviarlos, llevarlos a la
- * tarea de destino o descartarlos. Cuando la carpeta queda limpia, el cambio de rama sigue solo. */
+ * tarea de destino, guardarlos para después o descartarlos. Cuando la carpeta queda limpia, el cambio de rama sigue solo. */
 export function CambiosSinEnviarModal() {
   const pedido = useStore((s) => s.cambioDeRama);
   const tareas = useStore((s) => s.tareas);
@@ -32,6 +32,7 @@ export function CambiosSinEnviarModal() {
   const cerrar = useStore((s) => s.cerrarCambioDeRama);
   const seguir = useStore((s) => s.seguirCambioDeRama);
   const refrescar = useStore((s) => s.refrescarRamaWorkspace);
+  const guardar = useStore((s) => s.guardarCambios);
   const [abierto, setAbierto] = useState<'enviar' | 'descartar' | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,10 +53,10 @@ export function CambiosSinEnviarModal() {
     : undefined;
 
   const salir = () => { setAbierto(null); setError(null); cerrar(); };
-  const continuar = async (llevar: boolean) => {
+  const continuar = async (llevar: boolean, antes?: () => Promise<void>) => {
     if (ocupado) return;
     setOcupado(true); setError(null);
-    try { await seguir(llevar); }
+    try { await antes?.(); await seguir(llevar); }
     catch (e) { setError(mensajeDeError(e)); void refrescar(); }
     finally { setOcupado(false); }
   };
@@ -69,7 +70,7 @@ export function CambiosSinEnviarModal() {
 
   return (
     <>
-      <Modal open={!abierto} onClose={() => { if (!ocupado) salir(); }}
+      <Modal open={!abierto} size="lg" onClose={() => { if (!ocupado) salir(); }}
         title={`Cambios sin enviar en ${origen ? origen.titulo : rama || 'tu carpeta'}`}
         subtitle={origen ? `${origen.id} · ${rama}` : undefined}
         footer={<button type="button" className="btn-ghost btn-sm" disabled={ocupado} onClick={salir}>Quedarme aquí</button>}>
@@ -79,15 +80,20 @@ export function CambiosSinEnviarModal() {
             {archivos.length === 1 ? 'este archivo' : `estos ${archivos.length || ''} archivos`}. Si Unity está abierto, guarda primero la escena.
           </p>
           <ArchivosPendientes archivos={archivos} />
-          <Opcion titulo="Enviar los cambios" motivo={noEnviar} ocupado={ocupado} onClick={() => setAbierto('enviar')}>
-            Quedan guardados en {origen?.id} y después cambias de rama.
-          </Opcion>
-          <Opcion titulo={`Llevarlos a ${destino.id}`} motivo={noLlevar} ocupado={ocupado} onClick={() => void continuar(true)}>
-            Salen de {origen?.id ?? 'esta rama'} y siguen sin enviar en {destino.titulo}.
-          </Opcion>
-          <Opcion titulo="Descartarlos" motivo={noDescartar} ocupado={ocupado} peligro onClick={() => setAbierto('descartar')}>
-            Se pierden. Te pedirá confirmar.
-          </Opcion>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Opcion titulo="Guardarlos para después" motivo={noDescartar} ocupado={ocupado} onClick={() => void continuar(false, () => guardar(origen!.id))}>
+              Quedan apartados en {origen?.id}, sin enviarlos. Al volver los recuperas.
+            </Opcion>
+            <Opcion titulo="Enviar los cambios" motivo={noEnviar} ocupado={ocupado} onClick={() => setAbierto('enviar')}>
+              Quedan en la rama de {origen?.id}, a la vista del equipo.
+            </Opcion>
+            <Opcion titulo={`Llevarlos a ${destino.id}`} motivo={noLlevar} ocupado={ocupado} onClick={() => void continuar(true)}>
+              Salen de {origen?.id ?? 'esta rama'} y siguen sin enviar en {destino.titulo}.
+            </Opcion>
+            <Opcion titulo="Descartarlos" motivo={noDescartar} ocupado={ocupado} peligro onClick={() => setAbierto('descartar')}>
+              Se pierden. Te pedirá confirmar.
+            </Opcion>
+          </div>
           {ocupado && <p role="status" className="text-muted">Cambiando de rama…</p>}
           {error && <p role="alert" className="break-words text-red-300">{error}</p>}
         </div>

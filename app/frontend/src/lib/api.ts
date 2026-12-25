@@ -96,6 +96,14 @@ export interface UsuarioVisible extends Omit<Usuario, 'email'> {
   propio: boolean;
 }
 
+/** Cambios sin enviar de una tarea, guardados aparte para seguir después. No están en su rama. */
+export interface CambiosGuardados {
+  shelve: number;
+  tarea_id: string;
+  fecha: string;
+  archivos: string[];
+}
+
 /** Códigos de error del backend (`app/backend/src/error.rs`). */
 export type CodigoError =
   | 'sin_permiso'
@@ -175,7 +183,7 @@ export interface ProgresoActualizacion {
 }
 
 /** Versión que muestra el mockup en el navegador. */
-const VERSION_MOCKUP = '0.2.4';
+const VERSION_MOCKUP = '0.2.5';
 
 /** Resultado de un escaneo de `ops/` (`sincronizar_eventos`). */
 export interface ResumenSincronizacion {
@@ -862,6 +870,15 @@ export const api = {
   llevarCambiosATarea: (id: string, mockup: () => string) =>
     llamar<string>('llevar_cambios_a_tarea', { id }, mockup),
 
+  /** Cambios guardados para después de la propia cuenta (shelves de Unity VC). */
+  cambiosGuardados: () => llamar<CambiosGuardados[]>('cambios_guardados', {}, () => []),
+  guardarCambios: (tareaId: string, mockup: () => CambiosGuardados) =>
+    llamar<CambiosGuardados>('guardar_cambios', { tareaId }, mockup),
+  recuperarCambios: (tareaId: string, shelve: number, mockup: () => string) =>
+    llamar<string>('recuperar_cambios', { tareaId, shelve }, mockup),
+  descartarGuardados: (tareaId: string, shelve: number) =>
+    llamar<void>('descartar_guardados', { tareaId, shelve }, () => undefined),
+
   /** Comprueba el autor, el orden y las restricciones reales antes de confirmar. */
   prepararEliminarCheckin: (tareaId: string, hash: string, mockup: () => PlanEliminarCheckin) =>
     llamar<PlanEliminarCheckin>('preparar_eliminar_checkin', { tareaId, hash }, mockup),
@@ -882,9 +899,9 @@ export const api = {
     tareaId: string,
     rama: string,
     changeset?: string | null,
-    mockup?: () => { rama_actual: string; changeset?: number | null; ejecutable: string; usa_hub: boolean },
+    mockup?: () => { rama_actual: string; changeset?: number | null; ejecutable: string; usa_hub: boolean; ya_abierto?: boolean },
   ) =>
-    llamar<{ rama_actual: string; changeset?: number | null; ejecutable: string; usa_hub: boolean }>(
+    llamar<{ rama_actual: string; changeset?: number | null; ejecutable: string; usa_hub: boolean; ya_abierto?: boolean }>(
       'abrir_en_unity',
       { tareaId, rama, changeset: changeset ?? null },
       mockup ??

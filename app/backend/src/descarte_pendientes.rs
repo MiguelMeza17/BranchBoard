@@ -52,7 +52,7 @@ pub trait WorkspacePendientes {
     fn descartar(&self, archivos: &[ArchivoPendiente]) -> Resultado<()>;
 }
 
-fn autorizar(c: &rusqlite::Connection, usuario: &str, rol: Rol, id: &str) -> Resultado<String> {
+pub(crate) fn autorizar(c: &rusqlite::Connection, usuario: &str, rol: Rol, id: &str) -> Resultado<String> {
     let tarea = db::tareas::obtener(c, id)?;
     if tarea.eliminada || tarea.estado == crate::modelo::EstadoTarea::Terminada {
         return Err(Error::Validacion("La tarea no está activa".into()));

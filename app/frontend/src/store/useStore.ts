@@ -18,7 +18,7 @@ import type {
 } from '../types';
 import { CHAT_GRUPO } from '../types';
 import * as ejemplo from '../data/fixtures';
-import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type CambiosEntrantes, type ConflictoMerge, type InfoActualizacion, type ProyectoServidor, type ResumenPolling, type UsuarioVisible } from '../lib/api';
+import { api, enTauri, ErrorBackend, mensajeDeError, type AlertaRamaAjena, type CambiosEntrantes, type CambiosGuardados, type ConflictoMerge, type InfoActualizacion, type ProyectoServidor, type ResumenPolling, type UsuarioVisible } from '../lib/api';
 import { esTareaEnEspera, ramaDeTarea } from '../lib/ui';
 import type { Cuenta } from '../lib/cuentas';
 import { mostrarProyecto, idProyecto } from '../lib/proyectosOcultos';
@@ -479,7 +479,17 @@ interface State {
   ramaWorkspace: string | null;
   // Panel "Abrir en Unity": cambia el workspace a la rama de la tarea (o a un commit concreto de
   // ella) y abre Unity ahí.
-  abrirEnUnity: (tareaId: string, rama: string, hash?: string) => void;
+  abrirEnUnity: (tareaId: string, rama: string, hash?: string, sinOfrecer?: boolean) => void;
+  /** Cambios guardados para después (shelves propios), de todas las tareas. */
+  guardados: CambiosGuardados[];
+  cargarGuardados: () => Promise<void>;
+  guardarCambios: (tareaId: string) => Promise<void>;
+  /** `false` si antes hay que resolver otros cambios sin enviar (se abre su ventana). */
+  recuperarGuardados: (guardado: CambiosGuardados) => Promise<boolean>;
+  descartarGuardados: (guardado: CambiosGuardados) => Promise<void>;
+  /** Al abrir en Unity una tarea con cambios guardados: lo muestra `RecuperarGuardadosModal`. */
+  ofrecerGuardados: CambioDeRama | null;
+  cerrarOfrecerGuardados: () => void;
   /** Cambio de rama detenido por cambios sin enviar: lo muestra `CambiosSinEnviarModal`. */
   cambioDeRama: CambioDeRama | null;
   cerrarCambioDeRama: () => void;
@@ -1333,8 +1343,66 @@ export const useStore = create<State>((set, get) => {
     if (llevar) get().showToast(`Tus cambios sin enviar pasaron a ${pedido.tareaId}`, 'ok');
     void get().refrescarRamaWorkspace();
   },
-  abrirEnUnity: (tareaId, rama, hash) => {
+  guardados: [],
+  ofrecerGuardados: null,
+  cerrarOfrecerGuardados: () => set({ ofrecerGuardados: null }),
+  cargarGuardados: async () => {
+    if (!enTauri() || !get().proyectoActual || get().proyectoLocal !== null) return;
+    const contexto = contextoEquipo();
+    try {
+      const guardados = await api.cambiosGuardados();
+      if (contextoEquipo() === contexto) set({ guardados });
+    } catch {
+      // Sin conexión se conserva lo último que se supo: los guardados siguen en Unity VC.
+    }
+  },
+  guardarCambios: async (tareaId) => {
+    const contexto = contextoEquipo();
+    const nuevo = await api.guardarCambios(tareaId, () => {
+      const s = get();
+      const rama = s.tareas.find((t) => t.id === tareaId)?.rama_asociada ?? '';
+      const archivos = (s.archivosPendientes[rama] ?? []).map((a) => a.ruta);
+      set({ archivosPendientes: { ...s.archivosPendientes, [rama]: [] }, cambiosSinCheckin: { ...s.cambiosSinCheckin, [rama]: 0 } });
+      return { shelve: Date.now(), tarea_id: tareaId, fecha: new Date().toISOString(), archivos };
+    });
+    if (contextoEquipo() !== contexto) return;
+    set((s) => ({ guardados: [...s.guardados, nuevo] }));
+    get().showToast(`Cambios guardados en ${nuevo.tarea_id} para después`, 'ok');
+    await get().refrescarRamaWorkspace();
+  },
+  recuperarGuardados: async (guardado) => {
+    const contexto = contextoEquipo();
+    const rama = get().tareas.find((t) => t.id === guardado.tarea_id)?.rama_asociada ?? undefined;
+    try {
+      await api.recuperarCambios(guardado.tarea_id, guardado.shelve, () => rama ?? '');
+    } catch (e) {
+      if (rama && detenerCambioDeRama(e, { tareaId: guardado.tarea_id, rama })) return false;
+      void get().cargarGuardados();
+      throw e;
+    }
+    if (contextoEquipo() !== contexto) return true;
+    set((s) => ({
+      guardados: s.guardados.filter((g) => g.shelve !== guardado.shelve),
+      ...(enTauri() || !rama ? {} : {
+        cambiosSinCheckin: { ...s.cambiosSinCheckin, [rama]: guardado.archivos.length },
+        archivosPendientes: { ...s.archivosPendientes, [rama]: guardado.archivos.map((ruta) => ({ ruta, estado: 'CH' })) },
+      }),
+    }));
+    get().showToast(`Recuperaste tus cambios de ${guardado.tarea_id}`, 'ok');
+    await get().refrescarRamaWorkspace();
+    return true;
+  },
+  descartarGuardados: async (guardado) => {
+    await api.descartarGuardados(guardado.tarea_id, guardado.shelve);
+    set((s) => ({ guardados: s.guardados.filter((g) => g.shelve !== guardado.shelve) }));
+    get().showToast('Cambios guardados descartados', 'ok');
+  },
+  abrirEnUnity: (tareaId, rama, hash, sinOfrecer) => {
     const destino = hash ? `${rama} @ ${hash}` : rama;
+    if (!hash && !sinOfrecer && get().guardados.some((g) => g.tarea_id === tareaId)) {
+      set({ ofrecerGuardados: { tareaId, rama } });
+      return;
+    }
     if (enTauri()) {
       void api
         .abrirEnUnity(tareaId, rama, hash ?? null)
@@ -1344,7 +1412,12 @@ export const useStore = create<State>((set, get) => {
           const base = limpia && !/^cs:\d+$/i.test(limpia) ? limpia : rama;
           const visible = base && cs ? `${base} @ ${cs}` : limpia;
           set({ ramaWorkspace: visible });
-          get().showToast(`Abriendo Unity en ${visible ?? destino} (${tareaId})…`, 'info');
+          get().showToast(
+            res.ya_abierto
+              ? `El Unity que ya tienes abierto está ahora en ${visible ?? destino} (${tareaId})`
+              : `Abriendo Unity en ${visible ?? destino} (${tareaId})…`,
+            'info',
+          );
         })
         .catch((e) => {
           if (!detenerCambioDeRama(e, { tareaId, rama, hash })) get().showToast(mensajeDeError(e), 'danger');
@@ -1633,6 +1706,9 @@ export const useStore = create<State>((set, get) => {
             notificaciones: [],
             edicionesPendientes: [],
             ramaWorkspace: null,
+            guardados: [],
+            ofrecerGuardados: null,
+            cambioDeRama: null,
             cambiosSinCheckin: {},
             errorCambiosSinCheckin: null,
             archivosPendientes: {},
@@ -1643,7 +1719,8 @@ export const useStore = create<State>((set, get) => {
     if (enTauri()) {
       void get()
         .cargarCommits()
-        .then(() => Promise.all([get().cargarTareas(), get().refrescarRamaWorkspace()]));
+        .then(() => Promise.all([get().cargarTareas(), get().refrescarRamaWorkspace()]))
+        .then(() => get().cargarGuardados());
     }
   },
   showToast: (msg, tone = 'ok') => {

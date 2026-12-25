@@ -28,6 +28,8 @@ pub struct ResultadoAbrirUnity {
     pub changeset: Option<i64>,
     pub ejecutable: String,
     pub usa_hub: bool,
+    /// Unity ya tenía abierto el proyecto: no se lanzó otro.
+    pub ya_abierto: bool,
 }
 
 /// Lee `m_EditorVersion` de `<workspace>/ProjectSettings/ProjectVersion.txt` si existe.
@@ -298,6 +300,23 @@ pub fn preparar_apertura(
     ))
 }
 
+/// Si un Editor de Unity tiene abierto `workspace`. Mientras está abierto mantiene en uso
+/// `Temp/UnityLockfile`; si Unity se cerró mal, el archivo queda pero ya nadie lo usa.
+pub fn unity_abierto(workspace: &Path) -> bool {
+    let candado = workspace.join("Temp").join("UnityLockfile");
+    let mut opciones = std::fs::OpenOptions::new();
+    opciones.read(true);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opciones.share_mode(0);
+    }
+    match opciones.open(&candado) {
+        Ok(_) => false,
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 /// Lanza Unity Editor o Unity Hub apuntando a `workspace` (#112).
 pub fn lanzar_unity(lanzador: &LanzadorUnity, workspace: &Path) -> Resultado<()> {
     let mut cmd = Command::new(&lanzador.ejecutable);
@@ -381,6 +400,19 @@ mod tests {
         .unwrap();
         assert!(!exacto.es_hub);
         assert_eq!(exacto.ejecutable, exe_6000);
+    }
+
+    #[test]
+    fn unity_abierto_mira_si_el_candado_esta_en_uso() {
+        let tmp = TempDir::new().unwrap();
+        assert!(!unity_abierto(tmp.path()));
+        std::fs::create_dir(tmp.path().join("Temp")).unwrap();
+        let candado = tmp.path().join("Temp").join("UnityLockfile");
+        let en_uso = std::fs::File::create(&candado).unwrap();
+        #[cfg(target_os = "windows")]
+        assert!(unity_abierto(tmp.path()));
+        drop(en_uso);
+        assert!(!unity_abierto(tmp.path()), "un candado viejo no cuenta");
     }
 
     #[test]
