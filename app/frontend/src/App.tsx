@@ -4,6 +4,7 @@ import { useStore } from './store/useStore';
 import { api, enTauri, EVENTO_SESION_CADUCADA } from './lib/api';
 import { useCambiosMcp, useEventosServidor, useSincronizacionEventos } from './lib/useSincronizacionEventos';
 import { useAvisoActualizacion } from './lib/useAvisoActualizacion';
+import { CambiosSinEnviarModal } from './components/CambiosSinEnviarModal';
 import { ConflictoMergeModal } from './components/ConflictoMergeModal';
 import { Layout } from './components/Layout';
 import { SplashScreen } from './components/SplashScreen';
@@ -118,6 +119,7 @@ export function App() {
     <>
       {splash}
       <ConflictoMergeModal />
+      <CambiosSinEnviarModal />
       <ModalSolicitarAcceso />
       <HashRouter>
         <Routes>

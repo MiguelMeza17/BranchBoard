@@ -9627,9 +9627,21 @@ mod tests {
             assert!(crear(env, "Luz 315b").is_err());
             assert!(hijas(env).is_empty());
 
-            // Un archivo nuevo, agregado y sin enviar.
+            // Un archivo nuevo, uno modificado, uno movido y uno borrado, sin enviar.
             let nuevo = env.ws_ruta.join("luz-315b.txt");
             std::fs::write(&nuevo, "luz").unwrap();
+            let leeme = env.ws_ruta.join("LEEME.txt");
+            std::fs::write(&leeme, "cambiado 315b").unwrap();
+            for args in [
+                &["move", "T-104.txt", "movido-315b.txt"][..],
+                &["remove", "directo_en_dev.txt"][..],
+            ] {
+                crate::cm::Comando::cm()
+                    .args(args.iter().copied())
+                    .en(&env.ws_ruta)
+                    .exigir_exito(&env.estado_a)
+                    .unwrap();
+            }
             crate::cm::Comando::cm()
                 .arg("add")
                 .arg(nuevo.to_string_lossy().as_ref())
@@ -9655,20 +9667,23 @@ mod tests {
             assert!(hijas(env).is_empty());
             let en_padre = cambios_pendientes_en(&env.estado_a, Some(&rama_etapa)).unwrap();
             assert!(en_padre.en_rama_esperada);
-            assert_eq!(en_padre.archivos.len(), 1);
+            assert_eq!(en_padre.archivos.len(), 4);
 
             let (sub, movidos) = crear(env, "Luz 315b").unwrap();
             let rama = sub.rama_asociada.clone().unwrap();
             env.registrar_rama(&rama);
-            assert_eq!(movidos.len(), 1);
+            assert_eq!(movidos.len(), 4);
             assert_eq!(sub.tarea_padre_id.as_deref(), Some(etapa.as_str()));
             assert_eq!(sub.titulo, "Luz 315b");
             assert_eq!(sub.estado, EstadoTarea::EnProduccion);
             assert_eq!(hijas(env).len(), 1, "sin provisionales");
             let en_hija = cambios_pendientes_en(&env.estado_a, Some(&rama)).unwrap();
             assert!(en_hija.en_rama_esperada);
-            assert_eq!(en_hija.archivos.len(), 1);
+            assert_eq!(en_hija.archivos.len(), 4, "{:?}", en_hija.archivos);
             assert_eq!(std::fs::read_to_string(&nuevo).unwrap(), "luz");
+            assert_eq!(std::fs::read_to_string(&leeme).unwrap(), "cambiado 315b");
+            assert!(env.ws_ruta.join("movido-315b.txt").exists());
+            assert!(!env.ws_ruta.join("directo_en_dev.txt").exists());
 
             // Con la carpeta ya en la hija, no mueve nada del padre.
             assert!(crear(env, "Otra 315b").is_err());
@@ -9676,6 +9691,74 @@ mod tests {
             env.sincronizar_b();
             let en_b = db_tareas::obtener(env.db_b.conexion(), &sub.id).unwrap();
             assert_eq!(en_b.rama_asociada.as_deref(), Some(rama.as_str()));
+        });
+    }
+
+    #[test]
+    #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
+    fn entorno_real_llevar_cambios_a_otra_tarea() {
+        use crate::cm::lectura::rama_actual_workspace;
+        use crate::comandos::tareas::{
+            cambiar_a_rama_tarea_en, hacer_checkin_en, llevar_cambios_a_tarea_en, tomar_en,
+            tomar_llevando_en,
+        };
+
+        correr_entorno_real("llevar", |env| {
+            let admin = env.admin_fila.email.clone();
+            let [a, b, c] = ["Llevar A", "Llevar B", "Llevar C"]
+                .map(|t| env.crear_tarea(&admin, Rol::Administrador, t).id);
+            let leeme = env.ws_ruta.join("LEEME.txt");
+            let leer = || std::fs::read_to_string(&leeme).unwrap();
+            let tomada = tomar_en(&env.estado_a, &b).unwrap();
+            env.registrar_ramas_de(&tomada);
+            let rama_b = tomada[0].rama_asociada.clone().unwrap();
+            // B avanza: su cabeza ya no es el punto del que nace A.
+            std::fs::write(env.ws_ruta.join("T-104.txt"), "de B").unwrap();
+            hacer_checkin_en(&env.estado_a, &rama_b, "b1", "", TipoTarea::Scripting).unwrap();
+            env.volver_a_dev();
+            let tomada = tomar_en(&env.estado_a, &a).unwrap();
+            env.registrar_ramas_de(&tomada);
+            let rama_a = tomada[0].rama_asociada.clone().unwrap();
+            let rama = |env: &EntornoRealPrueba| {
+                rama_actual_workspace(&env.estado_a, &env.ws_ruta).unwrap().rama
+            };
+
+            // Con cambios, cambiar o tomar avisa con su propio código y no mueve nada.
+            std::fs::write(&leeme, "mio").unwrap();
+            let e = cambiar_a_rama_tarea_en(&env.estado_a, &b).unwrap_err();
+            assert_eq!(e.codigo(), "cambios_sin_enviar");
+            let e = tomar_en(&env.estado_a, &c).unwrap_err();
+            assert_eq!(e.codigo(), "cambios_sin_enviar");
+
+            // Si un archivo es distinto en la otra rama, no se toca nada.
+            std::fs::write(env.ws_ruta.join("T-104.txt"), "de A").unwrap();
+            let e = llevar_cambios_a_tarea_en(&env.estado_a, &b).unwrap_err().to_string();
+            assert!(e.contains("T-104.txt") && !e.contains("LEEME"), "{e}");
+            assert_eq!(rama(env), rama_a);
+            assert_eq!(leer(), "mio");
+            crate::cm::Comando::cm()
+                .args(["undo", "T-104.txt"])
+                .en(&env.ws_ruta)
+                .exigir_exito(&env.estado_a)
+                .unwrap();
+
+            // Sin choques llegan a B, que está en otro punto, y se pueden enviar.
+            llevar_cambios_a_tarea_en(&env.estado_a, &b).unwrap();
+            assert_eq!(rama(env), rama_b);
+            assert_eq!(leer(), "mio");
+            assert_eq!(
+                crate::ramas::cambios_pendientes(&env.estado_a, &env.ws_ruta).unwrap(),
+                ["LEEME.txt"]
+            );
+            hacer_checkin_en(&env.estado_a, &rama_b, "b2", "", TipoTarea::Scripting).unwrap();
+
+            // Tomar una tarea sin rama llevándose los cambios.
+            env.volver_a_dev();
+            std::fs::write(&leeme, "para C").unwrap();
+            let tomada = tomar_llevando_en(&env.estado_a, &c, true).unwrap();
+            env.registrar_ramas_de(&tomada);
+            assert_eq!(Some(rama(env)), tomada[0].rama_asociada);
+            assert_eq!(leer(), "para C");
         });
     }
 

@@ -480,6 +480,11 @@ interface State {
   // Panel "Abrir en Unity": cambia el workspace a la rama de la tarea (o a un commit concreto de
   // ella) y abre Unity ahí.
   abrirEnUnity: (tareaId: string, rama: string, hash?: string) => void;
+  /** Cambio de rama detenido por cambios sin enviar: lo muestra `CambiosSinEnviarModal`. */
+  cambioDeRama: CambioDeRama | null;
+  cerrarCambioDeRama: () => void;
+  /** Repite el cambio detenido; con `llevar`, los cambios sin enviar se van a la tarea de destino. */
+  seguirCambioDeRama: (llevar: boolean) => Promise<void>;
   // "Traer cambios" (solo frontend, simulado): trae a la rama de una tarea los cambios de otra rama o
   // check-in terminada o en revisión (en el backend real: merge desde esa rama/changesets).
   traerCambios: (destinoId: string, ramaDestino: string, origenId: string, hash?: string) => void;
@@ -627,12 +632,34 @@ function quedariaSinAdministrador(usuarios: Usuario[], email: string, rol: Rol |
   return esAdmin && rol !== 'Administrador' && admins.length === 1;
 }
 
+/** Lo que se quería hacer cuando la carpeta tenía cambios sin enviar: abrir la rama de una tarea (con
+ * `rama`) o tomarla (sin ella). */
+export interface CambioDeRama {
+  tareaId: string;
+  rama?: string;
+  hash?: string;
+}
+
 export const useStore = create<State>((set, get) => {
   let lecturaEquipo = 0;
   let lecturaPendientes = 0;
   const contextoEquipo = () => {
     const s = get();
     return `${s.revisionEquipo}\n${s.proyectoActual}\n${s.currentEmail}`;
+  };
+  /** Si `e` es por cambios sin enviar, abre la ventana para resolverlos y devuelve `true`. */
+  const detenerCambioDeRama = (e: unknown, pedido: CambioDeRama): boolean => {
+    if (!(e instanceof ErrorBackend) || e.codigo !== 'cambios_sin_enviar') return false;
+    void get().refrescarRamaWorkspace().finally(() => set({ cambioDeRama: pedido }));
+    return true;
+  };
+  const aplicarToma = (id: string, actualizadas: Tarea[]) => {
+    const porId = new Map(actualizadas.map((x) => [x.id, x]));
+    const final = porId.get(id);
+    set((st) => ({
+      tareas: normalizar(st.tareas.map((t) => porId.get(t.id) ?? t)),
+      ramaWorkspace: final?.rama_asociada ?? st.ramaWorkspace,
+    }));
   };
   const cambiarEquipo = async (operacion: () => Promise<unknown>, mensaje: string): Promise<boolean> => {
     if (get().equipoOcupado) return false;
@@ -1289,6 +1316,23 @@ export const useStore = create<State>((set, get) => {
     });
     get().showToast(`Rama ${rama} creada: los cambios sin enviar pasaron a ${esperaId}`, 'ok');
   },
+  cambioDeRama: null,
+  cerrarCambioDeRama: () => set({ cambioDeRama: null }),
+  seguirCambioDeRama: async (llevar) => {
+    const pedido = get().cambioDeRama;
+    if (!pedido) return;
+    if (pedido.rama === undefined) {
+      const actualizadas = await api.tomarTarea(pedido.tareaId, () => [], llevar);
+      if (get().cambioDeRama === pedido) set({ cambioDeRama: null });
+      aplicarToma(pedido.tareaId, actualizadas);
+    } else {
+      if (llevar) await api.llevarCambiosATarea(pedido.tareaId, () => pedido.rama!);
+      if (get().cambioDeRama === pedido) set({ cambioDeRama: null });
+      get().abrirEnUnity(pedido.tareaId, pedido.rama, pedido.hash);
+    }
+    if (llevar) get().showToast(`Tus cambios sin enviar pasaron a ${pedido.tareaId}`, 'ok');
+    void get().refrescarRamaWorkspace();
+  },
   abrirEnUnity: (tareaId, rama, hash) => {
     const destino = hash ? `${rama} @ ${hash}` : rama;
     if (enTauri()) {
@@ -1302,7 +1346,9 @@ export const useStore = create<State>((set, get) => {
           set({ ramaWorkspace: visible });
           get().showToast(`Abriendo Unity en ${visible ?? destino} (${tareaId})…`, 'info');
         })
-        .catch((e) => get().showToast(mensajeDeError(e), 'danger'));
+        .catch((e) => {
+          if (!detenerCambioDeRama(e, { tareaId, rama, hash })) get().showToast(mensajeDeError(e), 'danger');
+        });
       return;
     }
     const antes = get().ramaWorkspace;
@@ -1731,15 +1777,10 @@ export const useStore = create<State>((set, get) => {
     if (enTauri()) {
       void api
         .tomarTarea(id, () => [])
-        .then((actualizadas) => {
-          const porId = new Map(actualizadas.map((x) => [x.id, x]));
-          const final = actualizadas.find((x) => x.id === id);
-          set((st) => ({
-            tareas: normalizar(st.tareas.map((t) => porId.get(t.id) ?? t)),
-            ramaWorkspace: final?.rama_asociada ?? st.ramaWorkspace,
-          }));
-        })
-        .catch((e) => get().showToast(mensajeDeError(e), 'danger'));
+        .then((actualizadas) => aplicarToma(id, actualizadas))
+        .catch((e) => {
+          if (!detenerCambioDeRama(e, { tareaId: id })) get().showToast(mensajeDeError(e), 'danger');
+        });
       return;
     }
     set((s) => {

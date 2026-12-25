@@ -7,7 +7,8 @@ interface Props {
   subtitle?: string;
   children: ReactNode;
   footer?: ReactNode;
-  size?: 'sm' | 'md' | 'lg';
+  /** `xl`: ancha y nunca más alta que la pantalla; título y pie quedan fijos y solo se desplaza el contenido. */
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
 export function Modal({ open, onClose, title, subtitle, children, footer, size = 'md' }: Props) {
@@ -19,16 +20,17 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
   }, [open, onClose]);
 
   if (!open) return null;
-  const width = size === 'sm' ? 'max-w-md' : size === 'lg' ? 'max-w-2xl' : 'max-w-lg';
+  const width = size === 'sm' ? 'max-w-md' : size === 'lg' ? 'max-w-2xl' : size === 'xl' ? 'max-w-5xl' : 'max-w-lg';
+  const ajustada = size === 'xl';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:p-8">
+    <div className={`fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 ${ajustada ? '' : 'sm:p-8'}`}>
       <div
         className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-fade-in"
         onClick={onClose}
       />
       <div
-        className={`relative z-10 w-full ${width} card shadow-pop animate-scale-in my-auto`}
+        className={`relative z-10 w-full ${width} card shadow-pop animate-scale-in my-auto ${ajustada ? 'flex max-h-full flex-col' : ''}`}
         role="dialog"
         aria-modal="true"
       >
@@ -45,7 +47,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
             ×
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className={`px-5 py-4 ${ajustada ? 'min-h-0 overflow-y-auto' : ''}`}>{children}</div>
         {footer && (
           <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-4">
             {footer}

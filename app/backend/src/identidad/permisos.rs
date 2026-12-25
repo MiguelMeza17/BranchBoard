@@ -120,6 +120,7 @@ pub const PERMISOS: &[(&str, Acceso)] = &[
     ("descartar_pendientes", Acceso::Roles(TODOS)),
     ("listar_actividad_pendiente", Acceso::Roles(TODOS)),
     ("cambiar_a_rama_tarea", Acceso::Roles(TODOS)),
+    ("llevar_cambios_a_tarea", Acceso::Roles(TODOS)),
     ("cambios_entrantes", Acceso::Roles(TODOS)),
     ("unir_cambios_entrantes", Acceso::Roles(TODOS)),
     ("hacer_checkin", Acceso::Roles(TODOS)),

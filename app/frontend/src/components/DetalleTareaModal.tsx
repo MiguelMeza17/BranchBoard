@@ -29,60 +29,65 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
       onClose={onClose}
       title={tarea?.titulo ?? ''}
       subtitle={tarea ? `${tarea.id} · ${tarea.tipo}` : ''}
-      size="md"
+      size="xl"
       footer={tarea ? <AccionesRama tarea={tarea} onCerrar={onClose} /> : undefined}
     >
       {tarea && (
-        <div className="space-y-4 text-sm">
-          <CambiosDirectosSeccion tarea={tarea} />
-          <RamaDeLaTarea tarea={tarea} />
-          <PendingChanges tarea={tarea} />
-          <CambiosEntrantes tarea={tarea} />
-          <CheckinsDeLaRama tarea={tarea} />
-          <CambiosTraidos tarea={tarea} />
-          <CrearSubtareaSeccion tarea={tarea} onCrear={() => setCreando(true)} />
-          <div className="rounded-xl border border-border bg-surface p-3">
-            <dt className="mb-2 text-xs font-semibold text-muted">Detalles</dt>
-            {tarea.detalles ? (
-              <p className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-surface-2 px-3 py-2 leading-relaxed text-text">
-                {tarea.detalles}
-              </p>
-            ) : (
-              <p className="text-faint">Sin detalles.</p>
-            )}
+        // Dos columnas (la rama a la izquierda, los datos a la derecha) para que quepa sin desplazarse.
+        <div className="grid items-start gap-4 text-sm md:grid-cols-2">
+          <div className="min-w-0 space-y-4">
+            <CambiosDirectosSeccion tarea={tarea} />
+            <RamaDeLaTarea tarea={tarea} />
+            <PendingChanges tarea={tarea} />
+            <CambiosEntrantes tarea={tarea} />
+            <CheckinsDeLaRama tarea={tarea} />
+            <CambiosTraidos tarea={tarea} />
           </div>
-          <dl className="grid grid-cols-2 gap-3 border-t border-border pt-3">
-            {/* La ruta de una rama puede ser larga (ramas hechas en Plastic): ocupa toda la fila y, si
-                aun así no cabe, se corta pareja en vez de dejar un pedazo suelto en otra línea. */}
-            <div className="col-span-2 min-w-0">
-              <dt className="text-xs text-faint">Rama</dt>
-              <dd className="break-all font-mono text-accent">{tarea.rama_asociada ?? '— sin rama —'}</dd>
+          <div className="min-w-0 space-y-4">
+            <div className="rounded-xl border border-border bg-surface p-3">
+              <dt className="mb-2 text-xs font-semibold text-muted">Detalles</dt>
+              {tarea.detalles ? (
+                <p className="whitespace-pre-wrap break-words rounded-lg border border-border bg-surface-2 px-3 py-2 leading-relaxed text-text">
+                  {tarea.detalles}
+                </p>
+              ) : (
+                <p className="text-faint">Sin detalles.</p>
+              )}
             </div>
-            <div>
-              <dt className="text-xs text-faint">Estado</dt>
-              <dd className="text-text">{estadoMeta[tarea.estado].label}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-faint">Asignado a</dt>
-              <dd className="text-text">{tarea.asignado_a ?? 'Sin asignar'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-faint">Creado por</dt>
-              <dd className="text-text">{tarea.creado_por}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-faint">Fecha de creación</dt>
-              <dd className="text-text">{tarea.fecha_creacion}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-faint">Fecha límite</dt>
-              <dd className="text-text">{tarea.fecha_limite ?? 'Sin fecha'}</dd>
-            </div>
-            <div>
-              <dt className="text-xs text-faint">Pendiente aprobación</dt>
-              <dd className="text-text">{tarea.pendiente_aprobacion ? 'Sí' : 'No'}</dd>
-            </div>
-          </dl>
+            <dl className="grid grid-cols-2 gap-3 border-t border-border pt-3 [&>div]:min-w-0">
+              {/* La ruta de una rama puede ser larga (ramas hechas en Plastic): ocupa toda la fila y, si
+                  aun así no cabe, se corta pareja en vez de dejar un pedazo suelto en otra línea. */}
+              <div className="col-span-2 min-w-0">
+                <dt className="text-xs text-faint">Rama</dt>
+                <dd className="break-all font-mono text-accent">{tarea.rama_asociada ?? '— sin rama —'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-faint">Estado</dt>
+                <dd className="text-text">{estadoMeta[tarea.estado].label}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-faint">Asignado a</dt>
+                <dd className="break-words text-text">{tarea.asignado_a ?? 'Sin asignar'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-faint">Creado por</dt>
+                <dd className="break-words text-text">{tarea.creado_por}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-faint">Fecha de creación</dt>
+                <dd className="text-text">{tarea.fecha_creacion}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-faint">Fecha límite</dt>
+                <dd className="text-text">{tarea.fecha_limite ?? 'Sin fecha'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-faint">Pendiente aprobación</dt>
+                <dd className="text-text">{tarea.pendiente_aprobacion ? 'Sí' : 'No'}</dd>
+              </div>
+            </dl>
+            <CrearSubtareaSeccion tarea={tarea} onCrear={() => setCreando(true)} />
+          </div>
         </div>
       )}
     </Modal>
