@@ -29,7 +29,7 @@ export function CrearSprintModal({ tipo, onClose }: { tipo: 'sprint' | 'backlog'
     <Modal
       open={!!tipo}
       onClose={cerrar}
-      title={esSprint ? 'Nuevo sprint' : 'Nueva lista sin fecha'}
+      title={esSprint ? 'Nuevo sprint' : 'Nuevo backlog'}
       subtitle={esSprint ? 'Empieza hoy y dura los días que indiques' : 'Agrupa tareas sin fecha límite'}
       size="sm"
       footer={
@@ -60,7 +60,7 @@ export function CrearSprintModal({ tipo, onClose }: { tipo: 'sprint' | 'backlog'
           <input
             className={`input ${tocado && errorNombre ? 'border-red-500/70' : ''}`}
             autoFocus
-            placeholder={esSprint ? 'Sprint 1' : 'Pendientes de arte'}
+            placeholder={esSprint ? 'Sprint 1' : 'Backlog de arte'}
             value={nombre}
             onBlur={() => setTocado(true)}
             onChange={(e) => setNombre(e.target.value)}

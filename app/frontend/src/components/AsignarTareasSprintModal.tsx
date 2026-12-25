@@ -42,7 +42,7 @@ export function AsignarTareasSprintModal({ sprint, onClose }: { sprint: Sprint |
           .filter((b) => !b.con_fecha)
           .map((b) => ({ id: b.id as string | null, nombre: b.nombre, tareas: lista.filter((t) => t.backlog_id === b.id) }))
           .sort((a, b) => Number(a.tareas.every((t) => t.estado === 'terminada')) - Number(b.tareas.every((t) => t.estado === 'terminada'))),
-        { id: null, nombre: 'Sin lista', tareas: lista.filter((t) => !t.backlog_id) },
+        { id: null, nombre: 'Sin backlog', tareas: lista.filter((t) => !t.backlog_id) },
       ].filter((g) => g.tareas.length > 0)
     : [{ id: null, nombre: '', tareas: lista }];
 
@@ -87,7 +87,7 @@ export function AsignarTareasSprintModal({ sprint, onClose }: { sprint: Sprint |
       open
       onClose={onClose}
       title={`Asignar tareas a ${sprint.nombre}`}
-      subtitle={`${enEste} ${enEste === 1 ? 'tarea' : 'tareas'} en ${esSprint ? 'este sprint' : 'esta lista'}`}
+      subtitle={`${enEste} ${enEste === 1 ? 'tarea' : 'tareas'} en ${esSprint ? 'este sprint' : 'este backlog'}`}
       size="lg"
       footer={
         <div className="flex w-full justify-end">

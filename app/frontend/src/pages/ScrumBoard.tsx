@@ -629,9 +629,9 @@ export function ScrumBoard() {
                 else params.delete('sprint');
                 setParams(params);
               }}
-              title="Ver solo las tareas de un sprint o una lista sin fecha"
+              title="Ver solo las tareas de un sprint o backlog"
             >
-              <option value="">Todos los sprints y listas</option>
+              <option value="">Todos los sprints y backlogs</option>
               {sprints.some((sp) => sp.con_fecha) && (
                 <optgroup label="Sprints">
                   {sprints
@@ -645,7 +645,7 @@ export function ScrumBoard() {
                 </optgroup>
               )}
               {sprints.some((sp) => !sp.con_fecha) && (
-                <optgroup label="Tareas sin fecha">
+                <optgroup label="Backlogs">
                   {sprints
                     .filter((sp) => !sp.con_fecha)
                     .map((sp) => (

@@ -2649,7 +2649,7 @@ export const useStore = create<State>((set, get) => {
         .then(async (cerrado) => {
           await get().cargarSprints();
           await get().cargarTareas();
-          get().showToast(`${cerrado.con_fecha ? 'Sprint cerrado' : 'Lista cerrada'} — se generó su reporte`);
+          get().showToast(`${cerrado.con_fecha ? 'Sprint cerrado' : 'Backlog cerrado'} — se generó su reporte`);
         })
         .catch((e) => get().showToast(mensajeDeError(e), 'danger'));
       return;

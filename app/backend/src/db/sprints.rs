@@ -74,7 +74,7 @@ fn validar(s: &Sprint) -> Resultado<()> {
     }
     if !s.con_fecha && (s.duracion_dias.is_some() || s.fecha_fin.is_some()) {
         return Err(Error::Validacion(
-            "Una lista sin fecha no tiene duración ni fecha de fin".into(),
+            "Un backlog no tiene duración ni fecha de fin".into(),
         ));
     }
     Ok(())
