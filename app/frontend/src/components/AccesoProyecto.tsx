@@ -371,7 +371,7 @@ function AvisoInstalarCm({
 }) {
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3">
-      <div className="text-sm font-medium text-text">Unity Version Control (cm) no está instalado</div>
+      <div className="text-sm font-medium text-text">Unity Version Control no está instalado</div>
       <div className="text-xs text-muted">
         Se necesita para iniciar sesión y sincronizar las carpetas en este equipo (incluye Gluon para subtareas simples).
       </div>
@@ -758,7 +758,7 @@ function PasoWorkspaces({
       <div>
         <h2 className="text-base font-semibold text-text">Tus carpetas de Unity VC</h2>
         <p className="mt-1 text-sm text-muted">
-          Detectados con <code className="font-mono text-xs">cm workspace list</code> en este equipo.
+          Las que hay en este equipo.
         </p>
       </div>
 

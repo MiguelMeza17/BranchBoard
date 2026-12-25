@@ -47,6 +47,7 @@ pub mod sprints;
 pub mod supabase;
 pub mod tareas;
 pub mod unity;
+pub mod ventana;
 pub mod warp;
 
 use tauri::{Emitter, Manager, WindowEvent};
@@ -108,6 +109,10 @@ fn manejar_evento_ventana(ventana: &tauri::Window, evento: &WindowEvent) {
             if estado.hay_operacion_en_curso() {
                 api.prevent_close();
                 let _ = ventana.emit(sistema::EVENTO_CIERRE_BLOQUEADO, ());
+            } else {
+                if let Some(v) = ventana.app_handle().get_webview_window(ventana.label()) {
+                    crate::ventana::recordar(&v);
+                }
             }
         }
         WindowEvent::Focused(true) => {
@@ -125,6 +130,10 @@ pub fn run() {
         .manage(estado::AppState::default())
         .manage(mcp::Mcp::default())
         .setup(|app| {
+            if let Some(principal) = app.get_webview_window("main") {
+                let ajustes = app.path().app_config_dir().ok();
+                ventana::mostrar(&principal, ajustes.as_deref());
+            }
             comandos::mcp::encender_si_estaba(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {

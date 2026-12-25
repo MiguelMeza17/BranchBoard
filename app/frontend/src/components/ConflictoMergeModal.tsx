@@ -22,14 +22,14 @@ export function ConflictoMergeModal() {
             setAbriendo(true);
             void resolverEnUnityVc().finally(() => setAbriendo(false));
           }}>{abriendo ? 'Abriendo Unity VC…' : 'Resolver en Unity VC'}</button>
-          {tarea?.estado === 'en revisión' && <button className="btn-danger" onClick={() => setConfirmarRechazo(true)}>Enviar a corregir</button>}
+          {tarea?.estado === 'en revisión' && <button className="btn-danger" onClick={() => setConfirmarRechazo(true)}>Mandar a corregir</button>}
         </>}>
         <p className="text-sm text-muted">{conflicto.mensaje}</p>
         <p className="mt-3 break-all text-sm">{conflicto.origen} → {conflicto.destino}</p>
         <ul className="mt-3 list-disc pl-5 text-sm">{conflicto.archivos.map((ruta) => <li key={ruta}>{ruta}</li>)}</ul>
       </Modal>
       <ConfirmLock open={confirmarRechazo} onClose={() => setConfirmarRechazo(false)}
-        title="Enviar a corregir" palabra="rechazar" requiereJustificacion
+        title="Mandar a corregir" palabra="rechazar" requiereJustificacion
         description="La tarea volverá a producción y el responsable recibirá el motivo del rechazo."
         onConfirm={(motivo) => {
           void rechazar(conflicto.tareaId, `Hay archivos en conflicto. ${motivo ?? ''}`).then((ok) => {

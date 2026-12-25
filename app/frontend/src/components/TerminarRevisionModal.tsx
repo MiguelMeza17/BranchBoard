@@ -31,7 +31,7 @@ export function TerminarRevisionModal({ tarea, onClose, onConfirm }: {
   if (leyendo) {
     return (
       <Modal open onClose={onClose} title="Terminar tarea" footer={<button className="btn-ghost" onClick={onClose}>Cancelar</button>}>
-        <p role="status" className="text-sm text-muted">Revisando logs locales de Unity…</p>
+        <p role="status" className="text-sm text-muted">Revisando los registros de Unity de este equipo…</p>
       </Modal>
     );
   }
@@ -62,7 +62,7 @@ export function TerminarRevisionModal({ tarea, onClose, onConfirm }: {
           {aviso && <p role="alert" className="rounded-lg border border-yellow-500/40 bg-yellow-500/10 p-3">{aviso}</p>}
           {logs?.contenido && (
             <div className="space-y-2">
-              <div className="text-xs font-medium text-text">Logs de Unity de este equipo · {logs.archivo}</div>
+              <div className="text-xs font-medium text-text">Registros de Unity de este equipo · {logs.archivo}</div>
               {logs.modificado && <div className="text-xs text-faint">Modificado: {new Date(logs.modificado).toLocaleString()}</div>}
               <p className="text-xs">Son registros locales de Unity; pueden corresponder a otra sesión o proyecto. La decisión de terminar es tuya.</p>
               {logs.recortado && <p className="text-xs text-faint">Se muestra el fragmento final del archivo.</p>}

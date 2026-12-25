@@ -197,7 +197,7 @@ function SeccionBackups() {
           open={!!restaurar}
           onClose={() => setRestaurar(null)}
           onConfirm={() => { if (restaurar) restaurarBackup(restaurar); setRestaurar(null); }}
-          title="Restaurar backup"
+          title="Restaurar copia"
           tone="danger"
           palabra="restaurar"
           confirmLabel="Restaurar base de datos"
@@ -277,8 +277,8 @@ function SeccionProyecto({ admin }: { admin: boolean }) {
       <div className="mt-5 rounded-lg border border-danger/40 p-4">
         <div className="text-sm font-semibold text-red-300">Eliminar proyecto</div>
         <p className="mt-1 text-sm text-muted">
-          Elimina el repositorio del proyecto en Unity VC. Requiere escribir el nombre exacto del proyecto y permiso{' '}
-          <span className="font-mono">rmrepository</span> en Unity Version Control.
+          Elimina el repositorio del proyecto en Unity VC. Requiere escribir el nombre exacto del proyecto y tener en Unity Version Control el
+          permiso para borrar repositorios (<span className="font-mono">rmrepository</span>).
         </p>
         <p className="mt-2 text-xs text-muted">Las carpetas del equipo y las copias locales no se borran.</p>
         <div className="mt-3 flex flex-wrap gap-2">

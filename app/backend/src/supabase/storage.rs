@@ -179,7 +179,7 @@ impl<'a, L: Llavero> Storage<'a, L> {
                 // Con la sesión recién renovada ya no puede ser el token: es otra cosa del servidor.
                 hacer(&renovada).map_err(|e| match e {
                     Error::SinSesionServidor => {
-                        Error::Servidor("Storage no reconoce la sesión ni el bucket".into())
+                        Error::Servidor("El servidor no reconoce tu sesión para guardar archivos. Vuelve a iniciar sesión".into())
                     }
                     otro => otro,
                 })

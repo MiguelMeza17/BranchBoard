@@ -464,7 +464,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
             {!eleccion
               ? 'Elige qué traer'
               : eleccion.entrante
-                ? `Unir todos los cambios entrantes (${totalEntrantes})`
+                ? `Unir todos los cambios por recibir (${totalEntrantes})`
                 : eleccion.hash
                 ? `Traer envío ${eleccion.hash} de ${eleccion.tarea.id}`
                 : `Traer todo de ${eleccion.tarea.id}`}
@@ -481,7 +481,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
           onCerrar={() => setVerCommit(null)}
           onCopiar={(hash) => {
             navigator.clipboard?.writeText(hash);
-            showToast(`Hash ${hash} copiado`, 'info');
+            showToast(`Número de envío ${hash} copiado`, 'info');
           }}
           onAnterior={verCommit.idx < verCommit.lista.length - 1 ? () => setVerCommit({ ...verCommit, idx: verCommit.idx + 1 }) : undefined}
           onSiguiente={verCommit.idx > 0 ? () => setVerCommit({ ...verCommit, idx: verCommit.idx - 1 }) : undefined}
@@ -508,7 +508,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
         {entrantesRama.enRama && totalEntrantes > 0 && (
           <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 p-2.5">
             <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-sky-300">
-              ⇣ Incoming changes — llegaron a esta rama
+              ⇣ Cambios por recibir — llegaron a esta rama
             </div>
             <p className="mb-2 text-[11px] text-sky-200/80">
               Son de subtareas de {tarea.id} cuyos cambios ya están en <span className="font-mono">{rama}</span>,

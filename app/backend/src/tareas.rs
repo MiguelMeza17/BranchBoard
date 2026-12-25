@@ -2061,7 +2061,7 @@ pub fn preparar_traer_cambios(
         EstadoTarea::Terminada => {
             if origen.tarea_padre_id.as_deref() == Some(destino.id.as_str()) {
                 return Err(Error::Validacion(format!(
-                    "Los cambios de {} ya entraron a esta rama; usa Unir cambios entrantes",
+                    "Los cambios de {} ya entraron a esta rama; usa Unir cambios por recibir",
                     origen.id
                 )));
             }
@@ -3411,7 +3411,7 @@ fn aplicar_cambiar_estado(
             .any(|h| h.tipo == TipoTarea::SinDefinir)
         {
             return Err(Error::Validacion(format!(
-                "La tarea {} tiene cambios En espera: crea una rama para ellos antes de enviarla a revisión",
+                "La tarea {} tiene cambios En espera: crea una rama para ellos antes de mandarla a revisión",
                 tarea.id
             )));
         }

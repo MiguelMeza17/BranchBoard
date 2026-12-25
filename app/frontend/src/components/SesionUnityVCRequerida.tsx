@@ -38,7 +38,7 @@ export function SesionUnityVCRequerida() {
           <h2 className="text-base font-semibold text-text">{sesionCaducada ? 'La sesión de Unity VC caducó' : 'No se detectó una sesión de Unity VC'}</h2>
           <p className="mt-1.5 text-sm text-muted">
             {sesionCaducada ? 'Pulsa Reconectar para volver a iniciar sesión con Unity VC.' : <>
-            BranchBoard identifica al usuario a través de Unity Version Control (<code className="font-mono text-xs">cm whoami</code>),
+            BranchBoard identifica al usuario a través de Unity Version Control,
             y no encontró ninguna sesión activa en este equipo. Inicia sesión con Unity VC para continuar.
             </>}
           </p>

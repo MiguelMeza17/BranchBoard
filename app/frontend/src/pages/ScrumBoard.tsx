@@ -580,7 +580,7 @@ export function ScrumBoard() {
           }
           actions={
             <span className="chip border border-border bg-surface-2 text-muted">
-              {visibles.filter(esRaiz).length} tareas raíz
+              {visibles.filter(esRaiz).length} tareas principales
             </span>
           }
         />
