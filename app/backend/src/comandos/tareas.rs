@@ -818,6 +818,90 @@ pub fn crear_rama_desde_espera_en(
     })
 }
 
+/// Crea una subtarea de `padre_id` con su rama y le pasa los cambios sin enviar del padre, en un solo
+/// paso (servidor MCP, #315). Por dentro es la "En espera" de siempre: se usa la que haya o se crea una.
+/// Devuelve la subtarea y los archivos que se fueron con ella.
+pub fn crear_subtarea_con_cambios_en(
+    estado: &AppState,
+    padre_id: &str,
+    titulo: &str,
+    detalles: &str,
+    tipo: TipoTarea,
+) -> Resultado<(Tarea, Vec<String>)> {
+    let yo = estado.exigir_permiso("crear_rama_desde_espera")?;
+    if titulo.trim().is_empty() {
+        return Err(Error::Validacion(
+            "El título de la subtarea es obligatorio".into(),
+        ));
+    }
+    let workspace = estado.workspace_abierto()?;
+    let (padre, espera) = estado.con_db(|db| {
+        let padre = crate::db::tareas::obtener(db.conexion(), padre_id.trim())?;
+        let espera = crate::db::tareas::hijas(db.conexion(), &padre.id)?
+            .into_iter()
+            .find(|h| !h.eliminada && h.tipo == TipoTarea::SinDefinir);
+        Ok((padre, espera))
+    })?;
+    let es_de_otro = padre.asignado_a.as_deref().is_some_and(|d| {
+        crate::modelo::normalizar_email(d) != crate::modelo::normalizar_email(&yo.email)
+    });
+    if es_de_otro && !yo.rol.es_lider_o_admin() {
+        return Err(Error::SinPermiso);
+    }
+    let rama_padre = padre
+        .rama_asociada
+        .clone()
+        .ok_or_else(|| Error::Validacion(format!("La tarea {} todavía no tiene rama", padre.id)))?;
+    let en_la_del_padre = || -> Resultado<bool> {
+        let actual = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?;
+        Ok(actual.rama.eq_ignore_ascii_case(&rama_padre))
+    };
+    if !en_la_del_padre()? {
+        return Err(Error::Validacion(format!(
+            "Tu carpeta del proyecto no está en la rama de {}. Cambia a esa rama antes de mover sus cambios",
+            padre.id
+        )));
+    }
+    let cambios = ramas::cambios_pendientes(estado, &workspace)?;
+    if cambios.is_empty() {
+        return Err(Error::Validacion(format!(
+            "No hay cambios sin enviar en la rama de {}. Si los hiciste en Unity, guarda la escena primero",
+            padre.id
+        )));
+    }
+
+    let autor = AutorTarea {
+        email: &yo.email,
+        rol: yo.rol,
+    };
+    let ya_estaba = espera.is_some();
+    let espera = match espera {
+        Some(e) => e,
+        None => estado.con_db(|db| {
+            tareas::crear_en_espera(
+                db.conexion(),
+                &autor,
+                &padre.id,
+                cambios.len(),
+                &ahora_iso(),
+                &hoy_local(),
+            )
+        })?,
+    };
+    match crear_rama_desde_espera_en(estado, &espera.id, titulo, detalles, tipo) {
+        Ok(t) => Ok((t, cambios)),
+        Err(e) => {
+            // Si los cambios siguen en el padre, no se deja una "En espera" que nadie pidió.
+            if !ya_estaba && en_la_del_padre().unwrap_or(false) {
+                let _ = estado.con_db(|db| {
+                    tareas::quitar_en_espera(db.conexion(), &autor, &espera.id, &ahora_iso())
+                });
+            }
+            Err(e)
+        }
+    }
+}
+
 /// Lista los cambios prestados de `tarea_id`, o todos los del proyecto si es `None` (#108).
 #[tauri::command]
 pub fn listar_cambios_prestados(

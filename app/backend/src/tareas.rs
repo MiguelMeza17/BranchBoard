@@ -9592,6 +9592,95 @@ mod tests {
 
     #[test]
     #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
+    fn entorno_real_subtarea_con_cambios() {
+        use crate::comandos::tareas::{
+            cambios_pendientes_en, crear_subtarea_con_cambios_en, tomar_en,
+        };
+
+        correr_entorno_real("315b", |env| {
+            let admin_email = env.admin_fila.email.clone();
+            let grupo = env.crear_con_subtareas(
+                &admin_email,
+                Rol::Administrador,
+                "General 315b",
+                &["Etapa 315b"],
+            );
+            let etapa = grupo[1].id.clone();
+            let tomadas = tomar_en(&env.estado_a, &etapa).unwrap();
+            env.registrar_ramas_de(&tomadas);
+            let hijas = |env: &EntornoRealPrueba| {
+                env.estado_a
+                    .con_db(|db| db_tareas::hijas(db.conexion(), &etapa))
+                    .unwrap()
+            };
+            let crear = |env: &EntornoRealPrueba, titulo: &str| {
+                crear_subtarea_con_cambios_en(
+                    &env.estado_a,
+                    &etapa,
+                    titulo,
+                    "Que mire al jugador",
+                    TipoTarea::Scripting,
+                )
+            };
+
+            // Sin cambios no crea nada.
+            assert!(crear(env, "Luz 315b").is_err());
+            assert!(hijas(env).is_empty());
+
+            // Un archivo nuevo, agregado y sin enviar.
+            let nuevo = env.ws_ruta.join("luz-315b.txt");
+            std::fs::write(&nuevo, "luz").unwrap();
+            crate::cm::Comando::cm()
+                .arg("add")
+                .arg(nuevo.to_string_lossy().as_ref())
+                .en(&env.ws_ruta)
+                .exigir_exito(&env.estado_a)
+                .unwrap();
+
+            // Si falla al crear la rama (ya existe una igual), los cambios siguen y no queda "En espera".
+            let rama_etapa = tomadas
+                .iter()
+                .find(|t| t.id == etapa)
+                .and_then(|t| t.rama_asociada.clone())
+                .unwrap();
+            let ocupada = format!("{rama_etapa}/{etapa}-1-ocupada-315b");
+            crate::cm::Comando::cm()
+                .args(["branch", "create"])
+                .arg(format!("br:{ocupada}@{}", env.repo_cm))
+                .exigir_exito(&env.estado_a)
+                .unwrap();
+            env.registrar_rama(&ocupada);
+            let fallo = crear(env, "Ocupada 315b").unwrap_err().to_string();
+            assert!(fallo.contains("ya existe"), "{fallo}");
+            assert!(hijas(env).is_empty());
+            let en_padre = cambios_pendientes_en(&env.estado_a, Some(&rama_etapa)).unwrap();
+            assert!(en_padre.en_rama_esperada);
+            assert_eq!(en_padre.archivos.len(), 1);
+
+            let (sub, movidos) = crear(env, "Luz 315b").unwrap();
+            let rama = sub.rama_asociada.clone().unwrap();
+            env.registrar_rama(&rama);
+            assert_eq!(movidos.len(), 1);
+            assert_eq!(sub.tarea_padre_id.as_deref(), Some(etapa.as_str()));
+            assert_eq!(sub.titulo, "Luz 315b");
+            assert_eq!(sub.estado, EstadoTarea::EnProduccion);
+            assert_eq!(hijas(env).len(), 1, "sin provisionales");
+            let en_hija = cambios_pendientes_en(&env.estado_a, Some(&rama)).unwrap();
+            assert!(en_hija.en_rama_esperada);
+            assert_eq!(en_hija.archivos.len(), 1);
+            assert_eq!(std::fs::read_to_string(&nuevo).unwrap(), "luz");
+
+            // Con la carpeta ya en la hija, no mueve nada del padre.
+            assert!(crear(env, "Otra 315b").is_err());
+
+            env.sincronizar_b();
+            let en_b = db_tareas::obtener(env.db_b.conexion(), &sub.id).unwrap();
+            assert_eq!(en_b.rama_asociada.as_deref(), Some(rama.as_str()));
+        });
+    }
+
+    #[test]
+    #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
     fn entorno_real_cambios_prestados() {
         use crate::cm::Comando;
         use crate::comandos::tareas::{
