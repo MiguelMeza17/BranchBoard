@@ -172,9 +172,14 @@ pub fn tomar_llevando_en(
 /// Se usa desde la notificación de doble toma revertida ("Volver mi workspace a dev", #97).
 #[tauri::command]
 pub async fn volver_a_dev(estado: State<'_, AppState>) -> Resultado<String> {
+    volver_a_dev_en(&estado)
+}
+
+/// Lo mismo que [`volver_a_dev`], sin el envoltorio de Tauri.
+pub fn volver_a_dev_en(estado: &AppState) -> Resultado<String> {
     let _yo = estado.exigir_permiso("volver_a_dev")?;
     let workspace = estado.workspace_abierto()?;
-    let actual = ramas::cambiar_a_rama(&estado, &workspace, ramas::RAMA_DEV)?;
+    let actual = ramas::cambiar_a_rama(estado, &workspace, ramas::RAMA_DEV)?;
     Ok(actual.rama)
 }
 
@@ -256,10 +261,19 @@ pub async fn cambiar_estado(
     id: String,
     nuevo_estado: EstadoTarea,
 ) -> Resultado<ResultadoCambioEstado> {
+    cambiar_estado_revisado_en(&estado, &id, nuevo_estado)
+}
+
+/// [`cambiar_estado_en`] con el aviso de los cambios guardados; lo usan la interfaz y el MCP.
+pub fn cambiar_estado_revisado_en(
+    estado: &AppState,
+    id: &str,
+    nuevo_estado: EstadoTarea,
+) -> Resultado<ResultadoCambioEstado> {
     // Lo guardado para después no está en la rama: se avisa antes de mandarla a revisión. Si no se puede
     // consultar (sin Unity VC o sin conexión), no se frena.
     if nuevo_estado == EstadoTarea::EnRevision {
-        let n = crate::guardados::cuantos(&estado, &id).unwrap_or(0);
+        let n = crate::guardados::cuantos(estado, id).unwrap_or(0);
         if n > 0 {
             return Err(Error::Validacion(format!(
                 "{} tiene cambios guardados sin enviar. Recupéralos y envíalos, o descártalos, antes de mandarla a revisión",
@@ -267,7 +281,7 @@ pub async fn cambiar_estado(
             )));
         }
     }
-    cambiar_estado_en(&estado, &id, nuevo_estado)
+    cambiar_estado_en(estado, id, nuevo_estado)
 }
 
 /// Lo mismo que [`cambiar_estado`], sin el envoltorio de Tauri (para pruebas en
@@ -1305,6 +1319,16 @@ pub async fn eliminar_checkin(
     hash: String,
     confirmacion: String,
 ) -> Resultado<Vec<Commit>> {
+    eliminar_checkin_en(&estado, &tarea_id, &hash, &confirmacion)
+}
+
+/// Lo mismo que [`eliminar_checkin`], sin el envoltorio de Tauri.
+pub fn eliminar_checkin_en(
+    estado: &AppState,
+    tarea_id: &str,
+    hash: &str,
+    confirmacion: &str,
+) -> Resultado<Vec<Commit>> {
     let _mutacion = estado
         .iniciar_cambio_workspace()
         .ok_or_else(|| Error::Validacion("Ya hay una operación de cambios en curso".into()))?;
@@ -1315,14 +1339,14 @@ pub async fn eliminar_checkin(
         )
     })?;
     let _operacion = estado.iniciar_operacion();
-    con_checkins_remotos(&estado, "eliminar_checkin", |c, yo, repo| {
+    con_checkins_remotos(estado, "eliminar_checkin", |c, yo, repo| {
         crate::eliminacion_checkins::eliminar(
             c,
             yo.email,
             yo.rol,
-            &tarea_id,
-            &hash,
-            &confirmacion,
+            tarea_id,
+            hash,
+            confirmacion,
             repo,
         )
     })
