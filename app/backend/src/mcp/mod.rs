@@ -6,9 +6,11 @@
 //! - `herramientas` — lo que la IA puede hacer. Cada una llama al mismo código que la interfaz, con el
 //!   usuario y el rol de quien tiene la app abierta (`exigir_permiso`).
 //!
-//! Apagado por defecto. La IA no puede eliminar, hacer check-in, autorizar ni rechazar revisiones: eso
-//! lo decide una persona en la app.
+//! - `acciones` — check-ins, ramas, revisiones, Papelera, sprints y equipo.
+//!
+//! Apagado por defecto. La IA puede lo mismo que el rol de la persona, cuando ella se lo pide.
 
+mod acciones;
 pub mod herramientas;
 pub mod http;
 pub mod protocolo;

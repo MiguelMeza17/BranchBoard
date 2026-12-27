@@ -1,5 +1,5 @@
-//! Lo que la IA puede hacer. No hay herramientas para eliminar, hacer check-in, tomar tareas ya creadas, cambiar
-//! roles ni autorizar o rechazar revisiones: no están, así que no se pueden pedir.
+//! Lo que la IA puede hacer: leer y planificar aquí; el trabajo, las revisiones, los sprints y el equipo en
+//! [`super::acciones`]. Puede lo mismo que la persona en la app, con su rol.
 
 use std::collections::HashMap;
 
@@ -7,6 +7,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::acciones;
 use crate::comandos::{sprints, tareas as comandos};
 use crate::db::tareas::Tarea;
 use crate::db::{configuracion, usuarios};
@@ -19,19 +20,19 @@ use crate::tareas::{CambiosTarea, DatosNuevaTarea, DatosNuevaTareaConSubtareas};
 /// Líneas de un archivo que se mandan a la IA; un asset de Unity puede traer cientos de miles.
 const MAX_LINEAS: usize = 1500;
 
-struct Herramienta {
-    nombre: &'static str,
-    descripcion: &'static str,
-    escribe: bool,
+pub(super) struct Herramienta {
+    pub nombre: &'static str,
+    pub descripcion: &'static str,
+    pub escribe: bool,
     /// `(propiedades, obligatorias)` del JSON Schema.
-    datos: fn() -> (Value, &'static [&'static str]),
+    pub datos: fn() -> (Value, &'static [&'static str]),
 }
 
-fn texto(descripcion: &str) -> Value {
+pub(super) fn texto(descripcion: &str) -> Value {
     json!({ "type": "string", "description": descripcion })
 }
 
-fn tipos() -> Value {
+pub(super) fn tipos() -> Value {
     let nombres: Vec<_> = TipoTarea::TODOS
         .iter()
         .filter(|t| **t != TipoTarea::SinDefinir)
@@ -220,8 +221,12 @@ const HERRAMIENTAS: &[Herramienta] = &[
     },
 ];
 
+fn todas() -> impl Iterator<Item = &'static Herramienta> {
+    HERRAMIENTAS.iter().chain(acciones::ACCIONES)
+}
+
 fn buscar(nombre: &str) -> Option<&'static Herramienta> {
-    HERRAMIENTAS.iter().find(|h| h.nombre == nombre)
+    todas().find(|h| h.nombre == nombre)
 }
 
 pub fn existe(nombre: &str) -> bool {
@@ -233,8 +238,7 @@ pub fn escribe(nombre: &str) -> bool {
 }
 
 pub fn lista() -> Vec<Value> {
-    HERRAMIENTAS
-        .iter()
+    todas()
         .map(|h| {
             let (propiedades, obligatorias) = (h.datos)();
             json!({
@@ -245,18 +249,18 @@ pub fn lista() -> Vec<Value> {
                     "properties": propiedades,
                     "required": obligatorias,
                 },
-                "annotations": { "readOnlyHint": !h.escribe, "destructiveHint": false },
+                "annotations": { "readOnlyHint": !h.escribe, "destructiveHint": acciones::IRREVERSIBLES.contains(&h.nombre) },
             })
         })
         .collect()
 }
 
-fn leer<T: DeserializeOwned>(args: Value) -> Resultado<T> {
+pub(super) fn leer<T: DeserializeOwned>(args: Value) -> Resultado<T> {
     serde_json::from_value(args).map_err(|e| Error::Validacion(format!("Datos inválidos: {e}")))
 }
 
 /// Un opcional vacío es lo mismo que no mandarlo.
-fn opcional(valor: &Option<String>) -> Option<&str> {
+pub(super) fn opcional(valor: &Option<String>) -> Option<&str> {
     valor.as_deref().map(str::trim).filter(|v| !v.is_empty())
 }
 
@@ -305,7 +309,7 @@ pub fn usar(estado: &AppState, nombre: &str, mut args: Value) -> Resultado<Value
         return resumenes(estado, &creadas);
     }
 
-    let a: Args = leer(args)?;
+    let a: Args = leer(args.clone())?;
     match nombre {
         "ver_proyecto" => ver_proyecto(estado),
         "listar_tareas" => {
@@ -425,15 +429,15 @@ pub fn usar(estado: &AppState, nombre: &str, mut args: Value) -> Resultado<Value
                 sprints::asignar_tarea_a_backlog_en(estado, a.id.trim(), opcional(&a.backlog_id))?;
             resumenes(estado, &[t])
         }
-        _ => Err(Error::NoEncontrado("la herramienta".into())),
+        _ => acciones::usar(estado, nombre, args),
     }
 }
 
-fn a_json(valor: impl serde::Serialize) -> Resultado<Value> {
+pub(super) fn a_json(valor: impl serde::Serialize) -> Resultado<Value> {
     serde_json::to_value(valor).map_err(|e| Error::Interno(e.to_string()))
 }
 
-fn obtener(estado: &AppState, id: &str) -> Resultado<Tarea> {
+pub(super) fn obtener(estado: &AppState, id: &str) -> Resultado<Tarea> {
     let id = id.trim();
     comandos::listar_tareas_en(estado)?
         .into_iter()
@@ -442,10 +446,10 @@ fn obtener(estado: &AppState, id: &str) -> Resultado<Tarea> {
 }
 
 /// Correo → nombre. A la IA no se le mandan correos.
-struct Nombres(HashMap<String, String>);
+pub(super) struct Nombres(HashMap<String, String>);
 
 impl Nombres {
-    fn cargar(estado: &AppState) -> Resultado<Self> {
+    pub fn cargar(estado: &AppState) -> Resultado<Self> {
         let lista = estado.con_db(|db| usuarios::listar(db.conexion()))?;
         Ok(Self(
             lista
@@ -458,7 +462,7 @@ impl Nombres {
         ))
     }
 
-    fn de(&self, email: &str) -> String {
+    pub fn de(&self, email: &str) -> String {
         self.0
             .get(&normalizar_email(email))
             .filter(|n| !n.is_empty())
@@ -484,7 +488,7 @@ fn resumen(t: &Tarea, nombres: &Nombres, todas: &[Tarea]) -> Value {
     })
 }
 
-fn resumenes(estado: &AppState, tareas: &[Tarea]) -> Resultado<Value> {
+pub(super) fn resumenes(estado: &AppState, tareas: &[Tarea]) -> Resultado<Value> {
     let nombres = Nombres::cargar(estado)?;
     let todas = comandos::listar_tareas_en(estado)?;
     Ok(tareas
@@ -691,7 +695,7 @@ mod tests {
     }
 
     #[test]
-    fn respeta_el_rol_y_no_deja_eliminar() {
+    fn respeta_el_rol() {
         let e = proyecto(DEV);
         let t = bien(
             &e,
@@ -699,27 +703,109 @@ mod tests {
             json!({ "titulo": "Mía", "tipo": "Scripting" }),
         );
         assert_eq!(t[0]["pendiente_aprobacion"], true);
-        let (texto, fallo, cambio) = llamar(
-            &e,
-            "asignar_a_sprint",
-            json!({ "id": t[0]["id"], "sprint_id": "S-1" }),
-        );
-        assert!(fallo && !cambio);
-        assert_eq!(texto, Error::SinPermiso.to_string());
-
-        for prohibida in [
-            "eliminar_tarea",
-            "autorizar_merge",
-            "hacer_checkin",
-            "cambiar_rol",
+        let id = &t[0]["id"];
+        for (h, args) in [
+            ("asignar_a_sprint", json!({ "id": id, "sprint_id": "S-1" })),
+            ("aprobar_tarea", json!({ "id": id })),
+            (
+                "asignar_tarea",
+                json!({ "id": id, "persona": "Ana Prueba" }),
+            ),
+            (
+                "crear_sprint",
+                json!({ "nombre": "Uno", "duracion_dias": 7 }),
+            ),
+            ("cerrar_sprint", json!({ "sprint_id": "S-1" })),
+            ("eliminar_definitivamente", json!({ "id": id })),
         ] {
-            assert!(!existe(prohibida));
+            let (texto, fallo, cambio) = llamar(&e, h, args);
+            assert!(fallo && !cambio, "{h}: {texto}");
+            assert_eq!(texto, Error::SinPermiso.to_string(), "{h}");
         }
-        let m = json!({ "id": 1, "method": "tools/call", "params": { "name": "eliminar_tarea" } });
+        let m = json!({ "id": 1, "method": "tools/call", "params": { "name": "inventada" } });
         assert!(responder(&e, &m.to_string())
             .texto
             .unwrap()
             .contains("-32602"));
+    }
+
+    #[test]
+    fn el_administrador_puede_lo_mismo_que_en_la_app() {
+        let e = proyecto(DEV);
+        let t = bien(
+            &e,
+            "crear_tarea",
+            json!({ "titulo": "Puerta", "tipo": "Scripting" }),
+        );
+        let id = &t[0]["id"];
+        e.fijar_usuario(Some(ADMIN));
+        let t = bien(&e, "aprobar_tarea", json!({ "id": id }));
+        assert_eq!(t[0]["pendiente_aprobacion"], false);
+        let s = bien(
+            &e,
+            "crear_sprint",
+            json!({ "nombre": "Uno", "duracion_dias": 7 }),
+        );
+        assert_eq!(s["con_fecha"], true);
+        let b = bien(&e, "crear_sprint", json!({ "nombre": "Ideas" }));
+        assert_eq!(b["con_fecha"], false);
+        bien(
+            &e,
+            "asignar_a_backlog",
+            json!({ "id": id, "backlog_id": b["id"] }),
+        );
+        let (_, fallo, _) = llamar(
+            &e,
+            "pasar_backlog_a_sprint",
+            json!({ "sprint_id": s["id"] }),
+        );
+        assert!(fallo, "sin backlog no mueve nada");
+        let t = bien(
+            &e,
+            "pasar_backlog_a_sprint",
+            json!({ "backlog_id": b["id"], "sprint_id": s["id"] }),
+        );
+        assert_eq!(t[0]["sprint_id"], s["id"]);
+        let (texto, fallo, cambio) =
+            llamar(&e, "hacer_checkin", json!({ "id": id, "titulo": "Avance" }));
+        assert!(
+            fallo && !cambio && texto.contains("no tiene rama"),
+            "{texto}"
+        );
+        let (_, fallo, _) = llamar(&e, "eliminar_tarea", json!({ "id": id }));
+        assert!(fallo, "eliminar pide motivo");
+        bien(
+            &e,
+            "eliminar_tarea",
+            json!({ "id": id, "motivo": "Repetida" }),
+        );
+        let (texto, fallo, _) = llamar(&e, "listar_papelera", json!({}));
+        assert!(!fallo && texto.contains("Puerta") && !texto.contains('@'));
+        bien(&e, "eliminar_definitivamente", json!({ "id": id }));
+        assert_eq!(bien(&e, "listar_papelera", json!({})), json!([]));
+    }
+
+    #[test]
+    fn cada_herramienta_se_atiende_y_no_se_repite() {
+        // Sin proyecto todas fallan, pero ninguna por no existir.
+        let e = AppState::default();
+        let mut vistas = std::collections::HashSet::new();
+        for h in todas() {
+            assert!(vistas.insert(h.nombre), "{} repetida", h.nombre);
+            let (texto, fallo, _) = llamar(&e, h.nombre, json!({}));
+            assert!(
+                fallo && !texto.contains("la herramienta"),
+                "{}: {texto}",
+                h.nombre
+            );
+            let (propiedades, obligatorias) = (h.datos)();
+            for o in obligatorias {
+                assert!(propiedades.get(o).is_some(), "{}: {o}", h.nombre);
+            }
+        }
+        for i in acciones::IRREVERSIBLES {
+            assert!(escribe(i), "{i}");
+        }
     }
 
     #[test]
@@ -756,7 +842,7 @@ mod tests {
                 .unwrap();
         assert_eq!(
             lista["result"]["tools"].as_array().unwrap().len(),
-            HERRAMIENTAS.len()
+            todas().count()
         );
         assert!(responder(&e, "no es json")
             .texto

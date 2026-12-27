@@ -9181,6 +9181,115 @@ mod tests {
         assert_eq!(en_cerrada.tarea_ajena_id.as_deref(), Some("T-103"));
     }
 
+    /// Una tarea completa hecha por la IA, por el protocolo MCP (#315).
+    #[test]
+    #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
+    fn entorno_real_mcp_trabaja_y_autoriza() {
+        use serde_json::{json, Value};
+
+        correr_entorno_real("315", |env| {
+            env.crear_usuario(DEV, Rol::Desarrollador);
+            let admin_email = env.admin_fila.email.clone();
+            let grupo = env.crear_con_subtareas(
+                &admin_email,
+                Rol::Administrador,
+                "Padre 315",
+                &["Sub MCP 315"],
+            );
+            let id = grupo[1].id.clone();
+            let pedir = |env: &EntornoRealPrueba, nombre: &str, args: Value| {
+                let m = json!({ "id": 1, "method": "tools/call", "params": { "name": nombre, "arguments": args } });
+                let r = crate::mcp::protocolo::responder(&env.estado_a, &m.to_string());
+                let v: Value = serde_json::from_str(&r.texto.unwrap()).unwrap();
+                let texto = v["result"]["content"][0]["text"].as_str().unwrap().to_string();
+                let fallo = v["result"]["isError"].as_bool().unwrap();
+                println!("{nombre}: {}", if fallo { "rechazado" } else { "ok" });
+                (texto, fallo)
+            };
+            let bien = |env: &EntornoRealPrueba, nombre: &str, args: Value| -> Value {
+                let (texto, fallo) = pedir(env, nombre, args);
+                assert!(!fallo, "{nombre}: {texto}");
+                serde_json::from_str(&texto).unwrap()
+            };
+
+            bien(env, "tomar_tarea", json!({ "id": id }));
+            let tareas = env
+                .estado_a
+                .con_db(|db| db_tareas::listar(db.conexion()))
+                .unwrap();
+            env.registrar_ramas_de(&tareas);
+
+            let archivo = env.ws_ruta.join("mcp-315.txt");
+            let escribir = |env: &EntornoRealPrueba| {
+                std::fs::write(&archivo, "hecho por la IA").unwrap();
+                crate::cm::Comando::cm()
+                    .arg("add")
+                    .arg(archivo.to_string_lossy().as_ref())
+                    .en(&env.ws_ruta)
+                    .exigir_exito(&env.estado_a)
+                    .unwrap();
+            };
+            escribir(env);
+            let p = bien(env, "cambios_pendientes", json!({}));
+            assert_eq!(p["archivos"].as_array().unwrap().len(), 1, "{p}");
+
+            // Guardar y recuperar no pierde nada.
+            let g = bien(env, "guardar_cambios", json!({ "id": id }));
+            assert!(!archivo.exists());
+            bien(
+                env,
+                "recuperar_cambios",
+                json!({ "id": id, "guardado": g["shelve"] }),
+            );
+            assert!(archivo.exists());
+
+            // Quien no está a cargo no puede enviar, aunque se lo pida a la IA.
+            let envio = json!({ "id": id, "titulo": "Envío de la IA", "descripcion": "Por MCP" });
+            env.estado_a.fijar_usuario(Some(DEV));
+            assert!(pedir(env, "hacer_checkin", envio.clone()).1);
+            env.estado_a.fijar_usuario(Some(&admin_email));
+            let c = bien(env, "hacer_checkin", envio);
+            assert!(c["changeset"].as_str().unwrap().parse::<i64>().unwrap() > 0);
+            let p = bien(env, "cambios_pendientes", json!({}));
+            assert!(p["archivos"].as_array().unwrap().is_empty(), "{p}");
+
+            // Descartar: primero dice qué se pierde.
+            std::fs::write(&archivo, "error").unwrap();
+            let plan = bien(env, "preparar_descarte", json!({ "id": id }));
+            assert_eq!(plan["archivos"].as_array().unwrap().len(), 1);
+            bien(
+                env,
+                "descartar_cambios",
+                json!({ "plan_id": plan["plan_id"] }),
+            );
+            assert_eq!(
+                std::fs::read_to_string(&archivo).unwrap(),
+                "hecho por la IA"
+            );
+
+            bien(
+                env,
+                "cambiar_estado",
+                json!({ "id": id, "estado": "en revisión" }),
+            );
+            assert!(
+                pedir(
+                    env,
+                    "cambiar_estado",
+                    json!({ "id": id, "estado": "terminada" })
+                )
+                .1
+            );
+            env.estado_a.fijar_usuario(Some(DEV));
+            assert!(pedir(env, "autorizar_revision", json!({ "id": id })).1);
+            env.estado_a.fijar_usuario(Some(&admin_email));
+            let r = bien(env, "autorizar_revision", json!({ "id": id }));
+            assert_eq!(r["autorizada"], true, "{r}");
+            assert_eq!(r["tarea"]["estado"], "terminada");
+            assert_eq!(bien(env, "volver_a_dev", json!({}))["rama_actual"], "/main/dev");
+        });
+    }
+
     #[test]
     #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
     fn entorno_real_hacer_checkin() {
