@@ -172,6 +172,8 @@ pub const PERMISOS: &[(&str, Acceso)] = &[
     ("marcar_leida", Acceso::Roles(TODOS)),
     ("desmarcar_leida", Acceso::Roles(TODOS)),
     ("marcar_todas_leidas", Acceso::Roles(TODOS)),
+    ("eliminar_notificacion", Acceso::Roles(TODOS)),
+    ("eliminar_notificaciones_leidas", Acceso::Roles(TODOS)),
     ("enviar_mensaje", Acceso::Roles(TODOS)),
     ("solicitar_accion_bd", Acceso::Roles(LIDER_O_DESARROLLADOR)),
     ("obtener_chat", Acceso::Roles(TODOS)),

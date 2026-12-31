@@ -77,7 +77,7 @@ pub fn buscar(c: &Connection, id: &str) -> Resultado<Option<Notificacion>> {
 /// Notificaciones de una persona, de la más reciente a la más antigua.
 pub fn de_usuario(c: &Connection, para: &str) -> Resultado<Vec<Notificacion>> {
     let mut consulta = c.prepare(&format!(
-        "SELECT {COLUMNAS} FROM notificaciones WHERE para = ?1 ORDER BY fecha DESC, rowid DESC"
+        "SELECT {COLUMNAS} FROM notificaciones WHERE para = ?1 AND eliminada = 0 ORDER BY fecha DESC, rowid DESC"
     ))?;
     let filas = consulta.query_map([para], de_fila)?;
     Ok(filas.collect::<rusqlite::Result<_>>()?)
@@ -101,6 +101,23 @@ pub fn marcar_leida(c: &Connection, id: &str, leida: bool) -> Resultado<()> {
         return Err(Error::NoEncontrado(format!("la notificación {id}")));
     }
     Ok(())
+}
+
+/// Quita una notificación de la campana. Queda leída para que no cuente ni avise.
+pub fn eliminar(c: &Connection, id: &str) -> Resultado<()> {
+    c.execute(
+        "UPDATE notificaciones SET eliminada = 1, leida = 1 WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Quita de la campana las ya leídas de una persona. Devuelve cuántas quitó.
+pub fn eliminar_leidas(c: &Connection, para: &str) -> Resultado<usize> {
+    Ok(c.execute(
+        "UPDATE notificaciones SET eliminada = 1 WHERE para = ?1 AND leida = 1 AND eliminada = 0",
+        [para],
+    )?)
 }
 
 /// Marca como leídas todas las de una persona. Devuelve cuántas cambió.

@@ -5,7 +5,8 @@
 //!   comandos de comunicación como mensajes o solicitud de acción sobre la BD) o como
 //!   efecto determinista dentro de los manejadores de `tareas`.
 //! - El estado `leida` es local de cada máquina (`obtener_notificaciones`,
-//!   `marcar_leida`, `desmarcar_leida`, `marcar_todas_leidas`).
+//!   `marcar_leida`, `desmarcar_leida`, `marcar_todas_leidas`), y también lo que cada quien
+//!   quita de su campana (`eliminar_notificacion`, `eliminar_notificaciones_leidas`).
 
 use std::collections::BTreeSet;
 
@@ -258,6 +259,22 @@ pub fn marcar_leida(c: &Connection, email: &str, id: &str, leida: bool) -> Resul
         return Err(Error::SinPermiso);
     }
     db_notis::marcar_leida(c, id, leida)
+}
+
+/// Quita una notificación propia de la campana (local). No vuelve al sincronizar.
+pub fn eliminar(c: &Connection, email: &str, id: &str) -> Resultado<()> {
+    let id = id.trim();
+    let noti = db_notis::buscar(c, id)?
+        .ok_or_else(|| Error::NoEncontrado(format!("la notificación {id}")))?;
+    if normalizar_email(&noti.para) != normalizar_email(email) {
+        return Err(Error::SinPermiso);
+    }
+    db_notis::eliminar(c, id)
+}
+
+/// Quita de la campana todas las leídas de `email` (local).
+pub fn eliminar_leidas(c: &Connection, email: &str) -> Resultado<usize> {
+    db_notis::eliminar_leidas(c, &normalizar_email(email))
 }
 
 /// Marca todas las notificaciones pendientes de `email` como leídas (#116).
@@ -580,6 +597,42 @@ mod tests {
             db_a,
             db_b,
         }
+    }
+
+    #[test]
+    fn una_notificacion_eliminada_no_vuelve_al_repetir_el_evento() {
+        let e = setup();
+        let c = e.db_a.conexion();
+        let nueva = |id: &str| Notificacion {
+            id: id.into(),
+            tipo: TipoNotificacion::Mensaje,
+            para: DEV.into(),
+            titulo: "Hola".into(),
+            cuerpo: String::new(),
+            leida: false,
+            fecha: AHORA.into(),
+            tarea_id: None,
+            accionable: false,
+        };
+        for id in ["N-1", "N-2", "N-3"] {
+            emitir_si_falta(c, &nueva(id)).unwrap();
+        }
+        assert!(matches!(
+            super::eliminar(c, LIDER, "N-1"),
+            Err(Error::SinPermiso)
+        ));
+        super::eliminar(c, DEV, "N-1").unwrap();
+        emitir_si_falta(c, &nueva("N-1")).unwrap();
+        let ids = |c| -> Vec<String> {
+            let lista = listar_de_usuario(c, DEV).unwrap();
+            lista.into_iter().map(|n| n.id).collect()
+        };
+        assert_eq!(ids(c), ["N-3", "N-2"]);
+        assert_eq!(contar_sin_leer(c, DEV).unwrap(), 2);
+
+        marcar_leida(c, DEV, "N-2", true).unwrap();
+        assert_eq!(eliminar_leidas(c, DEV).unwrap(), 1);
+        assert_eq!(ids(c), ["N-3"], "solo quita las leídas");
     }
 
     #[test]

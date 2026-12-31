@@ -103,6 +103,30 @@ export const lineaHoy = (x: number | null): Plugin<'line'> => ({
   },
 });
 
+// Raya de la meta: 0 tareas restantes. Blanca; en el modo claro, del color del texto para que se vea.
+export const lineaMeta = (xHoy: number | null): Plugin<'line'> => ({
+  id: 'lineaMeta',
+  beforeDatasetsDraw(chart: Chart) {
+    const { ctx, chartArea, scales } = chart;
+    const y = scales.y.getPixelForValue(0);
+    const color = document.documentElement.dataset.tema === 'claro' ? enLienzo('rgb(var(--c-text))') : '#ffffff';
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(chartArea.left, y);
+    ctx.lineTo(chartArea.right, y);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.font = "600 11px 'Inter', 'Segoe UI', system-ui, sans-serif";
+    // A la derecha, o a la izquierda si ahí ya va «Hoy».
+    const chocaConHoy = xHoy !== null && scales.x.getPixelForValue(xHoy) > chartArea.right - 50;
+    ctx.textAlign = chocaConHoy ? 'left' : 'right';
+    ctx.fillText('Meta', chocaConHoy ? chartArea.left : chartArea.right, y - 8);
+    ctx.restore();
+  },
+});
+
 export function BurndownChart({
   sprint,
   tareas,
@@ -190,6 +214,8 @@ export function BurndownChart({
       backgroundColor: relleno,
       fill: 'start' as const,
       borderWidth: 2.5,
+      // Que el borde no corte la línea ni el punto de hoy.
+      clip: 6,
       cubicInterpolationMode: 'monotone' as const,
       pointRadius: (c: ScriptableContext<'line'>) => (c.dataIndex === idxHoy ? 5 : 0),
       pointBackgroundColor: VERDE,
@@ -293,7 +319,7 @@ export function BurndownChart({
         <Line
           key={sprint.id}
           data={enLienzo({ datasets })}
-          plugins={[lineaHoy(enCurso ? idxHoy : null)]}
+          plugins={[lineaMeta(enCurso ? idxHoy : null), lineaHoy(enCurso ? idxHoy : null)]}
           options={enLienzo<ChartOptions<'line'>>({
             maintainAspectRatio: false,
             parsing: false,

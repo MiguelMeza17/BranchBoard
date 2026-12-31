@@ -226,7 +226,7 @@ export interface ProgresoActualizacion {
 }
 
 /** Versión que muestra el mockup en el navegador. */
-const VERSION_MOCKUP = '0.3.0';
+const VERSION_MOCKUP = '0.3.1';
 
 /** Resultado de un escaneo de `ops/` (`sincronizar_eventos`). */
 export interface ResumenSincronizacion {
@@ -1169,6 +1169,13 @@ export const api = {
   /** Marca todas las notificaciones pendientes del usuario actual como leídas (#116). */
   marcarTodasLeidas: (mockup?: () => number) =>
     llamar<number>('marcar_todas_leidas', undefined, mockup ?? (() => 0)),
+
+  /** Quita una notificación de tu campana, en esta máquina. */
+  eliminarNotificacion: (notificacionId: string) =>
+    llamar<void>('eliminar_notificacion', { notificacionId }, () => undefined),
+
+  /** Quita de tu campana todas las leídas, en esta máquina. */
+  eliminarNotificacionesLeidas: () => llamar<number>('eliminar_notificaciones_leidas', undefined, () => 0),
 
   /** Envía un mensaje manual (máx. 500 caracteres) a un compañero como notificación (#118). */
   enviarMensaje: (para: string, texto: string, mockup?: () => Notificacion) =>

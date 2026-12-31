@@ -114,6 +114,11 @@ pub fn foto(c: &Connection) -> Resultado<Value> {
                 continue;
             }
             if *tabla == "notificaciones" {
+                // Lo que quien sube quitó de su campana es solo de su PC, y la columna no viaja: una
+                // versión anterior no la conoce y dejaría la foto pendiente.
+                if fila.remove("eliminada") == Some(Value::from(1)) {
+                    continue;
+                }
                 fila.insert("leida".into(), Value::from(1));
             }
             filas.push(Value::Object(fila));
@@ -255,6 +260,9 @@ mod tests {
         let origen = base();
         sembrar(origen.conexion());
         let foto = foto(origen.conexion()).unwrap();
+        assert!(foto["tablas"]["notificaciones"][0]
+            .get("eliminada")
+            .is_none());
         assert_eq!(
             filas_en(&foto),
             4,
