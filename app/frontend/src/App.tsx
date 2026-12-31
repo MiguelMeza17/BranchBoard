@@ -2,7 +2,7 @@ import { lazy, useEffect, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { useStore } from './store/useStore';
 import { api, enTauri, EVENTO_SESION_CADUCADA } from './lib/api';
-import { useCambiosMcp, useEventosServidor, useSincronizacionEventos } from './lib/useSincronizacionEventos';
+import { useCambiosMcp, useChatYNotificaciones, useEventosServidor, useSincronizacionEventos } from './lib/useSincronizacionEventos';
 import { useAvisoActualizacion } from './lib/useAvisoActualizacion';
 import { CambiosSinEnviarModal } from './components/CambiosSinEnviarModal';
 import { ConflictoMergeModal } from './components/ConflictoMergeModal';
@@ -99,6 +99,7 @@ export function App() {
   useSincronizacionEventos(cmSesionActiva && accesoCompletado);
   useEventosServidor(accesoCompletado && !!proyectoActual);
   useCambiosMcp(accesoCompletado && !!proyectoActual);
+  useChatYNotificaciones(accesoCompletado && !!proyectoActual);
 
   // Debajo de la pantalla de carga va siempre lo que sigue después de ella: sin sesión o sin haber
   // entrado a un proyecto, la pantalla de acceso. Así, al desvanecerse la carga, nunca se ve la

@@ -29,6 +29,20 @@ export function useEventosServidor(activo: boolean) {
   }, [activo, subirVersionDatos, refrescarRamaWorkspace]);
 }
 
+/** El chat (#332) y la campana (#334) se leen al entrar al proyecto y cada vez que cambian los datos. */
+export function useChatYNotificaciones(activo: boolean) {
+  const proyecto = useStore((s) => s.proyectoActual);
+  const correo = useStore((s) => s.currentEmail);
+  const versionDatos = useStore((s) => s.versionDatos);
+  const cargarChat = useStore((s) => s.cargarChat);
+  const cargarNotificaciones = useStore((s) => s.cargarNotificaciones);
+  useEffect(() => {
+    if (!activo) return;
+    void cargarChat();
+    void cargarNotificaciones();
+  }, [activo, proyecto, correo, versionDatos, cargarChat, cargarNotificaciones]);
+}
+
 /** Lo que crea o edita una IA por el servidor MCP (#315) aparece sin recargar. */
 export function useCambiosMcp(activo: boolean) {
   const subirVersionDatos = useStore((s) => s.subirVersionDatos);

@@ -421,17 +421,23 @@ interface State {
   tareas: Tarea[];
   sprints: Sprint[];
   notificaciones: Notificacion[];
+  /** Trae las notificaciones de quien usa la app (#334). */
+  cargarNotificaciones: () => Promise<void>;
   edicionesPendientes: EdicionPendiente[];
   backups: Backup[];
   /** Chat entre usuarios. */
   mensajes: Mensaje[];
   /** Grupos de chat creados por el equipo (el general no está aquí: siempre existe). */
   gruposChat: GrupoChat[];
-  crearGrupoChat: (nombre: string, miembros: string[]) => string;
+  /** Trae mensajes, grupos y chats eliminados de la base local (#332). */
+  cargarChat: () => Promise<void>;
+  /** El id del grupo creado, o `null` si no se pudo. */
+  crearGrupoChat: (nombre: string, miembros: string[]) => Promise<string | null>;
   /** Conversaciones que eliminaste: id → desde cuándo. Solo para ti; si llega un mensaje nuevo, vuelve a aparecer. */
   chatsEliminados: Record<string, string>;
-  eliminarChat: (conversacion: string) => void;
-  enviarChat: (para: string, texto: string) => void;
+  eliminarChat: (conversacion: string) => Promise<void>;
+  /** `false` si no se pudo guardar: la pantalla conserva el texto escrito. */
+  enviarChat: (para: string, texto: string) => Promise<boolean>;
   /** Marca como leída la conversación: con esa persona, o el grupo (CHAT_GRUPO). */
   marcarChatLeido: (conversacion: string) => void;
   /** Documentos del proyecto (apartado con el nombre del proyecto). */
@@ -655,6 +661,8 @@ export interface CambioDeRama {
 export const useStore = create<State>((set, get) => {
   let lecturaEquipo = 0;
   let lecturaPendientes = 0;
+  let lecturaChat = 0;
+  let lecturaNotificaciones = 0;
   const contextoEquipo = () => {
     const s = get();
     return `${s.revisionEquipo}\n${s.proyectoActual}\n${s.currentEmail}`;
@@ -694,7 +702,17 @@ export const useStore = create<State>((set, get) => {
       if (contextoEquipo() === contexto) set({ equipoOcupado: false });
     }
   };
+  /** Guarda en este equipo una lectura ya mostrada; al terminar se vuelve a leer lo que quedó. */
+  const guardarLectura = (guardar: () => Promise<unknown>) => {
+    if (!enTauri()) return;
+    lecturaNotificaciones++;
+    void guardar()
+      .catch((e) => get().showToast(mensajeDeError(e), 'danger'))
+      .then(() => get().cargarNotificaciones());
+  };
   const notificar = (n: Omit<Notificacion, 'id' | 'fecha' | 'leida'>) => {
+    // En la app las crea el backend al aplicar cada evento.
+    if (enTauri()) return;
     const notif: Notificacion = { id: nextNotifId(), fecha: today(), leida: false, ...n };
     set((s) => ({ notificaciones: [notif, ...s.notificaciones] }));
   };
@@ -971,6 +989,17 @@ export const useStore = create<State>((set, get) => {
   tareas: normalizarJerarquiaEstados([...fx.tareas], new Set(fx.commits.map((c) => c.tarea_id))),
   sprints: [...fx.sprints],
   notificaciones: [...fx.notificaciones],
+  cargarNotificaciones: async () => {
+    if (!enTauri()) return;
+    const contexto = contextoEquipo();
+    const lectura = ++lecturaNotificaciones;
+    try {
+      const notificaciones = await api.obtenerNotificaciones();
+      if (contextoEquipo() === contexto && lectura === lecturaNotificaciones) set({ notificaciones });
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+    }
+  },
   edicionesPendientes: [...fx.edicionesPendientes],
   commits: [...fx.commits],
   cambiosTraidos: [...fx.cambiosTraidos],
@@ -985,13 +1014,46 @@ export const useStore = create<State>((set, get) => {
   mensajes: [...fx.mensajes],
   gruposChat: [...fx.gruposChat],
   chatsEliminados: {},
-  eliminarChat: (conversacion) => {
+  cargarChat: async () => {
+    if (!enTauri()) return;
+    const contexto = contextoEquipo();
+    const lectura = ++lecturaChat;
+    try {
+      const chat = await api.obtenerChat();
+      if (contextoEquipo() !== contexto || lectura !== lecturaChat) return;
+      set({ mensajes: chat.mensajes, gruposChat: chat.grupos, chatsEliminados: chat.eliminados });
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+    }
+  },
+  eliminarChat: async (conversacion) => {
+    if (enTauri()) {
+      try {
+        await api.eliminarChat(conversacion);
+        await get().cargarChat();
+        get().showToast('Chat eliminado');
+      } catch (e) {
+        get().showToast(mensajeDeError(e), 'danger');
+      }
+      return;
+    }
     get().marcarChatLeido(conversacion);
     set((s) => ({ chatsEliminados: { ...s.chatsEliminados, [conversacion]: new Date().toISOString() } }));
     get().showToast('Chat eliminado');
   },
-  crearGrupoChat: (nombre, miembros) => {
+  crearGrupoChat: async (nombre, miembros) => {
     const s = get();
+    if (enTauri()) {
+      try {
+        const grupo = await api.crearGrupoChat(nombre.trim(), miembros);
+        await get().cargarChat();
+        s.showToast(`Grupo "${grupo.nombre}" creado`);
+        return grupo.id;
+      } catch (e) {
+        s.showToast(mensajeDeError(e), 'danger');
+        return null;
+      }
+    }
     const g: GrupoChat = {
       id: `GR-${Date.now()}`,
       nombre: nombre.trim(),
@@ -1003,8 +1065,18 @@ export const useStore = create<State>((set, get) => {
     s.showToast(`Grupo "${g.nombre}" creado`);
     return g.id;
   },
-  enviarChat: (para, texto) => {
+  enviarChat: async (para, texto) => {
     const s = get();
+    if (enTauri()) {
+      try {
+        await api.enviarChat(para, texto.trim());
+        await get().cargarChat();
+        return true;
+      } catch (e) {
+        s.showToast(mensajeDeError(e), 'danger');
+        return false;
+      }
+    }
     const m: Mensaje = {
       id: `M-${Date.now()}`,
       de: s.currentEmail,
@@ -1014,6 +1086,7 @@ export const useStore = create<State>((set, get) => {
       leidoPor: [s.currentEmail],
     };
     set({ mensajes: [...s.mensajes, m] });
+    return true;
   },
   marcarChatLeido: (conversacion) => {
     const s = get();
@@ -1027,6 +1100,14 @@ export const useStore = create<State>((set, get) => {
         esDeLaConversacion(m) && !m.leidoPor.includes(yo) ? { ...m, leidoPor: [...m.leidoPor, yo] } : m
       ),
     });
+    if (enTauri()) {
+      // Una lectura pedida antes de marcar traería la conversación otra vez sin leer.
+      lecturaChat++;
+      void api
+        .marcarChatLeido(conversacion)
+        .catch((e) => get().showToast(mensajeDeError(e), 'danger'))
+        .then(() => get().cargarChat());
+    }
   },
   documentos: [...fx.documentos],
   subirDocumentos: (archivos) => {
@@ -2609,20 +2690,26 @@ export const useStore = create<State>((set, get) => {
     get().showToast('Te asignaste la revisión');
   },
 
-  marcarLeida: (id) =>
+  marcarLeida: (id) => {
     set((s) => ({
       notificaciones: s.notificaciones.map((n) => (n.id === id ? { ...n, leida: true } : n)),
-    })),
+    }));
+    guardarLectura(() => api.marcarLeida(id));
+  },
 
-  desmarcarLeida: (id) =>
+  desmarcarLeida: (id) => {
     set((s) => ({
       notificaciones: s.notificaciones.map((n) => (n.id === id ? { ...n, leida: false } : n)),
-    })),
+    }));
+    guardarLectura(() => api.desmarcarLeida(id));
+  },
 
-  marcarTodasLeidas: (email) =>
+  marcarTodasLeidas: (email) => {
     set((s) => ({
       notificaciones: s.notificaciones.map((n) => (n.para === email ? { ...n, leida: true } : n)),
-    })),
+    }));
+    guardarLectura(() => api.marcarTodasLeidas());
+  },
 
   crearUsuario: async (correo, rol) => {
     const s = get();

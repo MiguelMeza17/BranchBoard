@@ -102,6 +102,7 @@ export function Chat() {
   const [texto, setTexto] = useState('');
   const [buscar, setBuscar] = useState('');
   const fin = useRef<HTMLDivElement>(null);
+  const enviando = useRef(false);
 
   // Sin nada elegido se abre el grupo.
   const abierta = param ?? CHAT_GRUPO;
@@ -171,10 +172,16 @@ export function Chat() {
     fin.current?.scrollIntoView({ block: 'end' });
   }, [abierta, conv.length]);
 
-  const mandar = () => {
-    if (!valida || !texto.trim()) return;
-    enviar(abierta, texto);
-    setTexto('');
+  const mandar = async () => {
+    if (!valida || !texto.trim() || enviando.current) return;
+    enviando.current = true;
+    const enviado = texto;
+    try {
+      // Si falla, el texto se queda en el cuadro; y no se borra lo que se siguió escribiendo.
+      if (await enviar(abierta, enviado)) setTexto((actual) => (actual === enviado ? '' : actual));
+    } finally {
+      enviando.current = false;
+    }
   };
   const autor = (email: string) => usuarios.find((u) => u.email === email);
   const ir = (id: string) => navigate(id === CHAT_GRUPO ? '/chat' : `/chat/${encodeURIComponent(id)}`);
@@ -337,7 +344,7 @@ export function Chat() {
               className="flex items-end gap-2 border-t border-border p-3"
               onSubmit={(e) => {
                 e.preventDefault();
-                mandar();
+                void mandar();
               }}
             >
               <textarea
@@ -352,7 +359,7 @@ export function Chat() {
                   // Enter envía; Shift+Enter hace salto de línea.
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    mandar();
+                    void mandar();
                   }
                 }}
               />
@@ -382,7 +389,7 @@ export function Chat() {
             <button
               className="btn-danger btn-sm"
               onClick={() => {
-                eliminarChat(abierta);
+                void eliminarChat(abierta);
                 setConfirmarEliminar(false);
                 navigate('/chat');
               }}
@@ -467,8 +474,9 @@ export function Chat() {
         open={nuevoGrupo}
         companeros={companeros}
         onClose={() => setNuevoGrupo(false)}
-        onCrear={(nombre, miembros) => {
-          const id = crearGrupo(nombre, miembros);
+        onCrear={async (nombre, miembros) => {
+          const id = await crearGrupo(nombre, miembros);
+          if (!id) return;
           setNuevoGrupo(false);
           ir(id);
         }}
