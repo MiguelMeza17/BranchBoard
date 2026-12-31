@@ -1,6 +1,6 @@
 // Colores de la app en cada modo (oscuro, claro). Tailwind los convierte en variables CSS, así cambiar de
 // modo es solo cambiar `data-tema` en <html>. En estilos en línea: `var(--t-azul)` o `rgb(var(--c-surface))`.
-import paleta from 'tailwindcss/colors';
+import paleta from 'tailwindcss/colors.js';
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ');
 
