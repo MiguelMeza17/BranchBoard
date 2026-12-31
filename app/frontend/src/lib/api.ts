@@ -16,6 +16,7 @@ import type {
   AvanceBacklog,
   AvanceSprint,
   CambioTraido,
+  Comentario,
   Commit,
   Documento,
   EdicionPendiente,
@@ -45,11 +46,13 @@ export interface LogsUnity {
 export interface EstadoMcp {
   activo: boolean;
   url: string;
+  solo_lectura: boolean;
   clave: string | null;
 }
 
 /** En el navegador no hay servidor: solo se simula el interruptor. */
-let mcpMockup: EstadoMcp = { activo: false, url: 'http://127.0.0.1:47315/mcp', clave: null };
+let mcpMockup: EstadoMcp = { activo: false, url: 'http://127.0.0.1:47315/mcp', solo_lectura: false, clave: null };
+const comentariosMockup: Comentario[] = [];
 
 /** Un changeset de la rama que el workspace todavía no tiene (#110). */
 export interface ChangesetEntrante {
@@ -544,6 +547,8 @@ export const api = {
   estadoMcp: () => llamar<EstadoMcp>('estado_mcp', undefined, () => mcpMockup),
   activarMcp: (activo: boolean) =>
     llamar<EstadoMcp>('activar_mcp', { activo }, () => (mcpMockup = { ...mcpMockup, activo, clave: activo ? 'clave-de-ejemplo' : null })),
+  soloLecturaMcp: (valor: boolean) =>
+    llamar<EstadoMcp>('solo_lectura_mcp', { valor }, () => (mcpMockup = { ...mcpMockup, solo_lectura: valor })),
   renovarClaveMcp: () => llamar<EstadoMcp>('renovar_clave_mcp', undefined, () => mcpMockup),
   /** La IA conectada cambió algo del proyecto abierto. */
   alCambioMcp: async (avisar: () => void): Promise<() => void> => {
@@ -763,6 +768,19 @@ export const api = {
   /** Purga definitivamente una tarea de la Papelera y sus subtareas en Papelera (Líder/Admin, #103). */
   eliminarDefinitivamente: (id: string, mockup: () => { tareas: Tarea[]; ramas_sin_borrar: string[] }) =>
     llamar<{ tareas: Tarea[]; ramas_sin_borrar: string[] }>('eliminar_definitivamente', { id }, mockup),
+
+  /** Saca de la Papelera una tarea y las que se eliminaron junto con ella (Líder/Admin). */
+  restaurarTarea: (id: string, mockup: () => Tarea[]) => llamar<Tarea[]>('restaurar_tarea', { id }, mockup),
+
+  listarComentarios: (id: string) =>
+    llamar<Comentario[]>('listar_comentarios', { id }, () => comentariosMockup.filter((c) => c.tarea_id === id)),
+
+  comentarTarea: (id: string, texto: string, yo: string) =>
+    llamar<Comentario>('comentar_tarea', { id, texto }, () => {
+      const nuevo = { id: crypto.randomUUID(), tarea_id: id, autor: yo, texto, fecha: new Date().toISOString(), ia: null };
+      comentariosMockup.push(nuevo);
+      return nuevo;
+    }),
 
   /** Cambia el workspace local de vuelta a `/main/dev` (notificación de doble toma, #97). */
   volverADev: () => llamar<string>('volver_a_dev', undefined, () => '/main/dev'),

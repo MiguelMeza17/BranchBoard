@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { avatarColor, iniciales } from '../lib/ui';
 import { useStore } from '../store/useStore';
@@ -83,6 +83,9 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
       ? { ...usuarioProyecto, email: cuenta.correo, nombre: cuenta.nombre, apellido: cuenta.apellido }
       : usuarioProyecto;
   const navigate = useNavigate();
+  // Vuelve a pintar la barra en cada cambio de pantalla. `idx` lo lleva el enrutador: 0 es la primera.
+  useLocation();
+  const hayAnterior = ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0;
   const vpnOn = useStore((s) => s.vpnOn);
   const vpnInstalado = useStore((s) => s.vpnInstalado);
   const vpnCargando = useStore((s) => s.vpnCargando);
@@ -147,6 +150,12 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
             >
               <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" />
             </svg>
+          </button>
+        )}
+        {/* Regresa a donde estaba, desde cualquier pantalla. */}
+        {hayAnterior && (
+          <button type="button" className="btn-outline btn-sm shrink-0" onClick={() => navigate(-1)}>
+            ← Volver
           </button>
         )}
         <button

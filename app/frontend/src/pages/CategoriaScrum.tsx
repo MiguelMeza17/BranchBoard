@@ -299,7 +299,7 @@ export function CategoriaScrum() {
         desc="Tablero Scrum solo con las tareas de esta categoría — arrastra para cambiar su estado."
         actions={
           <button className="btn-outline btn-sm" onClick={() => navigate('/categorias')}>
-            ← Volver a categorías
+            Todas las categorías
           </button>
         }
       />

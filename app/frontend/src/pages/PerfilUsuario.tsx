@@ -114,11 +114,6 @@ export function PerfilUsuario() {
         icon="buscar"
         title="Usuario no encontrado"
         desc={`No hay ningún miembro del equipo con el correo ${email}.`}
-        action={
-          <button className="btn-outline btn-sm" onClick={() => navigate(-1)}>
-            ← Volver
-          </button>
-        }
       />
     );
   }
@@ -128,11 +123,6 @@ export function PerfilUsuario() {
       <PageHeader
         title="Perfil de usuario"
         desc="Información básica visible para todo el equipo — tareas asignadas y actividad reciente."
-        actions={
-          <button className="btn-ghost btn-sm" onClick={() => navigate(-1)}>
-            ← Volver
-          </button>
-        }
       />
 
       <div className="space-y-6">

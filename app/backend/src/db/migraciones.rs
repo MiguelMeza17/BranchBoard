@@ -10,7 +10,7 @@ use crate::error::{Error, Resultado};
 use crate::modelo::{EstadoTarea, Rol, TipoNotificacion, TipoTarea};
 
 /// Versión del esquema a la que queda un `.db` recién abierto.
-pub const VERSION_ESQUEMA: u32 = 16;
+pub const VERSION_ESQUEMA: u32 = 17;
 
 /// Una migración por versión, en orden. La posición `i` lleva de la versión `i` a la `i + 1`.
 fn migraciones() -> Vec<String> {
@@ -299,6 +299,17 @@ fn migraciones() -> Vec<String> {
             observado_en TEXT NOT NULL,
             PRIMARY KEY (usuario, origen)
         ) STRICT;".to_string(),
+        // 17 — comentarios de las tareas; `ia` es el nombre de la IA que lo escribió por MCP.
+        "CREATE TABLE comentarios_tarea (
+            id       TEXT PRIMARY KEY,
+            tarea_id TEXT NOT NULL REFERENCES tareas (id) ON DELETE CASCADE,
+            autor    TEXT NOT NULL,
+            texto    TEXT NOT NULL,
+            fecha    TEXT NOT NULL,
+            ia       TEXT
+        ) STRICT;
+        CREATE INDEX comentarios_por_tarea ON comentarios_tarea (tarea_id, fecha);"
+            .to_string(),
     ]
 }
 

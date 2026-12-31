@@ -786,7 +786,7 @@ pub fn cambios_pendientes_detallados(
     interpretar_pendientes_xml(&texto)
 }
 
-fn interpretar_pendientes_xml(
+pub(crate) fn interpretar_pendientes_xml(
     texto: &str,
 ) -> Resultado<Vec<crate::actividad_pendiente::ArchivoPendiente>> {
     let documento = roxmltree::Document::parse(texto)

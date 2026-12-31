@@ -6,6 +6,7 @@ import { MoverTareaModal, MoverTareaSeccion } from './MoverTarea';
 import { AccionesRama, CambiosTraidos, RamaDeLaTarea } from './AccionesRama';
 import { CambiosEntrantes, CheckinsDeLaRama, PendingChanges } from './CheckinsDeLaRama';
 import { CambiosGuardadosSeccion } from './CambiosGuardados';
+import { ComentariosTarea } from './ComentariosTarea';
 import { CambiosDirectosSeccion } from './CambiosDirectos';
 import { estadoMeta } from '../lib/ui';
 import { useStore } from '../store/useStore';
@@ -93,6 +94,7 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
                 <dd className="text-text">{tarea.pendiente_aprobacion ? 'Sí' : 'No'}</dd>
               </div>
             </dl>
+            <ComentariosTarea tarea={tarea} />
             <CrearSubtareaSeccion tarea={tarea} onCrear={() => setCreando(true)} />
             <MoverTareaSeccion tarea={tarea} onMover={() => setMoviendo(true)} />
           </div>

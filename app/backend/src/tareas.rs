@@ -45,6 +45,7 @@ pub const TIPOS: &[&str] = &[
     "eliminar_tarea",
     "eliminar_tarea_propia",
     "eliminar_definitivamente",
+    "restaurar_tarea",
     "hacer_checkin",
     "crear_en_espera",
     "quitar_en_espera",
@@ -234,6 +235,12 @@ pub struct PayloadCambiarEstado {
 pub struct ResultadoCambioEstado {
     pub tareas: Vec<Tarea>,
     pub aviso_prestamos: Vec<String>,
+}
+
+/// `payload` del evento `restaurar_tarea`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PayloadRestaurarTarea {
+    pub id: String,
 }
 
 /// `payload` del evento `borrar_progreso` (#100).
@@ -1695,6 +1702,42 @@ pub fn eliminar_definitivamente(
     Ok(purgadas)
 }
 
+/// Saca de la Papelera una tarea y las subtareas que se eliminaron junto con ella, tal como estaban.
+/// Solo Líder o Administrador. Devuelve las filas restauradas, la raíz primero.
+pub fn restaurar(
+    c: &Connection,
+    autor: &AutorTarea<'_>,
+    id: &str,
+    ahora: &str,
+) -> Resultado<Vec<Tarea>> {
+    let payload = PayloadRestaurarTarea {
+        id: id.trim().to_string(),
+    };
+    let mut ev = Evento::nuevo(
+        "restaurar_tarea",
+        Some(&payload.id),
+        &normalizar_email(autor.email),
+        serde_json::to_value(&payload)
+            .map_err(|e| Error::Interno(format!("no se pudo serializar restaurar_tarea: {e}")))?,
+    );
+    ev.timestamp = ahora.to_string();
+    let mut restauradas = Vec::new();
+    eventos::publicar(c, &ev, |tx| {
+        restauradas = aplicar_restaurar_tarea(tx, Some(autor.rol), &payload.id)?;
+        Ok(())
+    })?;
+    Ok(restauradas)
+}
+
+/// Lo que se iría a la Papelera al eliminar `id`: la tarea y sus subtareas sin terminar.
+pub fn afectadas_al_eliminar(c: &Connection, id: &str) -> Resultado<Vec<Tarea>> {
+    let raiz = db_tareas::obtener(c, id.trim())?;
+    let raiz_id = raiz.id.clone();
+    let mut lista = vec![raiz];
+    recolectar_descendientes_activas(c, &raiz_id, &mut lista)?;
+    Ok(lista)
+}
+
 /// Actualiza los indicadores locales de detección (`ultimo_changeset_visto` y
 /// `modificada`) en SQLite sin emitir evento a `ops/` (#104).
 /// Devuelve `true` si la fila cambió.
@@ -2097,9 +2140,7 @@ fn parsear_changeset_hash(hash: Option<&str>) -> Resultado<Option<i64>> {
         .parse::<i64>()
         .map_err(|_| Error::Validacion("El envío indicado no es válido".into()))?;
     if cs <= 0 {
-        return Err(Error::Validacion(
-            "El envío indicado no es válido".into(),
-        ));
+        return Err(Error::Validacion("El envío indicado no es válido".into()));
     }
     Ok(Some(cs))
 }
@@ -2136,8 +2177,7 @@ pub fn preparar_traer_cambios(
     }
     if destino.tipo == TipoTarea::SinDefinir {
         return Err(Error::Validacion(
-            "No se puede traer cambios: esta tarea todavía tiene cambios sin enviar"
-                .into(),
+            "No se puede traer cambios: esta tarea todavía tiene cambios sin enviar".into(),
         ));
     }
     match destino.estado {
@@ -3162,6 +3202,12 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
             aplicar_eliminar_tarea(c, rol, &evento.usuario, &payload, &evento.timestamp)?;
             Ok(())
         }
+        "restaurar_tarea" => {
+            let payload: PayloadRestaurarTarea = serde_json::from_value(evento.payload.clone())
+                .map_err(|e| Error::Validacion(format!("restaurar_tarea inválido: {e}")))?;
+            aplicar_restaurar_tarea(c, rol_de(c, &evento.usuario)?, &payload.id)?;
+            Ok(())
+        }
         "eliminar_definitivamente" => {
             let payload: PayloadDesasignarTarea = serde_json::from_value(evento.payload.clone())
                 .map_err(|e| {
@@ -4143,6 +4189,48 @@ fn aplicar_eliminar_tarea(
     }
 
     Ok(actualizadas)
+}
+
+fn aplicar_restaurar_tarea(
+    c: &Connection,
+    rol_conocido: Option<Rol>,
+    id: &str,
+) -> Resultado<Vec<Tarea>> {
+    exigir_lider_o_admin(rol_conocido)?;
+    let raiz = db_tareas::obtener(c, id)?;
+    if !raiz.eliminada {
+        return Err(Error::Validacion(format!(
+            "La tarea {} no está en la Papelera",
+            raiz.id
+        )));
+    }
+    if let Some(padre) = raiz.tarea_padre_id.as_deref() {
+        if db_tareas::obtener(c, padre)?.eliminada {
+            return Err(Error::Validacion(format!(
+                "Su tarea padre {padre} está en la Papelera: restáurala primero"
+            )));
+        }
+    }
+    // Las que ya estaban en la Papelera por su cuenta tienen otra fecha y se quedan ahí.
+    let cuando = raiz.fecha_eliminacion.clone();
+    let (raiz_id, padre) = (raiz.id.clone(), raiz.tarea_padre_id.clone());
+    let mut lista = vec![raiz];
+    recolectar_descendientes_papelera(c, &raiz_id, &mut lista)?;
+    lista.retain(|t| t.fecha_eliminacion == cuando);
+    for t in &mut lista {
+        t.eliminada = false;
+        t.justificacion_eliminacion = None;
+        t.fecha_eliminacion = None;
+        // Un sprint que se cerró mientras tanto ya no recibe tareas.
+        if let Some(s) = t.sprint_id.as_deref() {
+            if crate::db::sprints::buscar(c, s)?.map_or(true, |s| s.cerrado) {
+                t.sprint_id = None;
+            }
+        }
+        db_tareas::actualizar(c, t)?;
+    }
+    recalcular_padres(c, padre)?;
+    Ok(lista)
 }
 
 fn aplicar_eliminar_definitivamente(
@@ -9973,6 +10061,142 @@ mod tests {
 
     #[test]
     #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
+    fn entorno_real_mcp_trabaja_una_tarea() {
+        use crate::mcp::herramientas::usar;
+        use serde_json::{json, Value};
+
+        correr_entorno_real("mcp", |env| {
+            let admin = env.admin_fila.email.clone();
+            let id = env.crear_tarea(&admin, Rol::Administrador, "Ciclo MCP").id;
+            let pedir =
+                |env: &EntornoRealPrueba, h: &str, args: Value| usar(&env.estado_a, h, args);
+            let bien = |env: &EntornoRealPrueba, h: &str, args: Value| {
+                pedir(env, h, args).unwrap_or_else(|e| panic!("{h}: {e}"))
+            };
+            let tomada = bien(env, "tomar_tarea", json!({ "id": id, "agente": "Claude" }));
+            let rama = tomada["rama"].as_str().unwrap().to_string();
+            env.registrar_rama(&rama);
+            let leeme = env.ws_ruta.join("LEEME.txt");
+            let original = std::fs::read_to_string(&leeme).unwrap();
+
+            let otra = env.crear_tarea(&admin, Rol::Administrador, "Otra MCP").id;
+            std::fs::write(&leeme, format!("{original}\nlínea del agente\n")).unwrap();
+            std::fs::create_dir_all(env.ws_ruta.join("IA MCP")).unwrap();
+            for (r, texto) in [
+                ("IA MCP.meta", "guid: 1"),
+                ("IA MCP/Año.cs", "class A {}\n"),
+                ("IA MCP/Año.cs.meta", "guid: 2"),
+                ("suelto-mcp.txt", "no va"),
+            ] {
+                std::fs::write(env.ws_ruta.join(r), texto).unwrap();
+            }
+            let v = bien(
+                env,
+                "cambios_sin_enviar",
+                json!({ "rutas": ["LEEME.txt", "IA MCP/Año.cs"] }),
+            );
+            assert_eq!(v["tarea"], id.as_str());
+            assert_eq!(v["cambiados"].as_array().unwrap().len(), 1, "{v}");
+            let nuevos = v["nuevos_sin_agregar"].to_string();
+            assert!(
+                nuevos.contains("IA MCP/Año.cs\"") && nuevos.contains("suelto-mcp"),
+                "{v}"
+            );
+            let texto = v["comparados"][0]["diferencias"].as_str().unwrap();
+            assert!(texto.contains("+línea del agente"), "{v}");
+            assert!(v["comparados"][1]["diferencias"]
+                .as_str()
+                .unwrap()
+                .contains("+class A {}"));
+            assert!(pedir(
+                env,
+                "cambios_sin_enviar",
+                json!({ "rutas": ["../fuera.txt"] })
+            )
+            .is_err());
+
+            // Con cambios sin enviar no toma otra.
+            assert!(pedir(env, "tomar_tarea", json!({ "id": otra })).is_err());
+
+            // Sin nombrar todo lo cambiado no envía, y con cambios sin enviar no va a revisión.
+            let envio = |archivos: Value| json!({ "id": id, "titulo": "Ciclo", "archivos": archivos, "agente": "Claude" });
+            assert!(pedir(env, "enviar_cambios", envio(json!(["IA MCP/Año.cs"]))).is_err());
+            assert!(pedir(env, "enviar_a_revision", json!({ "id": id })).is_err());
+            let v = bien(
+                env,
+                "enviar_cambios",
+                envio(json!(["LEEME.txt", "IA MCP/Año.cs"])),
+            );
+            assert_eq!(v["agregados"].as_array().unwrap().len(), 4, "{v}");
+            let v = bien(env, "cambios_sin_enviar", json!({}));
+            assert_eq!(v["cambiados"], json!([]));
+            assert_eq!(v["nuevos_sin_agregar"], json!(["suelto-mcp.txt"]));
+
+            let v = bien(env, "cambios_de_rama", json!({ "id": id, "filtro": ".cs" }));
+            let ruta = v["archivos"][0]["ruta"].clone();
+            assert_eq!(
+                (&v["total"], &v["meta_ocultos"]),
+                (&json!(1), &json!(1)),
+                "{v}"
+            );
+            let v = bien(
+                env,
+                "cambios_de_archivo",
+                json!({ "id": id, "rutas": [ruta, "/LEEME.txt"] }),
+            );
+            assert_eq!(v["archivos"].as_array().unwrap().len(), 2);
+            assert!(v["archivos"][1]["diferencias"]
+                .as_str()
+                .unwrap()
+                .contains("+línea del agente"));
+
+            bien(
+                env,
+                "enviar_a_revision",
+                json!({ "id": id, "agente": "Claude" }),
+            );
+            let t = bien(env, "ver_tarea", json!({ "id": id }));
+            assert_eq!(t["estado"], "en revisión");
+            assert!(t["checkins"][0]["descripcion"]
+                .as_str()
+                .unwrap()
+                .contains("Enviado por Claude (IA)"));
+
+            // Tiene un envío: eliminarla pide confirmar; restaurarla la deja como estaba.
+            assert!(pedir(
+                env,
+                "eliminar_tarea",
+                json!({ "ids": [id], "motivo": "Prueba" })
+            )
+            .is_err());
+            let confirmar =
+                json!({ "ids": [id], "motivo": "Prueba", "confirmar": true, "agente": "Claude" });
+            bien(env, "eliminar_tarea", confirmar);
+            env.sincronizar_b();
+            assert!(
+                db_tareas::obtener(env.db_b.conexion(), &id)
+                    .unwrap()
+                    .eliminada
+            );
+            bien(
+                env,
+                "restaurar_tarea",
+                json!({ "id": id, "agente": "Claude" }),
+            );
+            env.sincronizar_b();
+            let b = db_tareas::obtener(env.db_b.conexion(), &id).unwrap();
+            assert!(!b.eliminada && b.estado == EstadoTarea::EnRevision);
+            assert_eq!(b.rama_asociada.as_deref(), Some(rama.as_str()));
+            let comentarios = crate::comentarios::de_tarea(env.db_b.conexion(), &id).unwrap();
+            assert_eq!(comentarios.len(), 5);
+            assert!(comentarios
+                .iter()
+                .all(|c| c.ia.as_deref() == Some("Claude")));
+        });
+    }
+
+    #[test]
+    #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
     fn entorno_real_guardar_y_recuperar_cambios() {
         use crate::cm::lectura::rama_actual_workspace;
         use crate::comandos::tareas::{hacer_checkin_en, tomar_en};
@@ -9980,9 +10204,7 @@ mod tests {
 
         correr_entorno_real("guardar", |env| {
             let admin = env.admin_fila.email.clone();
-            let id = env
-                .crear_tarea(&admin, Rol::Administrador, "Guardar 1")
-                .id;
+            let id = env.crear_tarea(&admin, Rol::Administrador, "Guardar 1").id;
             let tomada = tomar_en(&env.estado_a, &id).unwrap();
             env.registrar_ramas_de(&tomada);
             let rama = tomada[0].rama_asociada.clone().unwrap();
@@ -10053,7 +10275,11 @@ mod tests {
             // Recuperados se pueden volver a guardar. Si la rama cambió uno de ellos, no se pisa.
             // (`cm` da por «sin cambios» un archivo recuperado: tiene que quedar dentro igual.)
             let g = guardar_en(&env.estado_a, &id).unwrap();
-            assert!(g.archivos.contains(&"LEEME.txt".to_string()), "{:?}", g.archivos);
+            assert!(
+                g.archivos.contains(&"LEEME.txt".to_string()),
+                "{:?}",
+                g.archivos
+            );
             assert_eq!(g.archivos.len(), sin_enviar.len());
             assert!(!ruta("nueva").exists());
             std::fs::write(ruta("LEEME.txt"), "enviado").unwrap();
@@ -10096,7 +10322,9 @@ mod tests {
             env.registrar_ramas_de(&tomada);
             let rama_a = tomada[0].rama_asociada.clone().unwrap();
             let rama = |env: &EntornoRealPrueba| {
-                rama_actual_workspace(&env.estado_a, &env.ws_ruta).unwrap().rama
+                rama_actual_workspace(&env.estado_a, &env.ws_ruta)
+                    .unwrap()
+                    .rama
             };
 
             // Con cambios, cambiar o tomar avisa con su propio código y no mueve nada.
@@ -10108,7 +10336,9 @@ mod tests {
 
             // Si un archivo es distinto en la otra rama, no se toca nada.
             std::fs::write(env.ws_ruta.join("T-104.txt"), "de A").unwrap();
-            let e = llevar_cambios_a_tarea_en(&env.estado_a, &b).unwrap_err().to_string();
+            let e = llevar_cambios_a_tarea_en(&env.estado_a, &b)
+                .unwrap_err()
+                .to_string();
             assert!(e.contains("T-104.txt") && !e.contains("LEEME"), "{e}");
             assert_eq!(rama(env), rama_a);
             assert_eq!(leer(), "mio");
