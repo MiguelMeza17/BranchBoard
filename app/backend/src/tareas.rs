@@ -27,6 +27,7 @@ pub const TIPOS: &[&str] = &[
     "crear_tarea",
     "crear_tarea_con_subtareas",
     "editar_tarea",
+    "mover_tarea",
     "tomar_tarea",
     "asignar_tarea",
     "desasignar_tarea",
@@ -44,6 +45,8 @@ pub const TIPOS: &[&str] = &[
     "eliminar_tarea",
     "eliminar_tarea_propia",
     "eliminar_definitivamente",
+    "eliminar_definitivamente_propia",
+    "restaurar_tarea",
     "hacer_checkin",
     "crear_en_espera",
     "quitar_en_espera",
@@ -179,6 +182,13 @@ struct PayloadEditarTarea {
     cambios: CambiosTarea,
 }
 
+/// `payload` del evento `mover_tarea` (#330).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct PayloadMoverTarea {
+    id: String,
+    padre_id: String,
+}
+
 /// Rama asignada a un ancestro sin rama al tomar o asignar una subtarea (#96, #98).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RamaAncestro {
@@ -226,6 +236,12 @@ pub struct PayloadCambiarEstado {
 pub struct ResultadoCambioEstado {
     pub tareas: Vec<Tarea>,
     pub aviso_prestamos: Vec<String>,
+}
+
+/// `payload` del evento `restaurar_tarea`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PayloadRestaurarTarea {
+    pub id: String,
 }
 
 /// `payload` del evento `borrar_progreso` (#100).
@@ -691,6 +707,128 @@ pub fn editar(
         aplicar_editar_tarea(tx, autor.email, Some(autor.rol), &payload)
     })?;
     db_tareas::obtener(c, id)
+}
+
+/// Mete la tarea `id`, con sus subtareas, dentro de `padre_id` (`mover_tarea`, #330).
+/// Conserva su id, su rama y su sprint. Reglas en [`validar_movimiento`]; permiso como en
+/// [`editar`]. Devuelve la tarea movida y, si estaba en otra general, esa general.
+pub fn mover(
+    c: &Connection,
+    autor: &AutorTarea<'_>,
+    id: &str,
+    padre_id: &str,
+    ahora: &str,
+) -> Resultado<Vec<Tarea>> {
+    let payload = PayloadMoverTarea {
+        id: id.trim().to_string(),
+        padre_id: padre_id.trim().to_string(),
+    };
+    let padre_anterior = db_tareas::obtener(c, &payload.id)?.tarea_padre_id;
+    let mut ev = Evento::nuevo(
+        "mover_tarea",
+        Some(&payload.id),
+        &normalizar_email(autor.email),
+        serde_json::to_value(&payload)
+            .map_err(|e| Error::Interno(format!("no se pudo serializar mover_tarea: {e}")))?,
+    );
+    ev.timestamp = ahora.to_string();
+    eventos::publicar(c, &ev, |tx| {
+        aplicar_mover_tarea(tx, autor.email, Some(autor.rol), &payload)
+    })?;
+
+    let mut cambiadas = vec![db_tareas::obtener(c, &payload.id)?];
+    if let Some(pid) = padre_anterior {
+        cambiadas.push(db_tareas::obtener(c, &pid)?);
+    }
+    Ok(cambiadas)
+}
+
+/// Niveles que ocupa `id` hacia abajo, contándose: 1 si no tiene subtareas activas.
+fn altura_subarbol(c: &Connection, id: &str) -> Resultado<usize> {
+    let mut altura = 0;
+    let mut nivel = vec![id.to_string()];
+    while !nivel.is_empty() {
+        altura += 1;
+        let mut siguiente = Vec::new();
+        for actual in &nivel {
+            for h in db_tareas::hijas(c, actual)? {
+                if !h.eliminada {
+                    siguiente.push(h.id);
+                }
+            }
+        }
+        nivel = siguiente;
+    }
+    Ok(altura)
+}
+
+/// Reglas para mover (#330): la que se mueve está en `'por hacer'` (asignada o no) y la que la recibe
+/// no está en revisión ni terminada; sin ciclos y sin pasar el límite de niveles.
+fn validar_movimiento(c: &Connection, tarea: &Tarea, destino: &Tarea) -> Resultado<()> {
+    let no = |motivo: String| Err(Error::Validacion(motivo));
+    if tarea.eliminada || destino.eliminada {
+        let id = if tarea.eliminada {
+            &tarea.id
+        } else {
+            &destino.id
+        };
+        return no(format!("La tarea {id} está en la Papelera"));
+    }
+    if tarea.estado != EstadoTarea::PorHacer {
+        return no(format!(
+            "Solo se puede mover una tarea sin asignar o por hacer; {} está en '{}'",
+            tarea.id,
+            tarea.estado.como_texto()
+        ));
+    }
+    if tarea.tipo == TipoTarea::SinDefinir || destino.tipo == TipoTarea::SinDefinir {
+        return no("Una tarea En espera no se puede mover ni recibir subtareas".into());
+    }
+    if matches!(
+        destino.estado,
+        EstadoTarea::EnRevision | EstadoTarea::Terminada
+    ) {
+        return no(format!(
+            "{} está en '{}' y no puede recibir subtareas",
+            destino.id,
+            destino.estado.como_texto()
+        ));
+    }
+    if tarea.tarea_padre_id.as_deref() == Some(destino.id.as_str()) {
+        return no(format!("{} ya es subtarea de {}", tarea.id, destino.id));
+    }
+    if let Some(ref correo) = tarea.asignado_a {
+        if rol_de(c, correo)? == Some(Rol::ColaboradorExterno) {
+            return no(format!(
+                "{} es de un colaborador externo, que solo puede tener tareas individuales",
+                tarea.id
+            ));
+        }
+    }
+
+    let mut ancestros = 0usize;
+    let mut actual = Some(destino.id.clone());
+    while let Some(id) = actual {
+        if id == tarea.id {
+            return no(format!(
+                "No se puede mover {} dentro de sí misma ni de una de sus subtareas",
+                tarea.id
+            ));
+        }
+        let t = db_tareas::obtener(c, &id)?;
+        if t.eliminada {
+            return no(format!("La tarea padre {id} está en la Papelera"));
+        }
+        ancestros += 1;
+        actual = t.tarea_padre_id;
+    }
+    if ancestros + altura_subarbol(c, &tarea.id)? - 1 > MAX_ANCESTROS_TAREA {
+        return no(format!(
+            "No se puede mover {}: superaría el límite de 8 niveles de ramas",
+            tarea.id
+        ));
+    }
+    Ok(())
 }
 
 /// `true` si `tarea` no es subtarea de otra (`tarea_padre_id == None`) ni tiene
@@ -1164,9 +1302,11 @@ pub fn cambiar_estado(
 }
 
 /// Lista las ramas asociadas de `id` y su subárbol activo (de hojas hacia la raíz)
-/// para revertirlas en Unity VC al borrar progreso (#100).
-pub fn ramas_de_subarbol(c: &Connection, id: &str) -> Resultado<Vec<String>> {
+/// para revertirlas en Unity VC al borrar progreso (#100). Comprueba antes que se pueda borrar: lo que
+/// se revierte en Unity VC ya no vuelve.
+pub fn ramas_por_revertir(c: &Connection, id: &str) -> Resultado<Vec<String>> {
     let tarea = db_tareas::obtener(c, id.trim())?;
+    exigir_progreso_borrable(&tarea)?;
     let mut ramas = Vec::new();
     for sub in descendientes_activos(c, &tarea.id)?.into_iter().rev() {
         if let Some(r) = sub.rama_asociada {
@@ -1533,8 +1673,8 @@ pub fn eliminar(
 }
 
 /// Purga definitivamente una tarea de la Papelera y sus subtareas en Papelera (#103).
-/// Solo Líder o Administrador. Devuelve las filas eliminadas en orden raíz -> hojas
-/// para que la capa de comandos pueda purgar sus ramas de hojas hacia raíz.
+/// Líder y Administrador, cualquiera; los demás, solo lo que crearon (#333). Devuelve las filas
+/// eliminadas en orden raíz -> hojas para que la capa de comandos purgue sus ramas de hojas hacia raíz.
 pub fn eliminar_definitivamente(
     c: &Connection,
     autor: &AutorTarea<'_>,
@@ -1546,8 +1686,14 @@ pub fn eliminar_definitivamente(
         id: id.to_string(),
         conservar_estado: false,
     };
+    let solo_de = (!autor.rol.es_lider_o_admin()).then_some(autor.email);
     let mut ev = Evento::nuevo(
-        "eliminar_definitivamente",
+        // El servidor solo deja publicar el primero a Líder y Administrador.
+        if solo_de.is_none() {
+            "eliminar_definitivamente"
+        } else {
+            "eliminar_definitivamente_propia"
+        },
         Some(id),
         &normalizar_email(autor.email),
         serde_json::to_value(&payload).map_err(|e| {
@@ -1559,9 +1705,77 @@ pub fn eliminar_definitivamente(
     ev.timestamp = ahora.to_string();
     let mut purgadas = Vec::new();
     eventos::publicar(c, &ev, |tx| {
-        purgadas = aplicar_eliminar_definitivamente(tx, Some(autor.rol), id)?;
+        purgadas = aplicar_eliminar_definitivamente(tx, solo_de, id)?;
         Ok(())
     })?;
+    Ok(purgadas)
+}
+
+/// Saca de la Papelera una tarea y las subtareas que se eliminaron junto con ella, tal como estaban.
+/// Solo Líder o Administrador. Devuelve las filas restauradas, la raíz primero.
+pub fn restaurar(
+    c: &Connection,
+    autor: &AutorTarea<'_>,
+    id: &str,
+    ahora: &str,
+) -> Resultado<Vec<Tarea>> {
+    let payload = PayloadRestaurarTarea {
+        id: id.trim().to_string(),
+    };
+    let mut ev = Evento::nuevo(
+        "restaurar_tarea",
+        Some(&payload.id),
+        &normalizar_email(autor.email),
+        serde_json::to_value(&payload)
+            .map_err(|e| Error::Interno(format!("no se pudo serializar restaurar_tarea: {e}")))?,
+    );
+    ev.timestamp = ahora.to_string();
+    let mut restauradas = Vec::new();
+    eventos::publicar(c, &ev, |tx| {
+        restauradas = aplicar_restaurar_tarea(tx, Some(autor.rol), &payload.id)?;
+        Ok(())
+    })?;
+    Ok(restauradas)
+}
+
+/// Lo que se iría a la Papelera al eliminar `id`: la tarea y sus subtareas sin terminar.
+pub fn afectadas_al_eliminar(c: &Connection, id: &str) -> Resultado<Vec<Tarea>> {
+    let raiz = db_tareas::obtener(c, id.trim())?;
+    let raiz_id = raiz.id.clone();
+    let mut lista = vec![raiz];
+    recolectar_descendientes_activas(c, &raiz_id, &mut lista)?;
+    Ok(lista)
+}
+
+/// Purga de la Papelera todo lo que `autor` puede borrar (#333), un evento por tarea raíz.
+pub fn vaciar_papelera(
+    c: &Connection,
+    autor: &AutorTarea<'_>,
+    ahora: &str,
+) -> Resultado<Vec<Tarea>> {
+    let en_papelera: Vec<Tarea> = db_tareas::listar(c)?
+        .into_iter()
+        .filter(|t| t.eliminada)
+        .collect();
+    // Primero las que no cuelgan de otra: se llevan sus subtareas. Después, lo propio que quedó bajo
+    // una tarea ajena.
+    let cuelga = |t: &Tarea| {
+        t.tarea_padre_id
+            .as_ref()
+            .is_some_and(|p| en_papelera.iter().any(|x| x.id == *p))
+    };
+    let (resto, raices): (Vec<&Tarea>, Vec<&Tarea>) = en_papelera.iter().partition(|t| cuelga(t));
+    let mut purgadas: Vec<Tarea> = Vec::new();
+    for t in raices.into_iter().chain(resto) {
+        if purgadas.iter().any(|p| p.id == t.id) {
+            continue;
+        }
+        match eliminar_definitivamente(c, autor, &t.id, ahora) {
+            Ok(borradas) => purgadas.extend(borradas),
+            Err(Error::SinPermiso) => {}
+            Err(e) => return Err(e),
+        }
+    }
     Ok(purgadas)
 }
 
@@ -1602,6 +1816,12 @@ pub fn cerrar_por_deteccion(
     fecha_completada: &str,
 ) -> Resultado<Tarea> {
     let id = id.trim();
+    // Reabierta: su rama sigue unida, así que se cerraría sola en la siguiente vuelta. La termina
+    // quien autorice la unión.
+    let tarea = db_tareas::obtener(c, id)?;
+    if tarea.reaperturas > 0 {
+        return Ok(tarea);
+    }
     let payload = PayloadTareaCerradaDeteccion {
         id: id.to_string(),
         fecha_completada: fecha_completada.to_string(),
@@ -1967,9 +2187,7 @@ fn parsear_changeset_hash(hash: Option<&str>) -> Resultado<Option<i64>> {
         .parse::<i64>()
         .map_err(|_| Error::Validacion("El envío indicado no es válido".into()))?;
     if cs <= 0 {
-        return Err(Error::Validacion(
-            "El envío indicado no es válido".into(),
-        ));
+        return Err(Error::Validacion("El envío indicado no es válido".into()));
     }
     Ok(Some(cs))
 }
@@ -2006,8 +2224,7 @@ pub fn preparar_traer_cambios(
     }
     if destino.tipo == TipoTarea::SinDefinir {
         return Err(Error::Validacion(
-            "No se puede traer cambios: esta tarea todavía tiene cambios sin enviar"
-                .into(),
+            "No se puede traer cambios: esta tarea todavía tiene cambios sin enviar".into(),
         ));
     }
     match destino.estado {
@@ -2666,7 +2883,7 @@ pub fn registrar_merge_autorizado(
     );
     ev.timestamp = ahora.to_string();
     eventos::publicar(c, &ev, |tx| {
-        aplicar_autorizar_merge(tx, autor.email, Some(autor.rol), &payload)
+        aplicar_autorizar_merge(tx, autor.email, Some(autor.rol), &payload, ahora)
     })?;
     db_tareas::listar(c)
 }
@@ -2863,6 +3080,27 @@ fn aplicar_editar_tarea(
     db_tareas::actualizar(c, &tarea)
 }
 
+fn aplicar_mover_tarea(
+    c: &Connection,
+    autor_email: &str,
+    rol_conocido: Option<Rol>,
+    payload: &PayloadMoverTarea,
+) -> Resultado<()> {
+    let mut tarea = db_tareas::obtener(c, &payload.id)?;
+    let destino = db_tareas::obtener(c, &payload.padre_id)?;
+    let es_creador_pendiente = tarea.pendiente_aprobacion
+        && normalizar_email(&tarea.creado_por) == normalizar_email(autor_email);
+    if !rol_conocido.is_some_and(|r| r.es_lider_o_admin()) && !es_creador_pendiente {
+        return Err(Error::SinPermiso);
+    }
+    validar_movimiento(c, &tarea, &destino)?;
+
+    let padre_anterior = tarea.tarea_padre_id.replace(destino.id);
+    db_tareas::actualizar(c, &tarea)?;
+    // La que la recibe no cambia de estado (entra una "por hacer"), como al crear una subtarea.
+    recalcular_padres(c, padre_anterior)
+}
+
 /// Aplica un evento de tareas recibido desde `ops/` (`eventos/lectura.rs` y
 /// `eventos/snapshot.rs`).
 pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
@@ -2900,6 +3138,12 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
                 .map_err(|e| Error::Validacion(format!("editar_tarea inválido: {e}")))?;
             let rol = rol_de(c, &evento.usuario)?;
             aplicar_editar_tarea(c, &evento.usuario, rol, &payload)
+        }
+        "mover_tarea" => {
+            let payload: PayloadMoverTarea = serde_json::from_value(evento.payload.clone())
+                .map_err(|e| Error::Validacion(format!("mover_tarea inválido: {e}")))?;
+            let rol = rol_de(c, &evento.usuario)?;
+            aplicar_mover_tarea(c, &evento.usuario, rol, &payload)
         }
         "tomar_tarea" => {
             let payload: PayloadTomarTarea = serde_json::from_value(evento.payload.clone())
@@ -3005,13 +3249,28 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
             aplicar_eliminar_tarea(c, rol, &evento.usuario, &payload, &evento.timestamp)?;
             Ok(())
         }
+        "restaurar_tarea" => {
+            let payload: PayloadRestaurarTarea = serde_json::from_value(evento.payload.clone())
+                .map_err(|e| Error::Validacion(format!("restaurar_tarea inválido: {e}")))?;
+            aplicar_restaurar_tarea(c, rol_de(c, &evento.usuario)?, &payload.id)?;
+            Ok(())
+        }
         "eliminar_definitivamente" => {
             let payload: PayloadDesasignarTarea = serde_json::from_value(evento.payload.clone())
                 .map_err(|e| {
                     Error::Validacion(format!("eliminar_definitivamente inválido: {e}"))
                 })?;
             let rol = rol_de(c, &evento.usuario)?;
-            aplicar_eliminar_definitivamente(c, rol, &payload.id)?;
+            exigir_lider_o_admin(rol)?;
+            aplicar_eliminar_definitivamente(c, None, &payload.id)?;
+            Ok(())
+        }
+        "eliminar_definitivamente_propia" => {
+            let payload: PayloadDesasignarTarea = serde_json::from_value(evento.payload.clone())
+                .map_err(|e| {
+                    Error::Validacion(format!("eliminar_definitivamente_propia inválido: {e}"))
+                })?;
+            aplicar_eliminar_definitivamente(c, Some(&evento.usuario), &payload.id)?;
             Ok(())
         }
         "hacer_checkin" => {
@@ -3072,7 +3331,7 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
             let payload: PayloadAutorizarMerge = serde_json::from_value(evento.payload.clone())
                 .map_err(|e| Error::Validacion(format!("autorizar_merge inválido: {e}")))?;
             let rol = rol_de(c, &evento.usuario)?;
-            aplicar_autorizar_merge(c, &evento.usuario, rol, &payload)
+            aplicar_autorizar_merge(c, &evento.usuario, rol, &payload, &evento.timestamp)
         }
         "rechazar_revision" => {
             let payload: PayloadRechazarRevision =
@@ -3513,29 +3772,34 @@ fn aplicar_cambiar_estado(
         }
     }
 
-    recalcular_padres(c, tarea.tarea_padre_id)?;
+    recalcular_padres(c, tarea.tarea_padre_id.clone())?;
 
     if anterior_estado != EstadoTarea::EnRevision && payload.estado == EstadoTarea::EnRevision {
-        emitir_a_roles_si_falta(c, &[Rol::Lider, Rol::Administrador], |correo| {
-            Notificacion {
-                id: format!("noti_rev_{}_{}_{}", tarea.id, correo, ahora),
-                tipo: TipoNotificacion::TareaARevision,
-                para: correo.to_string(),
-                titulo: "Una tarea pasó a revisión".into(),
-                cuerpo: format!("\"{}\" ({}) pasó a revisión.", tarea.titulo, tarea.id),
-                leida: false,
-                fecha: ahora.to_string(),
-                tarea_id: Some(tarea.id.clone()),
-                accionable: false,
+        let aviso = |correo: &str| Notificacion {
+            id: format!("noti_rev_{}_{}_{}", tarea.id, correo, ahora),
+            tipo: TipoNotificacion::TareaARevision,
+            para: correo.to_string(),
+            titulo: "Una tarea pasó a revisión".into(),
+            cuerpo: format!("\"{}\" ({}) pasó a revisión.", tarea.titulo, tarea.id),
+            leida: false,
+            fecha: ahora.to_string(),
+            tarea_id: Some(tarea.id.clone()),
+            accionable: false,
+        };
+        emitir_a_roles_si_falta(c, &[Rol::Lider, Rol::Administrador], aviso)?;
+        // El responsable de la general también puede aprobar sus subtareas (`exigir_revisor`).
+        if let Some(padre) = &tarea.tarea_padre_id {
+            let cargo = db_tareas::obtener(c, padre)?.asignado_a;
+            if let Some(correo) = cargo.map(|x| normalizar_email(&x)).filter(|x| *x != autor) {
+                emitir_si_falta(c, &aviso(&correo))?;
             }
-        })?;
+        }
     }
 
     Ok(aviso_prestamos)
 }
 
-fn aplicar_borrar_progreso(c: &Connection, payload: &PayloadBorrarProgreso) -> Resultado<()> {
-    let mut tarea = db_tareas::obtener(c, &payload.id)?;
+fn exigir_progreso_borrable(tarea: &Tarea) -> Resultado<()> {
     if tarea.eliminada {
         return Err(Error::Validacion(format!(
             "La tarea {} está en la Papelera",
@@ -3548,6 +3812,12 @@ fn aplicar_borrar_progreso(c: &Connection, payload: &PayloadBorrarProgreso) -> R
             tarea.id
         )));
     }
+    Ok(())
+}
+
+fn aplicar_borrar_progreso(c: &Connection, payload: &PayloadBorrarProgreso) -> Resultado<()> {
+    let mut tarea = db_tareas::obtener(c, &payload.id)?;
+    exigir_progreso_borrable(&tarea)?;
 
     let descendientes = descendientes_activos(c, &tarea.id)?;
     commits::borrar_de_tarea(c, &tarea.id)?;
@@ -3605,6 +3875,7 @@ fn aplicar_reabrir_tarea(
 
     tarea.reaperturas += 1;
     tarea.estado = EstadoTarea::EnRevision;
+    tarea.fecha_completada = None;
     db_tareas::actualizar(c, &tarea)?;
     recalcular_padres(c, tarea.tarea_padre_id.clone())?;
 
@@ -3988,12 +4259,54 @@ fn aplicar_eliminar_tarea(
     Ok(actualizadas)
 }
 
-fn aplicar_eliminar_definitivamente(
+fn aplicar_restaurar_tarea(
     c: &Connection,
     rol_conocido: Option<Rol>,
     id: &str,
 ) -> Resultado<Vec<Tarea>> {
     exigir_lider_o_admin(rol_conocido)?;
+    let raiz = db_tareas::obtener(c, id)?;
+    if !raiz.eliminada {
+        return Err(Error::Validacion(format!(
+            "La tarea {} no está en la Papelera",
+            raiz.id
+        )));
+    }
+    if let Some(padre) = raiz.tarea_padre_id.as_deref() {
+        if db_tareas::obtener(c, padre)?.eliminada {
+            return Err(Error::Validacion(format!(
+                "Su tarea padre {padre} está en la Papelera: restáurala primero"
+            )));
+        }
+    }
+    // Las que ya estaban en la Papelera por su cuenta tienen otra fecha y se quedan ahí.
+    let cuando = raiz.fecha_eliminacion.clone();
+    let (raiz_id, padre) = (raiz.id.clone(), raiz.tarea_padre_id.clone());
+    let mut lista = vec![raiz];
+    recolectar_descendientes_papelera(c, &raiz_id, &mut lista)?;
+    lista.retain(|t| t.fecha_eliminacion == cuando);
+    for t in &mut lista {
+        t.eliminada = false;
+        t.justificacion_eliminacion = None;
+        t.fecha_eliminacion = None;
+        // Un sprint que se cerró mientras tanto ya no recibe tareas.
+        if let Some(s) = t.sprint_id.as_deref() {
+            if crate::db::sprints::buscar(c, s)?.map_or(true, |s| s.cerrado) {
+                t.sprint_id = None;
+            }
+        }
+        db_tareas::actualizar(c, t)?;
+    }
+    recalcular_padres(c, padre)?;
+    Ok(lista)
+}
+
+/// `solo_de`: si viene, todo lo que se borra tiene que haberlo creado esa persona.
+fn aplicar_eliminar_definitivamente(
+    c: &Connection,
+    solo_de: Option<&str>,
+    id: &str,
+) -> Resultado<Vec<Tarea>> {
     let raiz = db_tareas::obtener(c, id)?;
     if !raiz.eliminada {
         return Err(Error::Validacion(format!(
@@ -4004,6 +4317,14 @@ fn aplicar_eliminar_definitivamente(
     let raiz_id = raiz.id.clone();
     let mut purgadas = vec![raiz];
     recolectar_descendientes_papelera(c, &raiz_id, &mut purgadas)?;
+    if let Some(yo) = solo_de.map(normalizar_email) {
+        if purgadas
+            .iter()
+            .any(|t| normalizar_email(&t.creado_por) != yo)
+        {
+            return Err(Error::SinPermiso);
+        }
+    }
 
     // Borrar de hojas a raíz por orden limpio.
     for t in purgadas.iter().rev() {
@@ -4272,6 +4593,7 @@ fn aplicar_autorizar_merge(
     autor_email: &str,
     rol_conocido: Option<Rol>,
     payload: &PayloadAutorizarMerge,
+    ahora: &str,
 ) -> Resultado<()> {
     let mut tarea = db_tareas::obtener(c, &payload.id)?;
     if tarea.eliminada {
@@ -4289,6 +4611,33 @@ fn aplicar_autorizar_merge(
     tarea.fecha_completada = Some(payload.fecha_completada.clone());
     tarea.modificada = false;
     db_tareas::actualizar(c, &tarea)?;
+    let quien = normalizar_email(autor_email);
+    if let Some(responsable) = tarea
+        .asignado_a
+        .as_deref()
+        .map(normalizar_email)
+        .filter(|r| *r != quien)
+    {
+        emitir_si_falta(
+            c,
+            &Notificacion {
+                id: format!(
+                    "noti_unida_{}_{}_{}",
+                    tarea.id,
+                    tarea.reaperturas,
+                    payload.changeset.unwrap_or(0)
+                ),
+                tipo: TipoNotificacion::EditadaAprobada,
+                para: responsable,
+                titulo: "Aprobaron tu tarea".into(),
+                cuerpo: format!("\"{}\" ({}) ya está unida.", tarea.titulo, tarea.id),
+                leida: false,
+                fecha: ahora.to_string(),
+                tarea_id: Some(tarea.id.clone()),
+                accionable: false,
+            },
+        )?;
+    }
     recalcular_padres(c, padre)
 }
 
@@ -4961,6 +5310,126 @@ mod tests {
         )
         .unwrap();
         assert_eq!(por_lider.titulo, "Ajuste del Líder");
+    }
+
+    #[test]
+    fn mover_tarea_cumple_reglas_y_viaja_por_ops() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let lider = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        let dev = AutorTarea {
+            email: DEV,
+            rol: Rol::Desarrollador,
+        };
+        let ts = "2026-12-30T15:00:01.000Z";
+        let nueva = |autor: &AutorTarea<'_>, titulo: &str, padre: Option<&str>| {
+            let mut d = datos_base(titulo);
+            d.tarea_padre_id = padre.map(str::to_string);
+            crear(c, autor, &d, ts, HOY).unwrap().id
+        };
+        let poner = |id: &str, estado: EstadoTarea| {
+            let mut t = db_tareas::obtener(c, id).unwrap();
+            t.estado = estado;
+            db_tareas::actualizar(c, &t).unwrap();
+        };
+        let error = |autor: &AutorTarea<'_>, id: &str, padre: &str| {
+            mover(c, autor, id, padre, ts).unwrap_err().to_string()
+        };
+
+        let general = nueva(&lider, "Objetos", None);
+        let suelta = nueva(&lider, "Martillo", None);
+        let hija = nueva(&lider, "Mango", Some(&suelta));
+
+        // Se mueve con su subtarea, conserva el id y la otra máquina queda igual.
+        let r = mover(c, &lider, &suelta, &general, ts).unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].id, suelta);
+        assert_eq!(r[0].tarea_padre_id.as_deref(), Some(general.as_str()));
+        assert_eq!(e.sincronizar_b().descartados, 0);
+        assert_eq!(listar(e.db_b.conexion()).unwrap(), listar(c).unwrap());
+
+        // Ya está ahí, ciclos y en sí misma.
+        assert!(error(&lider, &suelta, &general).contains("ya es subtarea"));
+        assert!(error(&lider, &general, &hija).contains("dentro de sí misma"));
+        assert!(error(&lider, &general, &general).contains("dentro de sí misma"));
+
+        // Estados: la movida solo por hacer; la que recibe, ni en revisión ni terminada.
+        let otra = nueva(&lider, "Clavos", None);
+        for estado in [
+            EstadoTarea::EnProduccion,
+            EstadoTarea::EnRevision,
+            EstadoTarea::Terminada,
+        ] {
+            poner(&otra, estado);
+            assert!(error(&lider, &otra, &general).contains("sin asignar o por hacer"));
+        }
+        poner(&otra, EstadoTarea::PorHacer);
+        for estado in [EstadoTarea::EnRevision, EstadoTarea::Terminada] {
+            poner(&general, estado);
+            assert!(error(&lider, &otra, &general).contains("no puede recibir"));
+        }
+        poner(&general, EstadoTarea::EnProduccion);
+        mover(c, &lider, &otra, &general, ts).unwrap();
+        assert_eq!(
+            db_tareas::obtener(c, &general).unwrap().estado,
+            EstadoTarea::EnProduccion
+        );
+
+        // Al salir de una general, esa se recalcula y vuelve en la respuesta.
+        let destino = nueva(&lider, "Destino", None);
+        poner(&suelta, EstadoTarea::EnRevision);
+        let r = mover(c, &lider, &otra, &destino, ts).unwrap();
+        assert_eq!(r[1].id, general);
+        assert_eq!(r[1].estado, EstadoTarea::EnRevision);
+
+        // Permiso: quien no es Líder ni Administrador, solo lo suyo pendiente de aprobar.
+        assert!(matches!(
+            mover(c, &dev, &destino, &otra, ts),
+            Err(Error::SinPermiso)
+        ));
+        let suya = nueva(&dev, "Mía", None);
+        mover(c, &dev, &suya, &destino, ts).unwrap();
+    }
+
+    #[test]
+    fn mover_tarea_respeta_el_limite_de_niveles_y_al_colaborador_externo() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let lider = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        let ts = "2026-12-30T15:00:01.000Z";
+        let cadena = |largo: usize| {
+            let mut ids: Vec<String> = Vec::new();
+            for i in 0..largo {
+                let mut d = datos_base(&format!("N{i}"));
+                d.tarea_padre_id = ids.last().cloned();
+                ids.push(crear(c, &lider, &d, ts, HOY).unwrap().id);
+            }
+            ids
+        };
+        // Caben MAX_ANCESTROS_TAREA + 1 tareas seguidas.
+        let larga = cadena(MAX_ANCESTROS_TAREA);
+        let dos = cadena(2);
+        let ultimo = larga.last().unwrap();
+        assert!(mover(c, &lider, &dos[0], ultimo, ts)
+            .unwrap_err()
+            .to_string()
+            .contains("8 niveles"));
+        mover(c, &lider, &dos[0], &larga[larga.len() - 2], ts).unwrap();
+
+        let externa = cadena(1).remove(0);
+        let mut t = db_tareas::obtener(c, &externa).unwrap();
+        t.asignado_a = Some(COLAB.into());
+        db_tareas::actualizar(c, &t).unwrap();
+        assert!(mover(c, &lider, &externa, &larga[0], ts)
+            .unwrap_err()
+            .to_string()
+            .contains("colaborador externo"));
     }
 
     fn simular_ramas_cadena(cadena: &[TareaDeCadena]) -> Resultado<Vec<(String, Rama)>> {
@@ -7320,7 +7789,12 @@ mod tests {
             .unwrap();
             assert_eq!(r.estado, EstadoTarea::EnRevision);
             assert_eq!(r.reaperturas, n);
+            assert_eq!(r.fecha_completada, None);
         }
+
+        // Su rama sigue unida a dev: la detección no la vuelve a cerrar.
+        let t = cerrar_por_deteccion(c, &autor_dev, "T-101", "2026-11-15T10:20:00Z", HOY).unwrap();
+        assert_eq!(t.estado, EstadoTarea::EnRevision);
 
         cambiar_estado(
             c,
@@ -7330,6 +7804,8 @@ mod tests {
             "2026-11-15T10:30:00Z",
         )
         .unwrap();
+        // Terminada: se rechaza antes de tocar su rama en Unity VC.
+        assert!(ramas_por_revertir(c, "T-101").is_err());
         let err =
             reabrir(c, &autor_lider, "T-101", "Motivo 4", "2026-11-15T10:31:00Z").unwrap_err();
         assert!(err.to_string().contains("Administrador"));
@@ -7777,6 +8253,125 @@ mod tests {
                 .all(|t| t.id != tarea.id || t.eliminada));
             assert_eq!(listar_papelera(c).unwrap()[0].id, tarea.id);
         }
+    }
+
+    #[test]
+    fn vaciar_papelera_borra_lo_propio_y_el_lider_todo() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let lider = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        let dev = AutorTarea {
+            email: DEV,
+            rol: Rol::Desarrollador,
+        };
+        let nueva = |id: &str, creador: &str, padre: Option<&str>| {
+            let mut t = db_tareas::Tarea::nueva(id, id, TipoTarea::Scripting, creador, HOY);
+            t.tarea_padre_id = padre.map(str::to_string);
+            t.eliminada = true;
+            for db in [&e.db_a, &e.db_b] {
+                db_tareas::insertar(db.conexion(), &t).unwrap();
+            }
+        };
+        nueva("T-201", DEV, None);
+        nueva("T-201-1", DEV, Some("T-201"));
+        // General propia con una subtarea ajena: no se puede llevar la de otra persona.
+        nueva("T-202", DEV, None);
+        nueva("T-202-1", LIDER, Some("T-202"));
+        // Subtarea propia bajo una ajena: se va sola.
+        nueva("T-203", LIDER, None);
+        nueva("T-203-1", DEV, Some("T-203"));
+
+        assert!(matches!(
+            eliminar_definitivamente(c, &dev, "T-203", "2026-11-15T15:00:00Z"),
+            Err(Error::SinPermiso)
+        ));
+        let mut ids: Vec<String> = vaciar_papelera(c, &dev, "2026-11-15T15:00:01Z")
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        ids.sort();
+        assert_eq!(ids, ["T-201", "T-201-1", "T-203-1"]);
+
+        // Un evento forjado no borra lo ajeno.
+        let forjado = Evento::nuevo(
+            "eliminar_definitivamente_propia",
+            Some("T-203"),
+            DEV,
+            serde_json::json!({ "id": "T-203", "conservar_estado": false }),
+        );
+        assert!(matches!(
+            aplicar_evento(c, &forjado),
+            Err(Error::SinPermiso)
+        ));
+
+        assert_eq!(e.sincronizar_b().descartados, 0);
+        assert_eq!(listar_papelera(e.db_b.conexion()).unwrap().len(), 3);
+        assert_eq!(
+            vaciar_papelera(c, &lider, "2026-11-15T15:00:02Z")
+                .unwrap()
+                .len(),
+            3
+        );
+        assert!(listar_papelera(c).unwrap().is_empty());
+        assert_eq!(e.sincronizar_b().descartados, 0);
+        assert!(listar_papelera(e.db_b.conexion()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn avisa_la_revision_a_quien_lleva_la_general_y_la_aprobacion_al_responsable() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let mut general = db_tareas::Tarea::nueva("T-301", "G", TipoTarea::Scripting, LIDER, HOY);
+        general.asignado_a = Some(TESTER.into());
+        general.estado = EstadoTarea::EnProduccion;
+        db_tareas::insertar(c, &general).unwrap();
+        let mut sub = db_tareas::Tarea::nueva("T-301-1", "S", TipoTarea::Scripting, LIDER, HOY);
+        sub.tarea_padre_id = Some("T-301".into());
+        sub.asignado_a = Some(DEV.into());
+        sub.estado = EstadoTarea::EnProduccion;
+        db_tareas::insertar(c, &sub).unwrap();
+        let cuantas = |correo: &str, tipo: TipoNotificacion| {
+            notificaciones::de_usuario(c, correo)
+                .unwrap()
+                .iter()
+                .filter(|n| n.tipo == tipo && n.tarea_id.as_deref() == Some("T-301-1"))
+                .count()
+        };
+        let dev = AutorTarea {
+            email: DEV,
+            rol: Rol::Desarrollador,
+        };
+        cambiar_estado(
+            c,
+            &dev,
+            "T-301-1",
+            EstadoTarea::EnRevision,
+            "2026-11-15T15:00:00Z",
+        )
+        .unwrap();
+        assert_eq!(cuantas(TESTER, TipoNotificacion::TareaARevision), 1);
+        assert_eq!(cuantas(LIDER, TipoNotificacion::TareaARevision), 1);
+        assert_eq!(cuantas(DEV, TipoNotificacion::TareaARevision), 0);
+
+        let lider = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        registrar_merge_autorizado(
+            c,
+            &lider,
+            "T-301-1",
+            "/main/dev",
+            Some(7),
+            "2026-11-15T15:01:00Z",
+        )
+        .unwrap();
+        assert_eq!(cuantas(DEV, TipoNotificacion::EditadaAprobada), 1);
+        assert_eq!(cuantas(LIDER, TipoNotificacion::EditadaAprobada), 0);
     }
 
     #[test]
@@ -9696,6 +10291,142 @@ mod tests {
 
     #[test]
     #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
+    fn entorno_real_mcp_trabaja_una_tarea() {
+        use crate::mcp::herramientas::usar;
+        use serde_json::{json, Value};
+
+        correr_entorno_real("mcp", |env| {
+            let admin = env.admin_fila.email.clone();
+            let id = env.crear_tarea(&admin, Rol::Administrador, "Ciclo MCP").id;
+            let pedir =
+                |env: &EntornoRealPrueba, h: &str, args: Value| usar(&env.estado_a, h, args);
+            let bien = |env: &EntornoRealPrueba, h: &str, args: Value| {
+                pedir(env, h, args).unwrap_or_else(|e| panic!("{h}: {e}"))
+            };
+            let tomada = bien(env, "tomar_tarea", json!({ "id": id, "agente": "Claude" }));
+            let rama = tomada["rama"].as_str().unwrap().to_string();
+            env.registrar_rama(&rama);
+            let leeme = env.ws_ruta.join("LEEME.txt");
+            let original = std::fs::read_to_string(&leeme).unwrap();
+
+            let otra = env.crear_tarea(&admin, Rol::Administrador, "Otra MCP").id;
+            std::fs::write(&leeme, format!("{original}\nlínea del agente\n")).unwrap();
+            std::fs::create_dir_all(env.ws_ruta.join("IA MCP")).unwrap();
+            for (r, texto) in [
+                ("IA MCP.meta", "guid: 1"),
+                ("IA MCP/Año.cs", "class A {}\n"),
+                ("IA MCP/Año.cs.meta", "guid: 2"),
+                ("suelto-mcp.txt", "no va"),
+            ] {
+                std::fs::write(env.ws_ruta.join(r), texto).unwrap();
+            }
+            let v = bien(
+                env,
+                "cambios_sin_enviar",
+                json!({ "rutas": ["LEEME.txt", "IA MCP/Año.cs"] }),
+            );
+            assert_eq!(v["tarea"], id.as_str());
+            assert_eq!(v["cambiados"].as_array().unwrap().len(), 1, "{v}");
+            let nuevos = v["nuevos_sin_agregar"].to_string();
+            assert!(
+                nuevos.contains("IA MCP/Año.cs\"") && nuevos.contains("suelto-mcp"),
+                "{v}"
+            );
+            let texto = v["comparados"][0]["diferencias"].as_str().unwrap();
+            assert!(texto.contains("+línea del agente"), "{v}");
+            assert!(v["comparados"][1]["diferencias"]
+                .as_str()
+                .unwrap()
+                .contains("+class A {}"));
+            assert!(pedir(
+                env,
+                "cambios_sin_enviar",
+                json!({ "rutas": ["../fuera.txt"] })
+            )
+            .is_err());
+
+            // Con cambios sin enviar no toma otra.
+            assert!(pedir(env, "tomar_tarea", json!({ "id": otra })).is_err());
+
+            // Sin nombrar todo lo cambiado no envía, y con cambios sin enviar no va a revisión.
+            let envio = |archivos: Value| json!({ "id": id, "titulo": "Ciclo", "archivos": archivos, "agente": "Claude" });
+            assert!(pedir(env, "enviar_cambios", envio(json!(["IA MCP/Año.cs"]))).is_err());
+            assert!(pedir(env, "enviar_a_revision", json!({ "id": id })).is_err());
+            let v = bien(
+                env,
+                "enviar_cambios",
+                envio(json!(["LEEME.txt", "IA MCP/Año.cs"])),
+            );
+            assert_eq!(v["agregados"].as_array().unwrap().len(), 4, "{v}");
+            let v = bien(env, "cambios_sin_enviar", json!({}));
+            assert_eq!(v["cambiados"], json!([]));
+            assert_eq!(v["nuevos_sin_agregar"], json!(["suelto-mcp.txt"]));
+
+            let v = bien(env, "cambios_de_rama", json!({ "id": id, "filtro": ".cs" }));
+            let ruta = v["archivos"][0]["ruta"].clone();
+            assert_eq!(
+                (&v["total"], &v["meta_ocultos"]),
+                (&json!(1), &json!(1)),
+                "{v}"
+            );
+            let v = bien(
+                env,
+                "cambios_de_archivo",
+                json!({ "id": id, "rutas": [ruta, "/LEEME.txt"] }),
+            );
+            assert_eq!(v["archivos"].as_array().unwrap().len(), 2);
+            assert!(v["archivos"][1]["diferencias"]
+                .as_str()
+                .unwrap()
+                .contains("+línea del agente"));
+
+            bien(
+                env,
+                "enviar_a_revision",
+                json!({ "id": id, "agente": "Claude" }),
+            );
+            let t = bien(env, "ver_tarea", json!({ "id": id }));
+            assert_eq!(t["estado"], "en revisión");
+            assert!(t["checkins"][0]["descripcion"]
+                .as_str()
+                .unwrap()
+                .contains("Enviado por Claude (IA)"));
+
+            // Tiene un envío: eliminarla pide confirmar; restaurarla la deja como estaba.
+            assert!(pedir(
+                env,
+                "eliminar_tarea",
+                json!({ "ids": [id], "motivo": "Prueba" })
+            )
+            .is_err());
+            let confirmar =
+                json!({ "ids": [id], "motivo": "Prueba", "confirmar": true, "agente": "Claude" });
+            bien(env, "eliminar_tarea", confirmar);
+            env.sincronizar_b();
+            assert!(
+                db_tareas::obtener(env.db_b.conexion(), &id)
+                    .unwrap()
+                    .eliminada
+            );
+            bien(
+                env,
+                "restaurar_tarea",
+                json!({ "id": id, "agente": "Claude" }),
+            );
+            env.sincronizar_b();
+            let b = db_tareas::obtener(env.db_b.conexion(), &id).unwrap();
+            assert!(!b.eliminada && b.estado == EstadoTarea::EnRevision);
+            assert_eq!(b.rama_asociada.as_deref(), Some(rama.as_str()));
+            let comentarios = crate::comentarios::de_tarea(env.db_b.conexion(), &id).unwrap();
+            assert_eq!(comentarios.len(), 5);
+            assert!(comentarios
+                .iter()
+                .all(|c| c.ia.as_deref() == Some("Claude")));
+        });
+    }
+
+    #[test]
+    #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
     fn entorno_real_guardar_y_recuperar_cambios() {
         use crate::cm::lectura::rama_actual_workspace;
         use crate::comandos::tareas::{hacer_checkin_en, tomar_en};
@@ -9703,9 +10434,7 @@ mod tests {
 
         correr_entorno_real("guardar", |env| {
             let admin = env.admin_fila.email.clone();
-            let id = env
-                .crear_tarea(&admin, Rol::Administrador, "Guardar 1")
-                .id;
+            let id = env.crear_tarea(&admin, Rol::Administrador, "Guardar 1").id;
             let tomada = tomar_en(&env.estado_a, &id).unwrap();
             env.registrar_ramas_de(&tomada);
             let rama = tomada[0].rama_asociada.clone().unwrap();
@@ -9776,7 +10505,11 @@ mod tests {
             // Recuperados se pueden volver a guardar. Si la rama cambió uno de ellos, no se pisa.
             // (`cm` da por «sin cambios» un archivo recuperado: tiene que quedar dentro igual.)
             let g = guardar_en(&env.estado_a, &id).unwrap();
-            assert!(g.archivos.contains(&"LEEME.txt".to_string()), "{:?}", g.archivos);
+            assert!(
+                g.archivos.contains(&"LEEME.txt".to_string()),
+                "{:?}",
+                g.archivos
+            );
             assert_eq!(g.archivos.len(), sin_enviar.len());
             assert!(!ruta("nueva").exists());
             std::fs::write(ruta("LEEME.txt"), "enviado").unwrap();
@@ -9819,7 +10552,9 @@ mod tests {
             env.registrar_ramas_de(&tomada);
             let rama_a = tomada[0].rama_asociada.clone().unwrap();
             let rama = |env: &EntornoRealPrueba| {
-                rama_actual_workspace(&env.estado_a, &env.ws_ruta).unwrap().rama
+                rama_actual_workspace(&env.estado_a, &env.ws_ruta)
+                    .unwrap()
+                    .rama
             };
 
             // Con cambios, cambiar o tomar avisa con su propio código y no mueve nada.
@@ -9831,7 +10566,9 @@ mod tests {
 
             // Si un archivo es distinto en la otra rama, no se toca nada.
             std::fs::write(env.ws_ruta.join("T-104.txt"), "de A").unwrap();
-            let e = llevar_cambios_a_tarea_en(&env.estado_a, &b).unwrap_err().to_string();
+            let e = llevar_cambios_a_tarea_en(&env.estado_a, &b)
+                .unwrap_err()
+                .to_string();
             assert!(e.contains("T-104.txt") && !e.contains("LEEME"), "{e}");
             assert_eq!(rama(env), rama_a);
             assert_eq!(leer(), "mio");

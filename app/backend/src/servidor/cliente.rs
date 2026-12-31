@@ -339,9 +339,13 @@ impl ClienteServidor {
 
     /// Contenido versionado, nunca una ruta del disco. No se interpreta como
     /// JSON: las claves del código fuente no son metadatos de autenticación.
-    /// `None` si excede el límite de memoria del visor.
-    pub fn revision_bytes(&self, repo: &str, revision: i64) -> Resultado<Option<Vec<u8>>> {
-        const MAX_BYTES: u64 = 1024 * 1024;
+    /// `None` si excede `max_bytes`.
+    pub fn revision_bytes(
+        &self,
+        repo: &str,
+        revision: i64,
+        max_bytes: u64,
+    ) -> Resultado<Option<Vec<u8>>> {
         let ruta = format!("/repos/{}/revisions/{revision}/raw", codificar(repo));
         let respuesta = match self.preparar("GET", &ruta).call() {
             Ok(r) => r,
@@ -353,10 +357,10 @@ impl ClienteServidor {
         let mut bytes = Vec::new();
         respuesta
             .into_reader()
-            .take(MAX_BYTES + 1)
+            .take(max_bytes + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| Error::ServidorUnityVc("No se pudo leer el archivo".into()))?;
-        Ok((bytes.len() as u64 <= MAX_BYTES).then_some(bytes))
+        Ok((bytes.len() as u64 <= max_bytes).then_some(bytes))
     }
 
     fn preparar(&self, metodo: &str, ruta: &str) -> ureq::Request {

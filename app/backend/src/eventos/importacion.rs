@@ -33,6 +33,7 @@ pub const TABLAS: &[&str] = &[
     "configuracion_proyecto",
     "sprints",
     "tareas",
+    "comentarios_tarea",
     "ediciones_pendientes",
     "reportes_sprint",
     "commits",
@@ -42,6 +43,9 @@ pub const TABLAS: &[&str] = &[
     "notificaciones",
     "grupos_chat",
     "mensajes_chat",
+    "chat_fijados",
+    "chat_reacciones",
+    "chat_miembros",
 ];
 
 /// Claves de `configuracion_proyecto` que son de cada PC y no viajan.

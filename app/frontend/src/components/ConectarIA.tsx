@@ -63,6 +63,19 @@ export function SeccionConectarIA() {
         </button>
       </div>
       {activo && (
+        <>
+        <label className="mt-4 flex w-fit cursor-pointer items-center gap-2 text-sm text-text">
+          <input
+            type="checkbox"
+            checked={estado.solo_lectura}
+            disabled={ocupado}
+            onChange={(e) => {
+              const valor = e.target.checked;
+              void correr(() => api.soloLecturaMcp(valor), valor ? 'La IA solo puede leer' : 'La IA puede hacer cambios');
+            }}
+          />
+          Solo lectura
+        </label>
         <div className="mt-4 flex flex-wrap gap-2">
           <button className="btn-outline btn-sm" onClick={() => void copiar(comando, 'Comando copiado: pégalo en una terminal')}>
             Copiar comando para Claude Code
@@ -78,6 +91,7 @@ export function SeccionConectarIA() {
             Cambiar clave
           </button>
         </div>
+        </>
       )}
     </Seccion>
   );

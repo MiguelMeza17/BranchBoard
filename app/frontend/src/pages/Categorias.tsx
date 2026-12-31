@@ -6,6 +6,7 @@ import { tipoMeta } from '../lib/ui';
 import { tareaVisibleEnTableroPrincipal } from '../lib/permisos';
 import { PageHeader } from '../components/primitives';
 import { Icono } from '../components/Icono';
+import { conAlfa } from '../lib/tema';
 
 const CARPETAS = [...TIPOS_TAREA];
 
@@ -59,7 +60,7 @@ export function Categorias() {
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  style={{ color: activa ? color : '#475569' }}
+                  style={{ color: activa ? color : 'var(--t-apagado)' }}
                 >
                   <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
                   {activa ? <circle cx="12" cy="12" r="3" /> : <line x1="2" y1="2" x2="22" y2="22" />}
@@ -82,7 +83,7 @@ export function Categorias() {
               >
                 <div
                   className="grid h-12 w-12 place-items-center rounded-xl transition-transform group-hover:scale-105"
-                  style={{ background: `${m.color}20`, border: `1px solid ${m.color}55` }}
+                  style={{ background: conAlfa(m.color, '20'), border: `1px solid ${conAlfa(m.color, '55')}` }}
                 >
                   <Icono nombre={m.icono} className="h-6 w-6" color={m.color} />
                 </div>

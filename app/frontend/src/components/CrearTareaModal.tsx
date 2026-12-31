@@ -7,6 +7,7 @@ import { useStore } from '../store/useStore';
 import { COLORES_ALERTA } from './CrearSubtarea';
 import { Modal } from './Modal';
 import { Icono } from './Icono';
+import { conAlfa } from '../lib/tema';
 
 interface SubtareaEntry {
   uid: string;
@@ -309,7 +310,7 @@ export function CrearTareaModal({
                             title={st.titulo}
                             onClick={() => reabrirSubtarea(st.uid)}
                             className="grid h-10 w-10 shrink-0 place-items-center rounded-full border text-lg transition hover:scale-110"
-                            style={{ borderColor: `${m.color}70`, background: `${m.color}18`, color: m.color }}
+                            style={{ borderColor: conAlfa(m.color, '70'), background: conAlfa(m.color, '18'), color: m.color }}
                           >
                             <Icono nombre={m.icono} className="h-5 w-5" sinColor />
                           </button>
@@ -319,7 +320,7 @@ export function CrearTareaModal({
                         <div
                           key={st.uid}
                           className="w-full rounded-xl border p-3"
-                          style={{ borderColor: `${m.color}70`, background: `${m.color}0d` }}
+                          style={{ borderColor: conAlfa(m.color, '70'), background: conAlfa(m.color, '0d') }}
                         >
                           <div className="mb-2 flex items-center justify-between">
                             <span className="flex items-center gap-1.5 text-sm font-medium" style={{ color: m.color }}>

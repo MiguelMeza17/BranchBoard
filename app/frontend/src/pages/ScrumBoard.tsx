@@ -29,15 +29,21 @@ import { CrearTareaModal } from '../components/CrearTareaModal';
 import { Icono } from '../components/Icono';
 import { alSoltarEnPestana, columnaDeDestino, PestanasEstado, UNA_COLUMNA } from '../components/PestanasEstado';
 import { useMediaQuery } from '../lib/useMediaQuery';
+import { conAlfa } from '../lib/tema';
 
 // Columnas del tablero: "Sin asignar" no es un estado real de la tarea — es un
 // recorte puramente visual de "por hacer" (sin dueño vs ya tomada por alguien).
 type ColVisual = 'sin-asignar' | EstadoTarea;
 
 const COLUMNAS: { id: ColVisual; label: string; dot: string; bg: string; border: string; dashed?: boolean }[] = [
-  { id: 'sin-asignar', label: 'Sin asignar', dot: '#94a3b8', bg: 'bg-slate-500/5', border: 'border-slate-500/25', dashed: true },
+  { id: 'sin-asignar', label: 'Sin asignar', dot: 'var(--t-gris-claro)', bg: 'bg-slate-500/5', border: 'border-slate-500/25', dashed: true },
   { id: 'por hacer', ...estadoMeta['por hacer'] },
-  { id: 'en producción', ...estadoMeta['en producción'] },
+  {
+    id: 'en producción',
+    ...estadoMeta['en producción'],
+    bg: 'bg-[color:var(--col-prod)]',
+    border: 'border-[color:var(--col-prod-borde)]',
+  },
   { id: 'en revisión', ...estadoMeta['en revisión'] },
   { id: 'terminada', ...estadoMeta['terminada'] },
 ];
@@ -149,11 +155,22 @@ export function ScrumBoard() {
   const sprints = useStore((s) => s.sprints);
   const showToast = useStore((s) => s.showToast);
 
+  const cargarSprints = useStore((s) => s.cargarSprints);
   useEffect(() => {
     void cargarTareas();
-  }, [cargarTareas, versionDatos]);
+    void cargarSprints();
+  }, [cargarTareas, cargarSprints, versionDatos]);
 
-  const [focusId, setFocusId] = useState<string | null>(null); // navegación tipo carpeta
+  // Navegación tipo carpeta. Va en la dirección (?dentro=<id>) para que "Volver" regrese a la misma tarea.
+  const dentro = params.get('dentro');
+  const focusId = dentro && tareasAll.some((t) => t.id === dentro && !t.eliminada) ? dentro : null;
+  const setFocusId = (id: string | null, alLlegar = false) => {
+    if (id === dentro) return;
+    const nuevos = new URLSearchParams(params);
+    if (id) nuevos.set('dentro', id);
+    else nuevos.delete('dentro');
+    setParams(nuevos, alLlegar ? { replace: true, state: location.state } : undefined);
+  };
   // Llegada desde otra pantalla (ej. el ID en Lista de tareas): abre la carpeta donde está la tarea,
   // hace scroll hasta ella y la resalta un momento.
   const [resaltada, setResaltada] = useState<string | null>(null);
@@ -262,7 +279,7 @@ export function ScrumBoard() {
     if (!focusTareaId) return;
     const t = tareasAll.find((x) => x.id === focusTareaId);
     if (!t) return;
-    setFocusId(t.tarea_padre_id);
+    setFocusId(t.tarea_padre_id, true);
     setPestana(t.estado === 'por hacer' && !t.asignado_a ? 'sin-asignar' : t.estado);
     setResaltada(focusTareaId);
     const scroll = setTimeout(
@@ -557,7 +574,7 @@ export function ScrumBoard() {
                       key={tipo}
                       onClick={() => abrirTipoEspecifico(tareaEnFoco.id, tipo)}
                       className="chip border transition hover:brightness-125"
-                      style={{ color: m.color, borderColor: `${m.color}55`, background: `${m.color}18` }}
+                      style={{ color: m.color, borderColor: conAlfa(m.color, '55'), background: conAlfa(m.color, '18') }}
                       title={`Ir a la subtarea de ${tipo}`}
                     >
                       <Icono nombre={m.icono} className="h-3.5 w-3.5" sinColor />
@@ -572,7 +589,7 @@ export function ScrumBoard() {
                 className="btn-outline btn-sm"
                 onClick={() => setFocusId(esRaiz(tareaEnFoco) ? null : tareaEnFoco.tarea_padre_id)}
               >
-                ← Volver
+                {esRaiz(tareaEnFoco) ? '← Todas las tareas' : '← Tarea padre'}
               </button>
             </div>
           }
@@ -631,7 +648,7 @@ export function ScrumBoard() {
               }`}
               value={sprintActual ? sprintActual.id : ''}
               onChange={(e) => {
-                setFocusId(null);
+                params.delete('dentro');
                 if (e.target.value) params.set('sprint', e.target.value);
                 else params.delete('sprint');
                 setParams(params);
@@ -709,7 +726,7 @@ export function ScrumBoard() {
                     strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    style={{ color: activa ? col.dot : '#475569' }}
+                    style={{ color: activa ? col.dot : 'var(--t-apagado)' }}
                   >
                     <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
                     {activa ? <circle cx="12" cy="12" r="3" /> : <line x1="2" y1="2" x2="22" y2="22" />}
@@ -802,11 +819,11 @@ export function ScrumBoard() {
         tarea={salto ? tareasAll.find((t) => t.id === salto.id) ?? null : null}
         to={salto?.to ?? null}
         onClose={() => setSalto(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!salto) return;
           const t = tareasAll.find((x) => x.id === salto.id);
-          if (t && t.estado === 'por hacer' && !t.asignado_a) tomarTarea(salto.id, user.email);
           setSalto(null);
+          if (t && t.estado === 'por hacer' && !t.asignado_a && !(await tomarTarea(salto.id, user.email))) return;
           avanzarA(salto.id, salto.to);
         }}
       />
@@ -843,8 +860,9 @@ export function ScrumBoard() {
         onClose={() => { setMostrarTomarModal(false); setTomarId(null); }}
         onConfirm={() => {
           if (tomarId) {
-            tomarTarea(tomarId, user.email);
-            showToast('Rama creada y tu carpeta ya está en ella — ¡listo para trabajar!');
+            void tomarTarea(tomarId, user.email).then((ok) => {
+              if (ok) showToast('Rama creada y tu carpeta ya está en ella — ¡listo para trabajar!');
+            });
           }
           setMostrarTomarModal(false);
           setTomarId(null);

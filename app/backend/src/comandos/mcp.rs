@@ -19,7 +19,11 @@ fn carpeta(app: &AppHandle) -> Resultado<std::path::PathBuf> {
 fn encender(app: &AppHandle) -> Resultado<()> {
     let handle = app.clone();
     let responder: Responder = Arc::new(move |mensaje| {
-        let r = protocolo::responder(&handle.state::<AppState>(), mensaje);
+        let r = protocolo::responder_en(
+            &handle.state::<AppState>(),
+            mensaje,
+            handle.state::<Mcp>().solo_lectura(),
+        );
         if r.cambio {
             let _ = handle.emit(mcp::EVENTO_CAMBIO, ());
         }
@@ -48,6 +52,12 @@ pub fn activar_mcp(app: AppHandle, mcp: State<'_, Mcp>, activo: bool) -> Resulta
     } else {
         mcp.apagar(&carpeta(&app)?)?;
     }
+    mcp.estado(&LlaveroSistema)
+}
+
+#[tauri::command(async)]
+pub fn solo_lectura_mcp(app: AppHandle, mcp: State<'_, Mcp>, valor: bool) -> Resultado<EstadoMcp> {
+    mcp.fijar_solo_lectura(&carpeta(&app)?, valor)?;
     mcp.estado(&LlaveroSistema)
 }
 

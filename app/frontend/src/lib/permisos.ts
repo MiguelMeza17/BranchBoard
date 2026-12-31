@@ -7,6 +7,7 @@ export const esLiderOAdmin = (rol: Rol) => rol === 'Administrador' || rol === 'L
 
 export const puedeEliminarProyecto = (rol: Rol) => rol === 'Administrador';
 export const puedeRestaurarBackup = (rol: Rol) => rol === 'Administrador';
+export const puedeReportarBd = (rol: Rol) => rol === 'Líder' || rol === 'Desarrollador';
 // Roles a los que `actor` puede cambiar a `objetivo` (vacío = no puede cambiarlo). El Administrador
 // da cualquier rol, también Administrador (puede haber varios, #241); el servidor no deja degradar ni
 // quitar al último. El Líder solo mueve entre Desarrollador, Tester y Colaborador externo.
@@ -39,7 +40,14 @@ export function motivoNoEliminarTarea(actor: Usuario, tarea: Tarea, tareas: Tare
   }
   return undefined;
 }
-export const puedeEliminarDefinitivo = (rol: Rol) => esLiderOAdmin(rol);
+/** Líder y Administrador, cualquiera; los demás, lo que crearon si no arrastra nada de otra persona (#333). */
+export function puedeEliminarDefinitivo(actor: Usuario, tarea: Tarea, tareas: Tarea[]): boolean {
+  if (esLiderOAdmin(actor.rol)) return true;
+  return (
+    tarea.creado_por === actor.email &&
+    tareas.filter((t) => t.eliminada && t.tarea_padre_id === tarea.id).every((t) => puedeEliminarDefinitivo(actor, t, tareas))
+  );
+}
 export function motivoNoDescartarPendientes(actor: Usuario, tarea: Tarea, tareas: Tarea[], ramaWorkspace: string | null): string | undefined {
   if (tarea.eliminada || tarea.estado === 'terminada') return 'La tarea no está activa';
   const duena = !tarea.rama_asociada && tarea.tipo === 'Sin definir' ? tareas.find(t => t.id === tarea.tarea_padre_id) : tarea;

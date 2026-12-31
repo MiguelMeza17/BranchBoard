@@ -5,7 +5,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 50% 38%, #1a1f2b 0%, #0e1016 70%);
+  background: var(--fondo-entrada);
   opacity: 1;
   transition: opacity 450ms ease;
 }
@@ -32,7 +32,7 @@
   animation: splash-draw 500ms ease-out forwards;
 }
 .splash-path--trunk {
-  stroke: #3a4252;
+  stroke: rgb(var(--c-border-strong));
   /* La cabeza del tronco sube al ritmo de las ramas: llega al nodo del medio (43% del tronco) justo
      cuando llega la rama de abajo, y al de arriba justo cuando llega la de arriba. */
   animation-name: splash-trunk;

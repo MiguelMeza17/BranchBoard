@@ -9,6 +9,9 @@ import '@fontsource/inter/700.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import './index.css';
+import { seguirSistema } from './lib/tema';
+
+seguirSistema();
 
 // La ventana tiene el pellizco activado (zoomHotkeysEnabled en tauri.conf.json): sin eso WebView2 no
 // le pasa el gesto del touchpad a la página y Branches no puede acercar ni alejar. En el resto de la

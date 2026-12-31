@@ -1,6 +1,7 @@
 import { Line } from 'react-chartjs-2';
-import type { Chart, ScriptableContext } from 'chart.js';
-import '../lib/charts';
+import type { Chart, ChartData, ChartOptions, ScriptableContext } from 'chart.js';
+import { enLienzo } from '../lib/charts';
+import { useTema } from '../lib/tema';
 import { ESTADOS, type Sprint, type Tarea } from '../types';
 import { estadoMeta } from '../lib/ui';
 import { IconoEnLinea } from './Icono';
@@ -22,10 +23,10 @@ const degradado = (rgb: string, alfa: number) => (ctx: ScriptableContext<'line'>
 };
 
 const tooltip = {
-  backgroundColor: '#1b1f2a',
-  borderColor: '#2b313f',
+  backgroundColor: 'var(--t-flotante)',
+  borderColor: 'rgb(var(--c-border))',
   borderWidth: 1,
-  titleColor: '#e6e9ef',
+  titleColor: 'rgb(var(--c-text))',
   bodyColor: TINTA,
   padding: 10,
   cornerRadius: 8,
@@ -48,15 +49,15 @@ const etiquetaFin = (texto: string | null) => ({
     ctx.font = '600 12px Inter, sans-serif';
     const ancho = ctx.measureText(texto).width + 14;
     const x = punto.x + 8 - ancho;
-    const y = punto.y - 34;
+    const y = punto.y + 12; // debajo: el 0 está arriba del todo
     // Con fondo: la recta pasa por detrás y no tapa la fecha.
-    ctx.fillStyle = '#1b1f2a';
+    ctx.fillStyle = enLienzo('var(--t-flotante)');
     ctx.strokeStyle = 'rgba(34,197,94,0.5)';
     ctx.beginPath();
     ctx.roundRect(x, y, ancho, 22, 6);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#86efac';
+    ctx.fillStyle = enLienzo('var(--t-verde-claro)');
     ctx.textBaseline = 'middle';
     ctx.fillText(texto, x + 7, y + 11.5);
     ctx.restore();
@@ -110,6 +111,8 @@ function PorEstado({ tareas }: { tareas: Tarea[] }) {
 
 /** Avance de un backlog, o de todo el proyecto (`general`). */
 export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; tareas: Tarea[]; general?: boolean }) {
+  // Vuelve a pintar el lienzo al cambiar de modo.
+  useTema((s) => s.tema);
   const hoy = new Date().toISOString().slice(0, 10);
   const primera = tareas.reduce((min, t) => (t.fecha_creacion < min ? t.fecha_creacion : min), backlog.fecha_inicio);
   const diasTranscurridos = listarDias(primera, hoy < primera ? primera : hoy).length;
@@ -183,7 +186,10 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
         callback: (v: string | number) => (Number.isInteger(v) ? etiqueta(Number(v)) : ''),
       },
     },
+    // Al revés: 0 restantes es el tope. Cada tarea nueva baja la línea y cada terminada la sube.
     y: {
+      reverse: true,
+      grace: '10%',
       beginAtZero: true,
       border: { display: false },
       grid: { color: REJILLA },
@@ -193,7 +199,7 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
   const tituloTooltip = (items: { parsed: { x: number | null } }[]) => etiqueta(Math.round(items[0].parsed.x ?? 0));
   const puntos = (ys: number[]) => ys.map((y, x) => ({ x, y }));
 
-  // Proyección: al ritmo actual, las restantes bajan hasta 0.
+  // Proyección: al ritmo actual, la línea sube hasta 0 restantes.
   const xFin = diasFaltan !== null && diasFaltan > 0 ? idxHoy + diasFaltan : idxHoy;
   const hayProyeccion = xFin > idxHoy;
 
@@ -234,19 +240,19 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
       <div style={{ height: 320 }}>
         <Line
           key={backlog.id}
-          data={{
+          data={enLienzo<ChartData<'line', { x: number; y: number }[]>>({
             datasets: [
               {
                 label: 'Restantes',
                 data: puntos(restantesSerie),
                 borderColor: VERDE,
                 backgroundColor: degradado('34,197,94', 0.22),
-                fill: 'origin',
+                fill: 'start',
                 borderWidth: 2.5,
                 stepped: 'before',
                 pointRadius: (c: ScriptableContext<'line'>) => (c.dataIndex === idxHoy ? 5 : 0),
                 pointBackgroundColor: VERDE,
-                pointBorderColor: '#151922',
+                pointBorderColor: 'rgb(var(--c-surface))',
                 pointBorderWidth: 2,
                 pointHoverRadius: 4,
                 pointHoverBackgroundColor: VERDE,
@@ -264,7 +270,7 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
                       borderDash: [6, 5],
                       borderWidth: 2,
                       pointRadius: [0, 5],
-                      pointBackgroundColor: '#151922',
+                      pointBackgroundColor: 'rgb(var(--c-surface))',
                       pointBorderColor: VERDE,
                       pointBorderWidth: 2,
                       pointHoverRadius: 0,
@@ -273,12 +279,12 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
                   ]
                 : []),
             ],
-          }}
+          })}
           plugins={[
             lineaHoy(hayProyeccion ? idxHoy : null),
             etiquetaFin(hayProyeccion && fechaEstimada && diasFaltan !== MAX_PROYECCION_DIAS ? `Fin estimado: ${fechaLarga(fechaEstimada)}` : null),
           ]}
-          options={{
+          options={enLienzo<ChartOptions<'line'>>({
             maintainAspectRatio: false,
             parsing: false,
             layout: { padding: { top: 20, right: 12 } },
@@ -293,7 +299,7 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
               },
             },
             scales: ejes(xFin),
-          }}
+          })}
         />
       </div>
 

@@ -3,6 +3,7 @@
 
 use tauri::State;
 
+use crate::comentarios::{self, Comentario};
 use crate::db::commits::{CambioPrestado, Commit};
 use crate::db::ediciones::EdicionPendiente;
 use crate::db::tareas::Tarea;
@@ -96,6 +97,23 @@ pub fn editar_tarea(
 pub fn editar_tarea_en(estado: &AppState, id: &str, campos: &CambiosTarea) -> Resultado<Tarea> {
     con_ops(estado, "editar_tarea", |c, autor| {
         tareas::editar(c, autor, id, campos, &ahora_iso())
+    })
+}
+
+/// `mover_tarea(id, padre_id)`: mete una tarea que ya existe dentro de otra (#330).
+#[tauri::command]
+pub fn mover_tarea(
+    estado: State<'_, AppState>,
+    id: String,
+    padre_id: String,
+) -> Resultado<Vec<Tarea>> {
+    mover_tarea_en(&estado, &id, &padre_id)
+}
+
+/// Lo mismo que [`mover_tarea`], sin el envoltorio de Tauri.
+pub fn mover_tarea_en(estado: &AppState, id: &str, padre_id: &str) -> Resultado<Vec<Tarea>> {
+    con_ops(estado, "mover_tarea", |c, autor| {
+        tareas::mover(c, autor, id, padre_id, &ahora_iso())
     })
 }
 
@@ -256,18 +274,22 @@ pub async fn cambiar_estado(
     id: String,
     nuevo_estado: EstadoTarea,
 ) -> Resultado<ResultadoCambioEstado> {
-    // Lo guardado para después no está en la rama: se avisa antes de mandarla a revisión. Si no se puede
-    // consultar (sin Unity VC o sin conexión), no se frena.
     if nuevo_estado == EstadoTarea::EnRevision {
-        let n = crate::guardados::cuantos(&estado, &id).unwrap_or(0);
-        if n > 0 {
-            return Err(Error::Validacion(format!(
-                "{} tiene cambios guardados sin enviar. Recupéralos y envíalos, o descártalos, antes de mandarla a revisión",
-                id.trim()
-            )));
-        }
+        exigir_sin_guardados(&estado, &id)?;
     }
     cambiar_estado_en(&estado, &id, nuevo_estado)
+}
+
+/// Lo guardado para después no está en la rama: se avisa antes de mandarla a revisión. Si no se puede
+/// consultar (sin Unity VC o sin conexión), no se frena.
+pub fn exigir_sin_guardados(estado: &AppState, id: &str) -> Resultado<()> {
+    if crate::guardados::cuantos(estado, id).unwrap_or(0) > 0 {
+        return Err(Error::Validacion(format!(
+            "{} tiene cambios guardados sin enviar. Recupéralos y envíalos, o descártalos, antes de mandarla a revisión",
+            id.trim()
+        )));
+    }
+    Ok(())
 }
 
 /// Lo mismo que [`cambiar_estado`], sin el envoltorio de Tauri (para pruebas en
@@ -301,7 +323,22 @@ pub fn borrar_progreso_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> 
         rol: yo.rol,
     };
 
-    let ramas_a_revertir = estado.con_db(|db| tareas::ramas_de_subarbol(db.conexion(), id))?;
+    let ramas_a_revertir = estado.con_db(|db| tareas::ramas_por_revertir(db.conexion(), id))?;
+    // Revertir descarta lo que haya sin enviar en la carpeta: solo si es de una de estas ramas.
+    let pendientes = ramas::cambios_pendientes(estado, &workspace)?;
+    if !pendientes.is_empty() {
+        let actual = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?.rama;
+        if !ramas_a_revertir
+            .iter()
+            .any(|r| r.eq_ignore_ascii_case(&actual))
+        {
+            return Err(Error::Validacion(format!(
+                "Tienes {} cambio(s) sin enviar en {actual}. Envíalos o descártalos antes de borrar el progreso de {}",
+                pendientes.len(),
+                id.trim()
+            )));
+        }
+    }
     let repo_cm = format!("{}@{}@unity", repo.repo, repo.org);
     for rama in &ramas_a_revertir {
         ramas::revertir_rama_a_base(
@@ -539,6 +576,50 @@ pub fn eliminar_tarea_en(
     Ok(afectadas)
 }
 
+/// `restaurar_tarea(id)`: saca de la Papelera una tarea y lo que se eliminó junto con ella.
+#[tauri::command]
+pub async fn restaurar_tarea(estado: State<'_, AppState>, id: String) -> Resultado<Vec<Tarea>> {
+    restaurar_tarea_en(&estado, &id)
+}
+
+pub fn restaurar_tarea_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> {
+    con_ops(estado, "restaurar_tarea", |c, autor| {
+        tareas::restaurar(c, autor, id, &ahora_iso())
+    })
+}
+
+#[tauri::command]
+pub async fn comentar_tarea(
+    estado: State<'_, AppState>,
+    id: String,
+    texto: String,
+) -> Resultado<Comentario> {
+    comentar_en(&estado, &id, &texto, None)
+}
+
+/// `ia`: nombre de la IA que lo escribe por MCP a nombre de la persona.
+pub fn comentar_en(
+    estado: &AppState,
+    id: &str,
+    texto: &str,
+    ia: Option<&str>,
+) -> Resultado<Comentario> {
+    con_ops(estado, "comentar_tarea", |c, autor| {
+        comentarios::comentar(c, autor.email, id, texto, ia, &ahora_iso())
+    })
+}
+
+#[tauri::command]
+pub fn listar_comentarios(estado: State<'_, AppState>, id: String) -> Resultado<Vec<Comentario>> {
+    listar_comentarios_en(&estado, &id)
+}
+
+pub fn listar_comentarios_en(estado: &AppState, id: &str) -> Resultado<Vec<Comentario>> {
+    con_ops(estado, "listar_comentarios", |c, _| {
+        comentarios::de_tarea(c, id)
+    })
+}
+
 /// `eliminar_definitivamente(id)`: borra de SQLite una tarea en Papelera y sus
 /// subtareas en Papelera, e intenta purgar sus ramas en Unity VC de hojas a raíz (#103).
 #[tauri::command]
@@ -548,13 +629,28 @@ pub async fn eliminar_definitivamente(estado: State<'_, AppState>, id: String) -
 
 /// Versión sin envoltorio Tauri de [`eliminar_definitivamente`] (para pruebas reales).
 pub fn eliminar_definitivamente_en(estado: &AppState, id: &str) -> Resultado<Purga> {
-    let yo = estado.exigir_permiso("eliminar_definitivamente")?;
-    let autor = AutorTarea {
-        email: &yo.email,
-        rol: yo.rol,
-    };
-    let purgadas = estado
-        .con_db(|db| tareas::eliminar_definitivamente(db.conexion(), &autor, id, &ahora_iso()))?;
+    let purgadas = con_ops(estado, "eliminar_definitivamente", |c, autor| {
+        tareas::eliminar_definitivamente(c, autor, id, &ahora_iso())
+    })?;
+    Ok(purgar_ramas(estado, purgadas))
+}
+
+/// "Eliminar todo" de la Papelera (#333): cada quien borra lo que puede; lo demás se queda.
+#[tauri::command]
+pub async fn vaciar_papelera(estado: State<'_, AppState>) -> Resultado<Purga> {
+    vaciar_papelera_en(&estado)
+}
+
+/// Versión sin envoltorio Tauri de [`vaciar_papelera`].
+pub fn vaciar_papelera_en(estado: &AppState) -> Resultado<Purga> {
+    let purgadas = con_ops(estado, "vaciar_papelera", |c, autor| {
+        tareas::vaciar_papelera(c, autor, &ahora_iso())
+    })?;
+    Ok(purgar_ramas(estado, purgadas))
+}
+
+/// Borra las ramas de lo ya purgado, de hojas a raíz.
+fn purgar_ramas(estado: &AppState, purgadas: Vec<Tarea>) -> Purga {
     let mut ramas_sin_borrar = Vec::new();
     if let Ok(repo) = estado.repo_abierto() {
         let repo_cm = format!("{}@{}@unity", repo.repo, repo.org);
@@ -569,10 +665,10 @@ pub fn eliminar_definitivamente_en(estado: &AppState, id: &str) -> Resultado<Pur
             }
         }
     }
-    Ok(Purga {
+    Purga {
         tareas: purgadas,
         ramas_sin_borrar,
-    })
+    }
 }
 
 /// Lista los cambios sin check-in del workspace (`cm status`) indicando si el workspace

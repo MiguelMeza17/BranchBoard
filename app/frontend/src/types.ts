@@ -151,6 +151,16 @@ export interface CambiosDirectos {
 
 // Un checkin sobre la rama de una tarea genera un commit — una rama acumula
 // varios a lo largo del tiempo (ver documentacion/BACKEND.md, "Mover cambios").
+/** Comentario de una tarea; `ia` es la IA que lo escribió por MCP a nombre de `autor`. */
+export interface Comentario {
+  id: string;
+  tarea_id: string;
+  autor: string;
+  texto: string;
+  fecha: string;
+  ia: string | null;
+}
+
 export interface Commit {
   id: string;
   tarea_id: string;
@@ -252,6 +262,23 @@ export interface Mensaje {
   fecha: string; // ISO
   /** Quiénes ya lo leyeron (en el grupo cada persona lo lee por su cuenta). */
   leidoPor: string[];
+  /** Correos de las personas mencionadas con @. */
+  menciones?: string[];
+  /** Mensaje de la misma conversación al que responde. */
+  responde_a?: string | null;
+}
+
+// Mensaje fijado en su conversación (lo ven todos los que están en ella).
+export interface FijadoChat {
+  mensaje_id: string;
+  por: string;
+  fecha: string;
+}
+
+export interface ReaccionChat {
+  mensaje_id: string;
+  usuario: string;
+  emoji: string;
 }
 
 // Documento del proyecto (apartado con el nombre del proyecto, encima de Tareas).

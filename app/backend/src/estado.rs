@@ -88,7 +88,9 @@ impl AppState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
-            .ok_or_else(|| Error::Validacion("El proyecto abierto no tiene carpeta en este equipo".into()))
+            .ok_or_else(|| {
+                Error::Validacion("El proyecto abierto no tiene carpeta en este equipo".into())
+            })
     }
 
     /// Repositorio (`Proyecto/Repo` y `org`) de Unity VC Cloud del proyecto abierto.
@@ -118,6 +120,27 @@ impl AppState {
             Some(db) => f(db),
             None => Err(Error::Validacion("No hay ningún proyecto abierto".into())),
         }
+    }
+
+    /// Cierra la base, corre `f` con su carpeta y la vuelve a abrir, falle o no `f`. Nadie más la usa
+    /// mientras tanto, y el workspace y el repositorio abiertos no cambian.
+    pub fn con_db_cerrada<T>(
+        &self,
+        revisar: impl FnOnce(&Db) -> Resultado<()>,
+        f: impl FnOnce(&std::path::Path) -> Resultado<T>,
+    ) -> Resultado<T> {
+        let mut guarda = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        let db = guarda
+            .as_ref()
+            .ok_or_else(|| Error::Validacion("No hay ningún proyecto abierto".into()))?;
+        revisar(db)?;
+        let carpeta = db.carpeta().map(|c| c.to_path_buf()).ok_or_else(|| {
+            Error::Validacion("El proyecto abierto no tiene carpeta de datos".into())
+        })?;
+        *guarda = None;
+        let resultado = f(&carpeta);
+        *guarda = Some(Db::abrir(&carpeta)?);
+        resultado
     }
 
     pub fn hay_operacion_en_curso(&self) -> bool {

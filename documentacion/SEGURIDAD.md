@@ -222,7 +222,7 @@ Enumerado a partir de todo lo ya documentado en [BACKEND.md](./BACKEND.md) — n
 
 **Dialog** (selector nativo de archivos/carpetas): para elegir dónde clonar el proyecto y para elegir el archivo al subir una subtarea simple/adjunto — el usuario elige explícitamente, la app no navega el filesystem por su cuenta más allá de eso.
 
-**Notificaciones nativas del SO**: capability de `notification`, condicionada a que se confirme implementar el aviso de escritorio (ver pendiente en [Notificaciones de BACKEND.md](./BACKEND.md#notificaciones)).
+**Notificaciones nativas del SO** (resuelto en #334): las muestra el backend, sin capability nueva para la webview. El enlace `branchboard://` que abre el clic solo navega a pantallas conocidas (`avisos::destino_valido`). Lo anterior: capability de `notification`, condicionada a que se confirme implementar el aviso de escritorio (ver pendiente en [Notificaciones de BACKEND.md](./BACKEND.md#notificaciones)).
 
 **Actualizaciones de la app (nuevo, 2026-11-09)**: el plugin `updater` está activo, pero solo lo usa el backend en Rust (la webview no recibe ningún permiso de red). Solo consulta la dirección fija de las Releases del repositorio en GitHub y solo instala lo que venga **firmado** con la llave de actualizaciones. Ver [Actualizaciones de la app en BACKEND.md](./BACKEND.md#actualizaciones-de-la-app).
 
@@ -237,7 +237,7 @@ El [servidor MCP](./BACKEND.md#servidor-mcp-315) es la única puerta que la app 
 - **Solo local**: escucha en `127.0.0.1`, nunca en la red. Apagado por defecto.
 - **Clave**: 43 caracteres al azar, guardada en el llavero del sistema. Sin ella responde `401` y no da ningún dato. "Cambiar clave" deja fuera a las IA conectadas antes.
 - **Páginas web**: todo pedido con `Origin`, o con un `Host` que no sea el local, se rechaza con `403`, para que una página abierta en el navegador no pueda usarlo.
-- **Permisos**: los del usuario de la app, revisados en cada herramienta. No existen herramientas destructivas ni de aprobación. `crear_subtarea_con_cambios` cambia de rama la carpeta del proyecto, pero se lleva los cambios sin enviar; no los envía ni los descarta.
+- **Permisos**: los del usuario de la app, revisados en cada herramienta. No existen herramientas para borrar definitivamente, descartar cambios, aprobar ni autorizar. `eliminar_tarea` solo llega a la Papelera y se deshace con `restaurar_tarea`; `enviar_cambios` se niega si en la carpeta hay cambios que la IA no nombró. En "Solo lectura" no se puede cambiar nada.
 - **Datos que salen**: la IA conectada recibe títulos, detalles, check-ins y diferencias de archivos, y los procesa su proveedor. Los correos del equipo no se envían en los campos de personas: van los nombres.
 - **Límite conocido**: un programa que ya corre con la cuenta de Windows de la persona puede leer su llavero; la clave no protege de eso.
 

@@ -105,6 +105,8 @@ insert into _o values ('b_borra_evento', pg_temp.intentar($q$delete from public.
 insert into _o values ('b_ve_eventos_de_p', (select count(*)::text from public.eventos where proyecto_id = (select valor::uuid from _o where clave = 'p')));
 -- Eventos según el rol (#247): B es Desarrollador.
 insert into _o values ('b_publica_aprobar_tarea', pg_temp.publicar('ev-b-apr', 'aprobar_tarea'));
+insert into _o values ('b_publica_restaurar_tarea', pg_temp.publicar('ev-b-res', 'restaurar_tarea'));
+insert into _o values ('b_publica_comentar_tarea', pg_temp.publicar('ev-b-com', 'comentar_tarea'));
 insert into _o values ('b_publica_cerrar_sprint', pg_temp.publicar('ev-b-cs', 'cerrar_sprint'));
 insert into _o values ('b_publica_cambiar_rol', pg_temp.publicar('ev-b-rol', 'cambiar_rol'));
 insert into _o values ('b_publica_editar_tarea', pg_temp.publicar('ev-b-ed', 'editar_tarea'));
@@ -131,6 +133,7 @@ insert into _o values ('l_cambia_b_a_tester', pg_temp.intentar(format(
     $q$select public.cambiar_rol(%L, 'b0000000-0000-4000-8000-000000000002', 'Tester')$q$, (select valor from _o where clave = 'p'))));
 -- Eventos según el rol (#247): L es Líder.
 insert into _o values ('l_publica_aprobar_tarea', pg_temp.publicar('ev-l-apr', 'aprobar_tarea'));
+insert into _o values ('l_publica_restaurar_tarea', pg_temp.publicar('ev-l-res', 'restaurar_tarea'));
 insert into _o values ('l_publica_crear_sprint', pg_temp.publicar('ev-l-sp', 'crear_sprint'));
 insert into _o values ('l_publica_eliminar_documento', pg_temp.publicar('ev-l-doc', 'eliminar_documento'));
 insert into _o values ('l_publica_cerrar_sprint', pg_temp.publicar('ev-l-cs', 'cerrar_sprint'));
@@ -216,11 +219,14 @@ insert into _r (linea) select is(pg_temp.o('a_se_degrada_con_otro_admin'), 'ok',
 insert into _r (linea) select is(pg_temp.o('l_se_quita_siendo_ultima_admin'), 'P0001', 'la nueva última Administradora tampoco se puede quitar');
 -- Eventos según el rol (#247)
 insert into _r (linea) select is(
-    (select count(*)::int from privado.permisos_evento), 26,
-    'la tabla de permisos tiene los 25 tipos de la decisión de #247 más importar_proyecto (#245)');
+    (select count(*)::int from privado.permisos_evento), 27,
+    'la tabla de permisos tiene los 25 tipos de la decisión de #247 más importar_proyecto (#245) y restaurar_tarea');
 insert into _r (linea) select is(pg_temp.o('b_lee_permisos_evento'), '42501', 'nadie con sesión lee la tabla de permisos');
 insert into _r (linea) select is(pg_temp.o('c_puede_publicar_aprobar_en_p'), 'false', 'quien no es miembro no tiene rol para un tipo restringido (false, no null)');
 insert into _r (linea) select is(pg_temp.o('b_publica_aprobar_tarea'), '42501', 'un Desarrollador no puede insertar un evento de aprobación');
+insert into _r (linea) select is(pg_temp.o('b_publica_restaurar_tarea'), '42501', 'un Desarrollador no saca tareas de la Papelera');
+insert into _r (linea) select is(pg_temp.o('b_publica_comentar_tarea'), 'ok', 'cualquier miembro comenta una tarea');
+insert into _r (linea) select is(pg_temp.o('l_publica_restaurar_tarea'), 'ok', 'el Líder saca tareas de la Papelera');
 insert into _r (linea) select is(pg_temp.o('b_publica_cerrar_sprint'), '42501', 'un Desarrollador no cierra sprints');
 insert into _r (linea) select is(pg_temp.o('b_publica_cambiar_rol'), '42501', 'un Desarrollador no inserta cambiar_rol');
 insert into _r (linea) select is(pg_temp.o('b_publica_editar_tarea'), 'ok', 'un tipo que no está en la tabla lo inserta cualquier miembro');

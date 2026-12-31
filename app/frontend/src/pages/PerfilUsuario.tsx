@@ -22,7 +22,7 @@ function nivelActividad(email: string, fechaISO: string): number {
   return 4;
 }
 
-const NIVEL_COLOR = ['#1e2530', '#1e3a2a', '#1f6b3f', '#22a35a', '#4ade80'];
+const NIVEL_COLOR = ['0', '1', '2', '3', '4'].map((n) => `var(--t-nivel-${n})`);
 
 function toISO(d: Date) {
   return d.toISOString().slice(0, 10);
@@ -114,11 +114,6 @@ export function PerfilUsuario() {
         icon="buscar"
         title="Usuario no encontrado"
         desc={`No hay ningún miembro del equipo con el correo ${email}.`}
-        action={
-          <button className="btn-outline btn-sm" onClick={() => navigate(-1)}>
-            ← Volver
-          </button>
-        }
       />
     );
   }
@@ -128,11 +123,6 @@ export function PerfilUsuario() {
       <PageHeader
         title="Perfil de usuario"
         desc="Información básica visible para todo el equipo — tareas asignadas y actividad reciente."
-        actions={
-          <button className="btn-ghost btn-sm" onClick={() => navigate(-1)}>
-            ← Volver
-          </button>
-        }
       />
 
       <div className="space-y-6">

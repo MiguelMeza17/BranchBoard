@@ -36,15 +36,18 @@
   ::selection {
     background: rgba(99, 102, 241, 0.35);
   }
-  /* Tema oscuro también para los controles nativos del navegador (flechas, etc.). */
+  /* El modo también para los controles nativos del navegador (flechas, etc.). */
   html {
     color-scheme: dark;
+  }
+  html[data-tema='claro'] {
+    color-scheme: light;
   }
   /* Listas desplegables (select): la lista de opciones con el mismo estilo oscuro que los menús de la app.
      Respaldo: colores en las opciones (navegadores sin select personalizable). */
   option {
-    background-color: #1d212c;
-    color: #e6e9ef;
+    background-color: rgb(var(--c-surface-2));
+    color: rgb(var(--c-text));
   }
   @supports (appearance: base-select) {
     select,
@@ -62,7 +65,7 @@
       width: 14px;
       height: 14px;
       margin-left: auto;
-      background: #9aa2b1;
+      background: rgb(var(--c-muted));
       mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 8l4.5 4.5L14.5 8'/%3E%3C/svg%3E")
         center / contain no-repeat;
       transition: rotate 0.15s;
@@ -73,9 +76,9 @@
     ::picker(select) {
       margin-top: 4px;
       padding: 4px;
-      border: 1px solid #2b313f;
+      border: 1px solid rgb(var(--c-border));
       border-radius: 0.75rem;
-      background: #1d212c;
+      background: rgb(var(--c-surface-2));
       box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.6);
     }
     option {
@@ -90,12 +93,12 @@
     }
     option:hover,
     option:focus-visible {
-      background: #262b38;
+      background: rgb(var(--c-surface-3));
       outline: none;
     }
     option:checked {
       background: rgba(99, 102, 241, 0.18);
-      color: #fff;
+      color: rgb(var(--c-text));
     }
     optgroup {
       padding-top: 0.25rem;
@@ -103,7 +106,7 @@
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: #6b7385;
+      color: rgb(var(--c-faint));
     }
     optgroup option {
       text-transform: none;
@@ -117,7 +120,7 @@
   @supports not selector(::-webkit-scrollbar) {
     * {
       scrollbar-width: thin;
-      scrollbar-color: #2b313f transparent;
+      scrollbar-color: rgb(var(--c-border)) transparent;
     }
   }
   *::-webkit-scrollbar {
@@ -125,13 +128,13 @@
     height: 10px;
   }
   *::-webkit-scrollbar-thumb {
-    background: #2b313f;
+    background: rgb(var(--c-border));
     border-radius: 8px;
     border: 2px solid transparent;
     background-clip: padding-box;
   }
   *::-webkit-scrollbar-thumb:hover {
-    background: #3a4252;
+    background: rgb(var(--c-border-strong));
     background-clip: padding-box;
   }
 }
@@ -199,16 +202,16 @@
   width: 32px;
   height: 32px;
   padding: 0;
-  border: 1px solid #2b313f; /* border */
+  border: 1px solid rgb(var(--c-border)); /* border */
   border-radius: 8px;
-  background: #1d212c; /* surface-2 */
-  color: #9aa2b1; /* muted */
+  background: rgb(var(--c-surface-2)); /* surface-2 */
+  color: rgb(var(--c-muted)); /* muted */
   transition: border-color 150ms, color 150ms, background-color 150ms;
 }
 .react-flow .react-flow__controls-button:hover {
-  background: #252a37; /* surface-3 */
-  border-color: #3a4252; /* border-strong */
-  color: #e7e9ee; /* text */
+  background: rgb(var(--c-surface-3)); /* surface-3 */
+  border-color: rgb(var(--c-border-strong)); /* border-strong */
+  color: rgb(var(--c-text)); /* text */
 }
 .react-flow .react-flow__controls-button svg {
   width: 12px;
@@ -220,10 +223,10 @@
 @keyframes resaltar-rama {
   0%,
   45% {
-    box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.9), 0 0 22px 6px rgba(255, 255, 255, 0.4);
+    box-shadow: 0 0 0 4px rgb(var(--c-brillo) / 0.9), 0 0 22px 6px rgb(var(--c-brillo) / 0.4);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0);
+    box-shadow: 0 0 0 0 rgb(var(--c-brillo) / 0);
   }
 }
 .react-flow .react-flow__node.resaltado {
@@ -249,10 +252,10 @@
 @keyframes brillo-cabeza {
   0%,
   100% {
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55), 0 0 10px 2px rgba(255, 255, 255, 0.25);
+    box-shadow: 0 0 0 2px rgb(var(--c-brillo) / 0.55), 0 0 10px 2px rgb(var(--c-brillo) / 0.25);
   }
   50% {
-    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.95), 0 0 22px 6px rgba(255, 255, 255, 0.45);
+    box-shadow: 0 0 0 3px rgb(var(--c-brillo) / 0.95), 0 0 22px 6px rgb(var(--c-brillo) / 0.45);
   }
 }
 .react-flow .react-flow__node.cabeza-dev {
@@ -296,13 +299,13 @@
 .esqueleto {
   position: relative;
   overflow: hidden;
-  background: #1d212c; /* surface-2 */
+  background: rgb(var(--c-surface-2)); /* surface-2 */
 }
 .esqueleto::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+  background: linear-gradient(90deg, transparent, var(--esqueleto), transparent);
   animation: brillo-esqueleto 1.3s ease-in-out infinite;
 }
 
@@ -320,7 +323,7 @@
   position: absolute;
   inset: 0;
   width: 40%;
-  background: linear-gradient(90deg, transparent, #6366f1, #2dd4bf, transparent);
+  background: linear-gradient(90deg, transparent, #6366f1, var(--t-turquesa), transparent);
   animation: barra-indeterminada 1.1s ease-in-out infinite;
 }
 

@@ -189,6 +189,8 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<Aplicacion> 
         sprints::aplicar_evento(c, evento)
     } else if notificaciones::TIPOS.contains(&tipo) {
         notificaciones::aplicar_evento(c, evento)
+    } else if crate::comentarios::TIPOS.contains(&tipo) {
+        crate::comentarios::aplicar_evento(c, evento)
     } else if chat::TIPOS.contains(&tipo) {
         chat::aplicar_evento(c, evento)
     } else if documentos::TIPOS.contains(&tipo) {

@@ -3,6 +3,7 @@
 
 pub mod acceso;
 pub mod actualizaciones;
+pub mod avisos;
 pub mod chat;
 pub mod cm;
 pub mod cuenta;

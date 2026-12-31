@@ -9,6 +9,7 @@ export function EditarTareaModal({ tarea, onClose }: { tarea: Tarea; onClose: ()
   const proponerEdicion = useStore((s) => s.proponerEdicion);
   const [titulo, setTitulo] = useState(tarea.titulo);
   const [detalles, setDetalles] = useState(tarea.detalles);
+  const [enviando, setEnviando] = useState(false);
   const sinCambios = titulo.trim() === tarea.titulo && detalles.trim() === tarea.detalles.trim();
 
   return (
@@ -26,10 +27,12 @@ export function EditarTareaModal({ tarea, onClose }: { tarea: Tarea; onClose: ()
           <button
             type="button"
             className="btn-primary btn-sm"
-            disabled={!titulo.trim() || sinCambios}
-            onClick={() => {
-              proponerEdicion(tarea.id, { titulo: titulo.trim(), detalles: detalles.trim() });
-              onClose();
+            disabled={!titulo.trim() || sinCambios || enviando}
+            onClick={async () => {
+              setEnviando(true);
+              const ok = await proponerEdicion(tarea.id, { titulo: titulo.trim(), detalles: detalles.trim() });
+              setEnviando(false);
+              if (ok) onClose();
             }}
           >
             Enviar para aprobación

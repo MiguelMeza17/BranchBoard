@@ -1,19 +1,28 @@
 <!doctype html>
-<html lang="es" class="dark">
+<html lang="es">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- Fondo oscuro desde el primer instante (antes de que cargue el CSS), para que no haya destello blanco al abrir. -->
-    <meta name="color-scheme" content="dark" />
+    <!-- Modo claro u oscuro guardado, antes de pintar. -->
+    <script src="/tema.js"></script>
+    <!-- Fondo desde el primer instante (antes de que cargue el CSS), para que no haya un destello al abrir. -->
+    <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#0e1016" />
     <style>
       html,
       body {
         background: #0e1016;
       }
+      html[data-tema='claro'],
+      html[data-tema='claro'] body {
+        background: #f3f4f8;
+      }
       #root:empty {
         min-height: 100vh;
         background: radial-gradient(circle at 50% 38%, #1a1f2b 0%, #0e1016 70%);
+      }
+      html[data-tema='claro'] #root:empty {
+        background: radial-gradient(circle at 50% 38%, #ffffff 0%, #f3f4f8 70%);
       }
     </style>
     <title>BranchBoard</title>

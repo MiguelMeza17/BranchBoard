@@ -17,11 +17,13 @@
 
 pub mod actividad_pendiente;
 pub mod avance;
+pub mod avisos;
 pub mod cambios_directos;
 pub mod chat;
 pub mod checkins;
 pub mod cm;
 pub mod comandos;
+pub mod comentarios;
 pub mod db;
 pub mod descarte_pendientes;
 pub mod diff;
@@ -29,6 +31,7 @@ pub mod documentos;
 pub mod eliminacion_checkins;
 pub mod entrantes;
 pub mod error;
+pub mod escena_unity;
 pub mod estado;
 pub mod eventos;
 pub mod exportacion;
@@ -64,6 +67,8 @@ use comandos::{
 
 /// Cadencia del temporizador en segundo plano mientras la app está abierta (#104, #117).
 const INTERVALO_POLLING_SEGUNDOS: u64 = 15;
+/// Cadencia con la ventana cerrada, cuando solo se escucha para avisar (#334).
+const INTERVALO_SEGUNDO_PLANO_SEGUNDOS: u64 = 30;
 
 fn disparar_polling(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -125,13 +130,24 @@ fn manejar_evento_ventana(ventana: &tauri::Window, evento: &WindowEvent) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
+    let mut app = tauri::Builder::default();
+    // Tiene que ser el primer plugin. El clic en un aviso abre la app otra vez: se lo pasa a la que ya
+    // corre. En desarrollo no, para poder tener abierta también la instalada.
+    if !cfg!(debug_assertions) || std::env::var_os("BB_INSTANCIA_UNICA").is_some() {
+        app = app.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == avisos::windows::ARG_SEGUNDO_PLANO) {
+                comandos::avisos::abrir(app, avisos::windows::destino_de_argumentos(&args));
+            }
+        }));
+    }
+    app.plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(estado::AppState::default())
         .manage(mcp::Mcp::default())
+        .manage(comandos::avisos::Avisos::default())
         .setup(|app| {
-            if let Some(principal) = app.get_webview_window("main") {
+            let escondida = comandos::avisos::iniciar(app.handle());
+            if let Some(principal) = app.get_webview_window("main").filter(|_| !escondida) {
                 let ajustes = app.path().app_config_dir().ok();
                 ventana::mostrar(&principal, ajustes.as_deref());
             }
@@ -139,15 +155,22 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(INTERVALO_POLLING_SEGUNDOS));
-                disparar_polling(handle.clone());
+                // Sin ventana solo se escucha el servidor: Unity VC se revisa al volver a abrirla.
+                if handle.get_webview_window("main").is_some() {
+                    disparar_polling(handle.clone());
+                }
             });
             // El servidor se consulta más seguido que Unity VC (decisión de #239: ~5 s).
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_secs(
-                    comandos_eventos::INTERVALO_SERVIDOR_SEGUNDOS,
-                ));
+                let con_ventana = handle.get_webview_window("main").is_some();
+                std::thread::sleep(std::time::Duration::from_secs(if con_ventana {
+                    comandos_eventos::INTERVALO_SERVIDOR_SEGUNDOS
+                } else {
+                    INTERVALO_SEGUNDO_PLANO_SEGUNDOS
+                }));
                 sincronizar_servidor(&handle);
+                comandos::avisos::revisar(&handle);
             });
             Ok(())
         })
@@ -155,9 +178,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sistema::ping,
             comandos::logs_unity::logs_unity_para_terminar,
+            comandos::avisos::estado_avisos,
+            comandos::avisos::guardar_avisos,
+            comandos::avisos::probar_aviso,
+            comandos::avisos::tomar_destino_aviso,
             comandos::mcp::estado_mcp,
             comandos::mcp::activar_mcp,
             comandos::mcp::renovar_clave_mcp,
+            comandos::mcp::solo_lectura_mcp,
             comandos::diff::diff_rama,
             comandos::diff::diff_changeset,
             comandos::diff::diff_archivo,
@@ -211,6 +239,7 @@ pub fn run() {
             comandos_tareas::crear_tarea,
             comandos_tareas::crear_tarea_con_subtareas,
             comandos_tareas::editar_tarea,
+            comandos_tareas::mover_tarea,
             comandos_tareas::tomar_tarea,
             comandos_tareas::asignar_tarea,
             comandos_tareas::desasignar_tarea,
@@ -230,6 +259,10 @@ pub fn run() {
             comandos_tareas::listar_papelera,
             comandos_tareas::eliminar_tarea,
             comandos_tareas::eliminar_definitivamente,
+            comandos_tareas::vaciar_papelera,
+            comandos_tareas::restaurar_tarea,
+            comandos_tareas::comentar_tarea,
+            comandos_tareas::listar_comentarios,
             comandos_tareas::cambios_pendientes,
             comandos_tareas::preparar_descartar_pendientes,
             comandos_tareas::descartar_pendientes,
@@ -277,6 +310,12 @@ pub fn run() {
             comandos_chat::crear_grupo_chat,
             comandos_chat::marcar_chat_leido,
             comandos_chat::eliminar_chat,
+            comandos_chat::silenciar_chat,
+            comandos_chat::quitar_silencio_chat,
+            comandos_chat::fijar_mensaje_chat,
+            comandos_chat::reaccionar_chat,
+            comandos_chat::salir_grupo_chat,
+            comandos_chat::agregar_a_grupo_chat,
             comandos_documentos::listar_documentos,
             comandos_documentos::subir_documentos,
             comandos_documentos::aprobar_documento,
@@ -299,6 +338,17 @@ pub fn run() {
             comandos_vistos::marcar_visto,
             comandos_vistos::obtener_vistos,
         ])
-        .run(tauri::generate_context!())
-        .expect("error al iniciar BranchBoard");
+        .build(tauri::generate_context!())
+        .expect("error al iniciar BranchBoard")
+        .run(|app, evento| {
+            // Sin código: se cerró la última ventana. "Salir" y actualizar sí traen código.
+            if let tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } = evento
+            {
+                if comandos::avisos::en_segundo_plano(app) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

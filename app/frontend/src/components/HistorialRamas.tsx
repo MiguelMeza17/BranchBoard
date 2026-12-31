@@ -5,6 +5,7 @@ import { VisorDiff } from './VisorDiff';
 import { avatarColor, estadoMeta, iniciales } from '../lib/ui';
 import type { Commit, Tarea, Usuario } from '../types';
 import { Icono } from './Icono';
+import { conAlfa } from '../lib/tema';
 
 // Vista "Historial" de Branches: cada rama es una caja que contiene a sus hijas (main guarda a
 // todo: dentro dev, dentro de dev las tareas y dentro de cada tarea sus subtareas). Cada una
@@ -111,7 +112,7 @@ export function HistorialRamas({ busqueda, abierta, onAbrir }: {
               />
             </Seccion>
             <Seccion titulo="Envíos">
-              <LineaCommits commits={lista} color={t.estado === 'terminada' ? '#64748b' : m.dot} usuarios={usuarios} />
+              <LineaCommits commits={lista} color={t.estado === 'terminada' ? 'var(--t-gris)' : m.dot} usuarios={usuarios} />
             </Seccion>
           </>
         }
@@ -131,7 +132,7 @@ export function HistorialRamas({ busqueda, abierta, onAbrir }: {
         <Caja
           id="main"
           nombre="main"
-          color="#60a5fa"
+          color="var(--t-azul)"
           nivel={0}
           abierta={abierta === 'main'}
           onClick={() => alternar('main')}
@@ -145,7 +146,7 @@ export function HistorialRamas({ busqueda, abierta, onAbrir }: {
           <Caja
             id="dev"
             nombre="dev"
-            color="#2dd4bf"
+            color="var(--t-turquesa)"
             nivel={1}
             detalle={`${mergesDev.length} unidas`}
             abierta={abierta === 'dev' || mergesDev.some((t) => t.id === abierta)}
@@ -187,7 +188,7 @@ function Caja({ id, nombre, titulo, color, gris, nivel, detalle, abierta, onClic
     <div
       id={`historial-${id}`}
       className={`rounded-lg border p-1.5 ${nivel % 2 === 0 ? 'bg-surface-2' : 'bg-surface'}`}
-      style={{ borderColor: gris ? '#2b313f' : `${color}55` }}
+      style={{ borderColor: gris ? 'rgb(var(--c-border))' : conAlfa(color, '55') }}
     >
       <button
         type="button"
@@ -196,7 +197,7 @@ function Caja({ id, nombre, titulo, color, gris, nivel, detalle, abierta, onClic
           abierta ? 'bg-surface-3' : ''
         }`}
       >
-        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: gris ? '#475063' : color }} />
+        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: gris ? 'var(--t-nodo)' : color }} />
         <span className={`shrink-0 font-mono font-semibold ${gris ? 'text-faint' : 'text-text'}`}>{nombre}</span>
         {titulo ? (
           <span className={`min-w-0 flex-1 truncate ${gris ? 'text-faint' : 'text-muted'}`}>{titulo}</span>
@@ -230,7 +231,7 @@ function Fusionada({ tarea, destino, commits, usuarios, enfocada }: {
         onClick={() => setAbierta((v) => !v)}
         className="flex w-full items-baseline gap-2 rounded-md px-1 py-0.5 text-left text-xs transition hover:bg-surface-2"
       >
-        <span className="shrink-0 text-[#475063]">●</span>
+        <span className="shrink-0 text-[color:var(--t-nodo)]">●</span>
         <span className="shrink-0 font-mono text-faint">{tarea.id}</span>
         <span className="min-w-0 flex-1 truncate text-faint">{tarea.titulo}</span>
         <span className="shrink-0 text-faint">
@@ -242,7 +243,7 @@ function Fusionada({ tarea, destino, commits, usuarios, enfocada }: {
       </button>
       {ver && (
         <div className="mb-2 ml-4 mt-1">
-          <LineaCommits commits={commits} color="#64748b" usuarios={usuarios} />
+          <LineaCommits commits={commits} color="var(--t-gris)" usuarios={usuarios} />
         </div>
       )}
     </div>
@@ -261,7 +262,7 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
 function Evento({ texto, detalle, color }: { texto: string; detalle?: string; color?: string }) {
   return (
     <div className="flex items-baseline gap-2 py-0.5 text-xs">
-      <span className="shrink-0" style={{ color: color ?? '#6b7385' }}>●</span>
+      <span className="shrink-0" style={{ color: color ?? 'rgb(var(--c-faint))' }}>●</span>
       <span className="text-text">{texto}</span>
       {detalle && <span className="font-mono text-faint">{detalle}</span>}
     </div>
@@ -326,7 +327,7 @@ function LineaCommits({ commits, color, usuarios }: { commits: Commit[]; color: 
 
       {/* Línea de tiempo */}
       <div className="relative pl-6">
-        <span className="absolute bottom-2 left-[7px] top-2 w-0.5 rounded-full" style={{ background: `${color}55` }} />
+        <span className="absolute bottom-2 left-[7px] top-2 w-0.5 rounded-full" style={{ background: conAlfa(color, '55') }} />
         {grupos.map((g) => (
           <div key={g.dia} className="mb-2">
             <div className="relative -ml-6 mb-1 flex items-center gap-2">

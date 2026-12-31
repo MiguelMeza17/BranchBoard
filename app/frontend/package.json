@@ -1,7 +1,7 @@
 {
   "name": "branchboard-frontend",
   "private": true,
-  "version": "0.2.6",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -20,6 +20,12 @@
     "test:aviso-version": "node scripts/probar-aviso-version.mjs",
     "test:recargas": "node scripts/probar-recargas.mjs",
     "test:cambio-rama": "node scripts/probar-cambio-rama.mjs",
+    "test:chat": "node scripts/probar-chat.mjs",
+    "test:avisos": "node scripts/probar-avisos.mjs",
+    "test:tema": "node scripts/probar-tema.mjs",
+    "test:conexion": "node scripts/probar-conexion-backend.mjs",
+    "test:conexion-proyecto": "node scripts/probar-conexion-proyecto.mjs",
+    "test:api-sin-usar": "node scripts/probar-api-sin-usar.mjs",
     "tauri": "cd ../backend && tauri"
   },
   "dependencies": {

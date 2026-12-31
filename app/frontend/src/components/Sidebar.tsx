@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { Modal } from './Modal';
 import { SelectorCarpeta } from './SelectorCarpeta';
 import { useStore } from '../store/useStore';
+import { conversacionesSinLeer, useAhoraSilencios } from '../lib/chat';
 import { api, enTauri, mensajeDeError, nombreDeRepo, proyectosPadreUnity, unoPorRepo } from '../lib/api';
 import type { Rol, WorkspaceUnityVC } from '../types';
 import * as fx from '../data/fixtures';
@@ -11,6 +12,7 @@ import { useVentanasProyecto } from './SinProyecto';
 import { useProyectosDelServidor } from './ProyectosDelServidor';
 import { useSolicitudes, type EntradaSolicitar } from '../store/useSolicitudes';
 import { idProyecto, leerOcultos, ocultarProyecto } from '../lib/proyectosOcultos';
+import { leerUltimoProyecto } from '../lib/ultimoProyecto';
 import logoB from '../assets/logo-b.png';
 
 interface NavItem {
@@ -54,7 +56,7 @@ const PUNTO_ROJO = { solido: 'bg-red-500', halo: 'bg-red-500/25' };
 const PUNTO_AZUL = { solido: 'bg-primary', halo: 'bg-primary/25' };
 const PUNTO_AMARILLO = { solido: 'bg-yellow-400', halo: 'bg-yellow-400/25' };
 const PUNTO_VERDE_OSCURO = { solido: 'bg-green-700', halo: 'bg-green-700/30' };
-const PUNTO_BLANCO = { solido: 'bg-white', halo: 'bg-white/25' };
+const PUNTO_BLANCO = { solido: 'bg-circulo', halo: 'bg-circulo/25' };
 
 interface SidebarProps {
   colapsado: boolean;
@@ -78,17 +80,16 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
   const gruposChat = useStore((s) => s.gruposChat);
   const chatsEliminados = useStore((s) => s.chatsEliminados);
   const yoEmail = useStore((s) => s.currentEmail);
-  const chatSinLeer = new Set(
-    mensajes
-      .filter((m) => {
-        if (m.de === yoEmail || m.leidoPor.includes(yoEmail)) return false;
-        const conversacion = m.para === yoEmail ? m.de : m.para;
-        const mia =
-          m.para === yoEmail || m.para === 'grupo' || gruposChat.some((g) => g.id === m.para && g.miembros.includes(yoEmail));
-        return mia && m.fecha > (chatsEliminados[conversacion] ?? '');
-      })
-      .map((m) => (m.para === yoEmail ? m.de : m.para))
-  ).size;
+  const silenciados = useStore((s) => s.chatsSilenciados);
+  const ahoraChat = useAhoraSilencios(silenciados);
+  const chatSinLeer = conversacionesSinLeer({
+    mensajes,
+    grupos: gruposChat,
+    eliminados: chatsEliminados,
+    silenciados,
+    yo: yoEmail,
+    ahora: ahoraChat,
+  });
   const totalPapelera = tareas.filter((t) => t.eliminada).length;
   const totalRevision = tareas.filter((t) => t.estado === 'en revisión' && !t.eliminada).length;
 
@@ -98,6 +99,25 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
   const documentos = useStore((s) => s.documentos);
   const vistos = useStore((s) => s.vistos);
   const marcarVisto = useStore((s) => s.marcarVisto);
+  const vistosCargados = useStore((s) => s.vistosCargados);
+  const cargarVistos = useStore((s) => s.cargarVistos);
+  const cargarConfiguracionProyecto = useStore((s) => s.cargarConfiguracionProyecto);
+  const revisionEquipo = useStore((s) => s.revisionEquipo);
+  const versionDatos = useStore((s) => s.versionDatos);
+  const proyectoAbierto = useStore((s) => !!s.proyectoActual);
+  const cargarSprints = useStore((s) => s.cargarSprints);
+  const cargarDocumentos = useStore((s) => s.cargarDocumentos);
+  useEffect(() => {
+    void cargarVistos();
+  }, [revisionEquipo, cargarVistos]);
+  // El nombre y la imagen los puede cambiar un Administrador desde otro equipo.
+  useEffect(() => {
+    void cargarConfiguracionProyecto();
+    // Los puntos y el número de Pendientes también salen de estos dos, aunque no se abra su pantalla.
+    if (!enTauri() || !proyectoAbierto) return;
+    void cargarSprints();
+    void cargarDocumentos();
+  }, [revisionEquipo, versionDatos, proyectoAbierto, cargarConfiguracionProyecto, cargarSprints, cargarDocumentos]);
   const location = useLocation();
   const vivas = tareas.filter((t) => !t.eliminada);
   const huellaTareas = vivas
@@ -118,9 +138,9 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
   const rutaActual = Object.keys(huellas).find((r) => location.pathname === r || location.pathname.startsWith(`${r}/`));
   const huellaActual = rutaActual ? huellas[rutaActual] : undefined;
   useEffect(() => {
-    if (rutaActual && huellaActual !== undefined) marcarVisto(rutaActual, huellaActual);
-  }, [rutaActual, huellaActual, marcarVisto]);
-  const hayNovedad = (ruta: string) => !!huellas[ruta] && huellas[ruta] !== vistos[ruta];
+    if (vistosCargados && rutaActual && huellaActual !== undefined) marcarVisto(rutaActual, huellaActual);
+  }, [vistosCargados, rutaActual, huellaActual, marcarVisto]);
+  const hayNovedad = (ruta: string) => vistosCargados && !!huellas[ruta] && huellas[ruta] !== vistos[ruta];
 
   const solicitudes = useSolicitudes((s) => s.lista.length);
   const badgeByPath: Record<string, number> = {
@@ -162,7 +182,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
       title={etiquetaToggle}
       aria-label={etiquetaToggle}
       aria-expanded={!colapsado}
-      className="absolute right-0 top-1/2 z-40 grid h-12 w-5 -translate-y-1/2 translate-x-1/2 place-items-center rounded-md border border-border-strong bg-surface-3 text-text/80 shadow-pop transition hover:bg-[#30364a] hover:text-text"
+      className="absolute right-0 top-1/2 z-40 grid h-12 w-5 -translate-y-1/2 translate-x-1/2 place-items-center rounded-md border border-border-strong bg-surface-3 text-text/80 shadow-pop transition hover:bg-border hover:text-text"
     >
       <svg
         viewBox="0 0 20 20"
@@ -303,6 +323,10 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
   const correoCuenta = useStore((s) => s.cuentaBranchBoard?.correo ?? s.currentEmail);
   const [ocultos, setOcultos] = useState<string[]>(() => leerOcultos(correoCuenta));
   useEffect(() => setOcultos(leerOcultos(correoCuenta)), [correoCuenta, menuProyecto]);
+  // Por id: el nombre puede cambiar con el proyecto abierto (la lista del servidor conserva el original).
+  const destinoAbierto = proyectoActual ? leerUltimoProyecto(correoCuenta) : null;
+  const esElAbierto = (p: { id: string; nombre: string }) =>
+    destinoAbierto?.tipo === 'servidor' ? destinoAbierto.id === p.id : !destinoAbierto && p.nombre === proyectoActual;
   const [opcionesDe, setOpcionesDe] = useState<string | null>(null);
   useEffect(() => {
     if (!menuProyecto) setOpcionesDe(null);
@@ -476,7 +500,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
         {/* El proyecto todavía no tiene ícono: círculo blanco. */}
         {item.to === '/proyecto' ? (
           <span className="grid h-[18px] w-[18px] shrink-0 place-items-center">
-            <span className="h-3.5 w-3.5 rounded-full border border-white/80" />
+            <span className="h-3.5 w-3.5 rounded-full border border-circulo/80" />
           </span>
         ) : (
           <Icono nombre={item.icon} className="h-[18px] w-[18px]" />
@@ -601,13 +625,13 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
                 })
               )}
             {delServidor
-              .filter((p) => p.nombre === proyectoActual || !ocultos.includes(idProyecto({ tipo: 'servidor', id: p.id })))
+              .filter((p) => esElAbierto(p) || !ocultos.includes(idProyecto({ tipo: 'servidor', id: p.id })))
               .map((p) =>
                 filaProyecto({
                   clave: idProyecto({ tipo: 'servidor', id: p.id }),
-                  nombre: p.nombre,
+                  nombre: esElAbierto(p) ? proyectoActual : p.nombre,
                   detalle: `BranchBoard · ${p.rol}`,
-                  actual: p.nombre === proyectoActual,
+                  actual: esElAbierto(p),
                   abrir: () => void abrirDelServidor(p),
                 })
               )}

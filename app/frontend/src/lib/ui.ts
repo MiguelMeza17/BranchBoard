@@ -7,53 +7,53 @@ export const estadoMeta: Record<
 > = {
   'por hacer': {
     label: 'Por hacer',
-    dot: '#64748b',
+    dot: 'var(--t-gris)',
     text: 'text-slate-300',
     bg: 'bg-slate-500/10',
     border: 'border-slate-500/30',
-    accent: '#64748b',
+    accent: 'var(--t-gris)',
   },
   'en producción': {
     label: 'En producción',
-    dot: '#f59e0b',
+    dot: 'var(--t-ambar)',
     text: 'text-amber-300',
     bg: 'bg-amber-500/10',
     border: 'border-amber-500/30',
-    accent: '#f59e0b',
+    accent: 'var(--t-ambar)',
   },
   'en revisión': {
     label: 'En revisión',
-    dot: '#a855f7',
+    dot: 'var(--t-morado)',
     text: 'text-purple-300',
     bg: 'bg-purple-500/10',
     border: 'border-purple-500/30',
-    accent: '#a855f7',
+    accent: 'var(--t-morado)',
   },
   terminada: {
     label: 'Terminada',
-    dot: '#22c55e',
+    dot: 'var(--t-verde)',
     text: 'text-green-300',
     bg: 'bg-green-500/10',
     border: 'border-green-500/30',
-    accent: '#22c55e',
+    accent: 'var(--t-verde)',
   },
 };
 
 // 9 task-type categorical palette (distinct hues, dark-friendly).
 export const tipoMeta: Record<TipoTarea, { color: string; icono: string }> = {
-  Scripting: { color: '#60a5fa', icono: 'codigo' },
-  'Modelado 3D': { color: '#f472b6', icono: 'cubo' },
-  'Modelado 2D': { color: '#c084fc', icono: 'capas' },
-  Animación: { color: '#fb923c', icono: 'animacion' },
-  Imagen: { color: '#34d399', icono: 'pincel' },
-  'UI/Interfaz': { color: '#22d3ee', icono: 'pieza' },
-  Audio: { color: '#facc15', icono: 'altavoz' },
-  Música: { color: '#a3e635', icono: 'musica' },
-  Video: { color: '#f87171', icono: 'video' },
-  Testing: { color: '#fb7185', icono: 'bicho' },
-  Corrección: { color: '#f59e0b', icono: 'herramienta' },
-  Ajustes: { color: '#cbd5e1', icono: 'ajustes' },
-  'Sin definir': { color: '#6b7385', icono: 'pregunta' },
+  Scripting: { color: 'var(--t-azul)', icono: 'codigo' },
+  'Modelado 3D': { color: 'var(--t-rosa)', icono: 'cubo' },
+  'Modelado 2D': { color: 'var(--t-violeta)', icono: 'capas' },
+  Animación: { color: 'var(--t-naranja)', icono: 'animacion' },
+  Imagen: { color: 'var(--t-esmeralda)', icono: 'pincel' },
+  'UI/Interfaz': { color: 'var(--t-cian)', icono: 'pieza' },
+  Audio: { color: 'var(--t-amarillo)', icono: 'altavoz' },
+  Música: { color: 'var(--t-lima)', icono: 'musica' },
+  Video: { color: 'var(--t-rojo)', icono: 'video' },
+  Testing: { color: 'var(--t-coral)', icono: 'bicho' },
+  Corrección: { color: 'var(--t-ambar)', icono: 'herramienta' },
+  Ajustes: { color: 'var(--t-pizarra)', icono: 'ajustes' },
+  'Sin definir': { color: 'rgb(var(--c-faint))', icono: 'pregunta' },
 };
 
 export function iniciales(nombre: string, apellido?: string): string {
@@ -64,7 +64,7 @@ export function iniciales(nombre: string, apellido?: string): string {
 
 // Deterministic avatar color from an email.
 export function avatarColor(email: string): string {
-  const palette = ['#6366f1', '#2dd4bf', '#f472b6', '#f59e0b', '#22c55e', '#a855f7', '#60a5fa'];
+  const palette = ['#6366f1', 'var(--t-turquesa)', 'var(--t-rosa)', 'var(--t-ambar)', 'var(--t-verde)', 'var(--t-morado)', 'var(--t-azul)'];
   let h = 0;
   for (let i = 0; i < email.length; i++) h = (h * 31 + email.charCodeAt(i)) >>> 0;
   return palette[h % palette.length];

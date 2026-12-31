@@ -12,11 +12,13 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::db::NOMBRE_DB;
+use crate::db::{Db, NOMBRE_DB};
 use crate::error::{Error, Resultado};
 
 /// Subcarpeta de la carpeta del proyecto donde van las copias.
 pub const CARPETA: &str = "backups";
+/// Subcarpeta temporal donde se revisa la copia elegida antes de usarla.
+const CARPETA_RESTAURANDO: &str = "restaurando";
 /// Cuántas copias se conservan (sin contar la guardada antes de restaurar).
 pub const MAX_COPIAS: usize = 10;
 /// `id` de la fila "Actual" (la base en uso, no restaurable).
@@ -226,30 +228,52 @@ pub fn lista(carpeta_proyecto: &Path) -> Resultado<ListaBackups> {
 }
 
 /// Reemplaza el `.db` por la copia `nombre`, guardando antes la base actual como
-/// una copia más (con nota). **La base del proyecto debe estar cerrada**: quien
-/// llama la cierra antes y la vuelve a abrir después, pase lo que pase.
-pub fn restaurar(carpeta_proyecto: &Path, nombre: &str) -> Resultado<Backup> {
+/// una copia más (con nota). La copia se abre y se migra aparte y pasa por `revisar`
+/// antes de tocar nada: si está dañada o no sirve, la base actual queda igual.
+/// **La base del proyecto debe estar cerrada** (ver `AppState::con_db_cerrada`).
+pub fn restaurar(
+    carpeta_proyecto: &Path,
+    nombre: &str,
+    revisar: impl FnOnce(&Db) -> Resultado<()>,
+) -> Resultado<Backup> {
     if nombre == ID_ACTUAL {
         return Err(Error::Validacion("La base actual ya está en uso".into()));
     }
     let origen = archivo_copia(carpeta_proyecto, nombre)?;
     let elegida = copia_desde_ruta(&origen)
         .ok_or_else(|| Error::NoEncontrado(format!("la copia {nombre}")))?;
-    let nota = format!("Guardada antes de restaurar la copia del {}", elegida.fecha);
-    respaldar(carpeta_proyecto, Some(&nota))?;
 
-    let db = carpeta_proyecto.join(NOMBRE_DB);
-    fs::copy(&origen, &db)?;
-    for sufijo in ["-wal", "-shm"] {
-        let _ = fs::remove_file(carpeta_proyecto.join(format!("{NOMBRE_DB}{sufijo}")));
-    }
-    Ok(elegida)
+    let aparte = carpeta_proyecto.join(CARPETA_RESTAURANDO);
+    let _ = fs::remove_dir_all(&aparte);
+    fs::create_dir_all(&aparte)?;
+    let resultado = (|| {
+        // Se aparta antes de `respaldar`, que puede podar justo la copia elegida.
+        fs::copy(&origen, aparte.join(NOMBRE_DB))?;
+        let db = Db::abrir(&aparte)?;
+        let estado: String = db
+            .conexion()
+            .query_row("PRAGMA quick_check", [], |f| f.get(0))?;
+        if estado != "ok" {
+            return Err(Error::BaseDatos("Esa copia está dañada".into()));
+        }
+        revisar(&db)?;
+        // Al cerrar la única conexión, lo que haya en el `-wal` pasa al archivo.
+        drop(db);
+        let nota = format!("Guardada antes de restaurar la copia del {}", elegida.fecha);
+        respaldar(carpeta_proyecto, Some(&nota))?;
+        for sufijo in ["-wal", "-shm"] {
+            let _ = fs::remove_file(carpeta_proyecto.join(format!("{NOMBRE_DB}{sufijo}")));
+        }
+        fs::rename(aparte.join(NOMBRE_DB), carpeta_proyecto.join(NOMBRE_DB))?;
+        Ok(elegida)
+    })();
+    let _ = fs::remove_dir_all(&aparte);
+    resultado
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::Db;
 
     fn proyecto() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
@@ -357,7 +381,7 @@ mod tests {
         let copia = respaldar(&carpeta, None).unwrap().unwrap();
         guardar_meta(&carpeta, "nueva");
 
-        let elegida = restaurar(&carpeta, &copia.id).unwrap();
+        let elegida = restaurar(&carpeta, &copia.id, |_| Ok(())).unwrap();
         assert_eq!(elegida.id, copia.id);
         assert_eq!(leer_meta(&carpeta).as_deref(), Some("vieja"));
 
@@ -367,7 +391,7 @@ mod tests {
             copias[0].nota.as_deref(),
             Some(format!("Guardada antes de restaurar la copia del {}", copia.fecha).as_str())
         );
-        restaurar(&carpeta, &copias[0].id).unwrap();
+        restaurar(&carpeta, &copias[0].id, |_| Ok(())).unwrap();
         assert_eq!(leer_meta(&carpeta).as_deref(), Some("nueva"));
     }
 
@@ -377,16 +401,50 @@ mod tests {
         guardar_meta(&carpeta, "1");
         respaldar(&carpeta, None).unwrap();
         assert_eq!(
-            restaurar(&carpeta, ID_ACTUAL).unwrap_err().codigo(),
+            restaurar(&carpeta, ID_ACTUAL, |_| Ok(()))
+                .unwrap_err()
+                .codigo(),
             "validacion"
         );
         for malo in ["", "otra.db", "../branchboard.db", "branchboard_x/..\\a.db"] {
             assert_eq!(
-                restaurar(&carpeta, malo).unwrap_err().codigo(),
+                restaurar(&carpeta, malo, |_| Ok(())).unwrap_err().codigo(),
                 "no_encontrado"
             );
         }
         assert_eq!(leer_meta(&carpeta).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn una_copia_danada_o_rechazada_no_toca_la_base() {
+        let (_dir, carpeta) = proyecto();
+        guardar_meta(&carpeta, "vieja");
+        let copia = respaldar(&carpeta, None).unwrap().unwrap();
+        guardar_meta(&carpeta, "nueva");
+
+        let e = restaurar(&carpeta, &copia.id, |_| Err(Error::Validacion("no".into())));
+        assert_eq!(e.unwrap_err().codigo(), "validacion");
+        fs::write(carpeta_backups(&carpeta).join(&copia.id), "no es sqlite").unwrap();
+        assert!(restaurar(&carpeta, &copia.id, |_| Ok(())).is_err());
+
+        assert_eq!(leer_meta(&carpeta).as_deref(), Some("nueva"));
+        assert_eq!(listar(&carpeta).unwrap().len(), 1);
+        assert!(!carpeta.join(CARPETA_RESTAURANDO).exists());
+    }
+
+    #[test]
+    fn restaurar_la_copia_mas_vieja_cuando_ya_no_caben_mas() {
+        let (_dir, carpeta) = proyecto();
+        guardar_meta(&carpeta, "vieja");
+        let vieja = respaldar(&carpeta, None).unwrap().unwrap();
+        guardar_meta(&carpeta, "nueva");
+        for _ in 0..MAX_COPIAS - 1 {
+            respaldar(&carpeta, None).unwrap();
+        }
+        respaldar(&carpeta, Some("Otra restauración")).unwrap();
+
+        restaurar(&carpeta, &vieja.id, |_| Ok(())).unwrap();
+        assert_eq!(leer_meta(&carpeta).as_deref(), Some("vieja"));
     }
 
     #[test]
