@@ -24,6 +24,9 @@ pub struct ArchivoDiff {
     pub aviso: Option<String>,
     /// Se carga al elegir el archivo, para no descargar toda la rama.
     pub lineas: Option<Vec<LineaDiff>>,
+    /// Qué objetos cambiaron, si es una escena o un prefab de Unity y se pidió ([`consultar_varios_en`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumen: Option<crate::escena_unity::CambiosEscena>,
     #[serde(skip)]
     revision_anterior: i64,
     #[serde(skip)]
@@ -135,6 +138,7 @@ fn archivos_de_servidor(diff: DiffServidor, repo: &str) -> Vec<ArchivoDiff> {
                 .into(),
                 aviso,
                 lineas: None,
+                resumen: None,
                 revision_anterior: f.source_rev,
                 revision_nueva: f.dst_rev,
             });
@@ -169,20 +173,34 @@ fn leer_lista(
     })
 }
 
-fn texto_revision(
+/// Lo más grande que se compara línea por línea.
+pub const MAX_BYTES_TEXTO: u64 = 1024 * 1024;
+/// Lo más grande de lo que se saca el resumen de una escena.
+const MAX_BYTES_ESCENA: u64 = 32 * 1024 * 1024;
+
+/// El texto, o por qué no se puede mostrar.
+pub type TextoOMotivo = Result<String, &'static str>;
+
+const GRANDE: &str = "El archivo pesa más de 1 MiB: es demasiado grande para compararlo.";
+const BINARIO: &str = "El archivo es binario: no tiene líneas que comparar.";
+const CODIFICACION: &str = "El archivo no está en UTF-8 ni UTF-16: no se puede leer como texto.";
+
+fn bytes_revision(
     cliente: &ClienteServidor,
     repo: &str,
     revision: i64,
-) -> Resultado<Option<String>> {
+    max: u64,
+) -> Resultado<Option<Vec<u8>>> {
     if revision <= 0 {
-        return Ok(Some(String::new()));
+        return Ok(Some(Vec::new()));
     }
-    let Some(bytes) = cliente.revision_bytes(repo, revision)? else {
-        return Ok(None);
-    };
+    cliente.revision_bytes(repo, revision, max)
+}
+
+pub fn interpretar_texto(bytes: Vec<u8>) -> TextoOMotivo {
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         if bytes.len() % 2 != 0 {
-            return Ok(None);
+            return Err(CODIFICACION);
         }
         let le = bytes[0] == 0xff;
         let unidades: Vec<_> = bytes[2..]
@@ -195,38 +213,60 @@ fn texto_revision(
                 }
             })
             .collect();
-        return Ok(String::from_utf16(&unidades).ok());
+        return String::from_utf16(&unidades).map_err(|_| CODIFICACION);
     }
     if bytes.contains(&0) {
-        return Ok(None);
+        return Err(BINARIO);
     }
-    Ok(String::from_utf8(bytes)
-        .ok()
-        .map(|s| s.trim_start_matches('\u{feff}').to_string()))
+    String::from_utf8(bytes)
+        .map(|s| s.trim_start_matches('\u{feff}').to_string())
+        .map_err(|_| CODIFICACION)
+}
+
+/// Las líneas de los dos textos, o el aviso de por qué no se comparan.
+pub fn comparar_textos(
+    anterior: TextoOMotivo,
+    nueva: TextoOMotivo,
+) -> Result<Vec<LineaDiff>, String> {
+    let (a, b) = (anterior?, nueva?);
+    if a.lines().count() + b.lines().count() > 20_000 {
+        return Err("El archivo supera el límite de 20 000 líneas del visor.".into());
+    }
+    Ok(comparar_lineas(&a, &b))
 }
 
 fn completar_archivo(
     cliente: &ClienteServidor,
     repo: &str,
     mut archivo: ArchivoDiff,
+    con_resumen: bool,
 ) -> Resultado<ArchivoDiff> {
     if archivo.binario || archivo.aviso.is_some() {
         return Ok(archivo);
     }
-    let anterior = texto_revision(cliente, repo, archivo.revision_anterior)?;
-    let nueva = texto_revision(cliente, repo, archivo.revision_nueva)?;
-    match (anterior, nueva) {
-        (Some(a), Some(b)) if a.lines().count() + b.lines().count() <= 20_000 => {
-            archivo.lineas = Some(comparar_lineas(&a, &b));
+    let resumir = con_resumen && crate::escena_unity::es_escena(&archivo.ruta);
+    let max = if resumir {
+        MAX_BYTES_ESCENA
+    } else {
+        MAX_BYTES_TEXTO
+    };
+    let anterior = bytes_revision(cliente, repo, archivo.revision_anterior, max)?;
+    let nueva = bytes_revision(cliente, repo, archivo.revision_nueva, max)?;
+    if resumir {
+        if let (Some(a), Some(b)) = (&anterior, &nueva) {
+            archivo.resumen = Some(crate::escena_unity::comparar(
+                &String::from_utf8_lossy(a),
+                &String::from_utf8_lossy(b),
+            ));
         }
-        (Some(_), Some(_)) => {
-            archivo.aviso = Some("El archivo supera el límite de 20 000 líneas del visor.".into())
-        }
-        _ => {
-            archivo.aviso = Some(
-                "Contenido binario, codificación no compatible o archivo mayor de 1 MiB.".into(),
-            )
-        }
+    }
+    let texto = |bytes: Option<Vec<u8>>| match bytes {
+        Some(b) if b.len() as u64 <= MAX_BYTES_TEXTO => interpretar_texto(b),
+        _ => Err(GRANDE),
+    };
+    match comparar_textos(texto(anterior), texto(nueva)) {
+        Ok(lineas) => archivo.lineas = Some(lineas),
+        Err(motivo) => archivo.aviso = Some(motivo),
     }
     Ok(archivo)
 }
@@ -307,6 +347,28 @@ pub fn consultar_en(
     hash: Option<&str>,
     archivo: Option<&str>,
 ) -> Resultado<Diferencias> {
+    let rutas: Vec<String> = archivo.into_iter().map(String::from).collect();
+    consultar(estado, id, hash, &rutas, false)
+}
+
+/// Varios archivos de una vez, con el resumen de las escenas (servidor MCP).
+pub fn consultar_varios_en(
+    estado: &AppState,
+    id: &str,
+    hash: Option<&str>,
+    rutas: &[String],
+) -> Resultado<Diferencias> {
+    consultar(estado, id, hash, rutas, true)
+}
+
+/// Sin `rutas`, solo la lista de archivos.
+fn consultar(
+    estado: &AppState,
+    id: &str,
+    hash: Option<&str>,
+    rutas: &[String],
+    con_resumen: bool,
+) -> Resultado<Diferencias> {
     let yo = estado.exigir_permiso(if hash.is_some() {
         "diff_changeset"
     } else {
@@ -324,15 +386,25 @@ pub fn consultar_en(
     let repo = estado.repo_abierto()?;
     let cliente = servidor::conectar(estado, &servidor::LlaveroSistema, &yo.email, &repo.org)?;
     let mut diff = leer_lista(&cliente, &repo.repo, rama, hash)?;
-    if let Some(ruta) = archivo {
-        let archivo = diff
-            .archivos
-            .into_iter()
-            .find(|a| a.ruta == ruta)
-            .ok_or_else(|| {
-                Error::Validacion("El archivo no forma parte de estas diferencias.".into())
-            })?;
-        diff.archivos = vec![completar_archivo(&cliente, &repo.repo, archivo)?];
+    if !rutas.is_empty() {
+        let mut elegidos = Vec::with_capacity(rutas.len());
+        for ruta in rutas {
+            let archivo = diff
+                .archivos
+                .iter()
+                .find(|a| &a.ruta == ruta)
+                .cloned()
+                .ok_or_else(|| {
+                    Error::Validacion("El archivo no forma parte de estas diferencias.".into())
+                })?;
+            elegidos.push(completar_archivo(
+                &cliente,
+                &repo.repo,
+                archivo,
+                con_resumen,
+            )?);
+        }
+        diff.archivos = elegidos;
     }
     Ok(diff)
 }
@@ -583,7 +655,7 @@ mod tests {
             .into_iter()
             .find(|a| a.estado == "modificado")
             .unwrap();
-        let detalle = completar_archivo(&cliente, &repo, archivo).unwrap();
+        let detalle = completar_archivo(&cliente, &repo, archivo, false).unwrap();
         let lineas = detalle.lineas.unwrap();
         assert!(lineas.iter().any(|l| l.tipo == "borrada"));
         assert!(lineas.iter().any(|l| l.tipo == "agregada"));

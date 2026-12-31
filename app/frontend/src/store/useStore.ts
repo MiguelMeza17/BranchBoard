@@ -572,6 +572,7 @@ interface State {
   // se envía al Administrador/Líder para aprobarla; si la rechazan, se revierte.
   proponerEdicion: (id: string, campos: { titulo: string; detalles: string }) => void;
   eliminarTarea: (id: string, justificacion: string) => Promise<boolean>;
+  restaurarTarea: (id: string) => Promise<void>;
   eliminarDefinitivo: (id: string) => void;
 
   // pendientes
@@ -2151,6 +2152,22 @@ export const useStore = create<State>((set, get) => {
       });
     }
     return true;
+  },
+
+  restaurarTarea: async (id) => {
+    const cuando = get().tareas.find((t) => t.id === id)?.fecha_eliminacion;
+    // En el navegador: la tarea y las de debajo que se eliminaron junto con ella.
+    const mockup = () =>
+      get()
+        .tareas.filter((t) => t.eliminada && t.fecha_eliminacion === cuando && (t.id === id || t.id.startsWith(`${id}-`)))
+        .map((t) => ({ ...t, eliminada: false, justificacion_eliminacion: null, fecha_eliminacion: null }));
+    try {
+      const vuelven = new Map((await api.restaurarTarea(id, mockup)).map((t) => [t.id, t]));
+      set((s) => ({ tareas: s.tareas.map((t) => vuelven.get(t.id) ?? t) }));
+      get().showToast(vuelven.size > 1 ? `${vuelven.size} tareas restauradas` : 'Tarea restaurada');
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+    }
   },
 
   eliminarDefinitivo: (id) => {

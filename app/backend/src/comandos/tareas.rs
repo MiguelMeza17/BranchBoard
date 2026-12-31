@@ -3,6 +3,7 @@
 
 use tauri::State;
 
+use crate::comentarios::{self, Comentario};
 use crate::db::commits::{CambioPrestado, Commit};
 use crate::db::ediciones::EdicionPendiente;
 use crate::db::tareas::Tarea;
@@ -256,18 +257,22 @@ pub async fn cambiar_estado(
     id: String,
     nuevo_estado: EstadoTarea,
 ) -> Resultado<ResultadoCambioEstado> {
-    // Lo guardado para después no está en la rama: se avisa antes de mandarla a revisión. Si no se puede
-    // consultar (sin Unity VC o sin conexión), no se frena.
     if nuevo_estado == EstadoTarea::EnRevision {
-        let n = crate::guardados::cuantos(&estado, &id).unwrap_or(0);
-        if n > 0 {
-            return Err(Error::Validacion(format!(
-                "{} tiene cambios guardados sin enviar. Recupéralos y envíalos, o descártalos, antes de mandarla a revisión",
-                id.trim()
-            )));
-        }
+        exigir_sin_guardados(&estado, &id)?;
     }
     cambiar_estado_en(&estado, &id, nuevo_estado)
+}
+
+/// Lo guardado para después no está en la rama: se avisa antes de mandarla a revisión. Si no se puede
+/// consultar (sin Unity VC o sin conexión), no se frena.
+pub fn exigir_sin_guardados(estado: &AppState, id: &str) -> Resultado<()> {
+    if crate::guardados::cuantos(estado, id).unwrap_or(0) > 0 {
+        return Err(Error::Validacion(format!(
+            "{} tiene cambios guardados sin enviar. Recupéralos y envíalos, o descártalos, antes de mandarla a revisión",
+            id.trim()
+        )));
+    }
+    Ok(())
 }
 
 /// Lo mismo que [`cambiar_estado`], sin el envoltorio de Tauri (para pruebas en
@@ -537,6 +542,50 @@ pub fn eliminar_tarea_en(
         }
     }
     Ok(afectadas)
+}
+
+/// `restaurar_tarea(id)`: saca de la Papelera una tarea y lo que se eliminó junto con ella.
+#[tauri::command]
+pub async fn restaurar_tarea(estado: State<'_, AppState>, id: String) -> Resultado<Vec<Tarea>> {
+    restaurar_tarea_en(&estado, &id)
+}
+
+pub fn restaurar_tarea_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> {
+    con_ops(estado, "restaurar_tarea", |c, autor| {
+        tareas::restaurar(c, autor, id, &ahora_iso())
+    })
+}
+
+#[tauri::command]
+pub async fn comentar_tarea(
+    estado: State<'_, AppState>,
+    id: String,
+    texto: String,
+) -> Resultado<Comentario> {
+    comentar_en(&estado, &id, &texto, None)
+}
+
+/// `ia`: nombre de la IA que lo escribe por MCP a nombre de la persona.
+pub fn comentar_en(
+    estado: &AppState,
+    id: &str,
+    texto: &str,
+    ia: Option<&str>,
+) -> Resultado<Comentario> {
+    con_ops(estado, "comentar_tarea", |c, autor| {
+        comentarios::comentar(c, autor.email, id, texto, ia, &ahora_iso())
+    })
+}
+
+#[tauri::command]
+pub fn listar_comentarios(estado: State<'_, AppState>, id: String) -> Resultado<Vec<Comentario>> {
+    listar_comentarios_en(&estado, &id)
+}
+
+pub fn listar_comentarios_en(estado: &AppState, id: &str) -> Resultado<Vec<Comentario>> {
+    con_ops(estado, "listar_comentarios", |c, _| {
+        comentarios::de_tarea(c, id)
+    })
 }
 
 /// `eliminar_definitivamente(id)`: borra de SQLite una tarea en Papelera y sus

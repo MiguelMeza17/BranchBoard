@@ -22,6 +22,7 @@ pub mod chat;
 pub mod checkins;
 pub mod cm;
 pub mod comandos;
+pub mod comentarios;
 pub mod db;
 pub mod descarte_pendientes;
 pub mod diff;
@@ -29,6 +30,7 @@ pub mod documentos;
 pub mod eliminacion_checkins;
 pub mod entrantes;
 pub mod error;
+pub mod escena_unity;
 pub mod estado;
 pub mod eventos;
 pub mod exportacion;
@@ -158,6 +160,7 @@ pub fn run() {
             comandos::mcp::estado_mcp,
             comandos::mcp::activar_mcp,
             comandos::mcp::renovar_clave_mcp,
+            comandos::mcp::solo_lectura_mcp,
             comandos::diff::diff_rama,
             comandos::diff::diff_changeset,
             comandos::diff::diff_archivo,
@@ -230,6 +233,9 @@ pub fn run() {
             comandos_tareas::listar_papelera,
             comandos_tareas::eliminar_tarea,
             comandos_tareas::eliminar_definitivamente,
+            comandos_tareas::restaurar_tarea,
+            comandos_tareas::comentar_tarea,
+            comandos_tareas::listar_comentarios,
             comandos_tareas::cambios_pendientes,
             comandos_tareas::preparar_descartar_pendientes,
             comandos_tareas::descartar_pendientes,

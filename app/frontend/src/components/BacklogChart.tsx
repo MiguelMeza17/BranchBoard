@@ -48,7 +48,7 @@ const etiquetaFin = (texto: string | null) => ({
     ctx.font = '600 12px Inter, sans-serif';
     const ancho = ctx.measureText(texto).width + 14;
     const x = punto.x + 8 - ancho;
-    const y = punto.y - 34;
+    const y = punto.y + 12; // debajo: el 0 está arriba del todo
     // Con fondo: la recta pasa por detrás y no tapa la fecha.
     ctx.fillStyle = '#1b1f2a';
     ctx.strokeStyle = 'rgba(34,197,94,0.5)';
@@ -183,7 +183,10 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
         callback: (v: string | number) => (Number.isInteger(v) ? etiqueta(Number(v)) : ''),
       },
     },
+    // Al revés: 0 restantes es el tope. Cada tarea nueva baja la línea y cada terminada la sube.
     y: {
+      reverse: true,
+      grace: '10%',
       beginAtZero: true,
       border: { display: false },
       grid: { color: REJILLA },
@@ -193,7 +196,7 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
   const tituloTooltip = (items: { parsed: { x: number | null } }[]) => etiqueta(Math.round(items[0].parsed.x ?? 0));
   const puntos = (ys: number[]) => ys.map((y, x) => ({ x, y }));
 
-  // Proyección: al ritmo actual, las restantes bajan hasta 0.
+  // Proyección: al ritmo actual, la línea sube hasta 0 restantes.
   const xFin = diasFaltan !== null && diasFaltan > 0 ? idxHoy + diasFaltan : idxHoy;
   const hayProyeccion = xFin > idxHoy;
 
@@ -241,7 +244,7 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
                 data: puntos(restantesSerie),
                 borderColor: VERDE,
                 backgroundColor: degradado('34,197,94', 0.22),
-                fill: 'origin',
+                fill: 'start',
                 borderWidth: 2.5,
                 stepped: 'before',
                 pointRadius: (c: ScriptableContext<'line'>) => (c.dataIndex === idxHoy ? 5 : 0),

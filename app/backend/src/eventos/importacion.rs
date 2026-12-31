@@ -33,6 +33,7 @@ pub const TABLAS: &[&str] = &[
     "configuracion_proyecto",
     "sprints",
     "tareas",
+    "comentarios_tarea",
     "ediciones_pendientes",
     "reportes_sprint",
     "commits",

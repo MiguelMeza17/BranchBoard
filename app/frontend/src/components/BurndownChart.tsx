@@ -185,7 +185,7 @@ export function BurndownChart({
       data: puntos(s.burndown, Math.max(1, s.nPuntos)),
       borderColor: VERDE,
       backgroundColor: relleno,
-      fill: 'origin' as const,
+      fill: 'start' as const,
       borderWidth: 2.5,
       cubicInterpolationMode: 'monotone' as const,
       pointRadius: (c: ScriptableContext<'line'>) => (c.dataIndex === idxHoy ? 5 : 0),
@@ -331,7 +331,10 @@ export function BurndownChart({
                   callback: (v) => (Number.isInteger(v) ? etiquetaX(Number(v)) : ''),
                 },
               },
+              // Al revés: 0 restantes es el tope, así terminar tareas sube la línea.
               y: {
+                reverse: true,
+                grace: '10%',
                 beginAtZero: true,
                 suggestedMax: s.total,
                 border: { display: false },

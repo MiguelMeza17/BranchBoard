@@ -6,14 +6,18 @@
 //! - `herramientas` — lo que la IA puede hacer. Cada una llama al mismo código que la interfaz, con el
 //!   usuario y el rol de quien tiene la app abierta (`exigir_permiso`).
 //!
-//! Apagado por defecto. La IA no puede eliminar, hacer check-in, autorizar ni rechazar revisiones: eso
-//! lo decide una persona en la app.
+//! Apagado por defecto. La IA puede trabajar una tarea completa y mandar otra a la Papelera, pero no
+//! autorizar ni rechazar revisiones, borrar para siempre ni cambiar roles: eso lo decide una persona en
+//! la app. En "solo lectura" no puede cambiar nada.
 
 pub mod herramientas;
 pub mod http;
+pub mod plantillas;
 pub mod protocolo;
+mod unity;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rand::{distributions::Alphanumeric, rngs::OsRng, Rng};
@@ -34,6 +38,8 @@ const ARCHIVO: &str = "mcp.json";
 struct Ajustes {
     #[serde(default)]
     activo: bool,
+    #[serde(default)]
+    solo_lectura: bool,
 }
 
 /// Lo que muestra Ajustes → "Conectar una IA".
@@ -41,6 +47,8 @@ struct Ajustes {
 pub struct EstadoMcp {
     pub activo: bool,
     pub url: String,
+    /// Las IA conectadas ven el proyecto pero no cambian nada.
+    pub solo_lectura: bool,
     /// Solo con el servidor encendido.
     pub clave: Option<String>,
 }
@@ -52,6 +60,7 @@ pub type Responder = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 #[derive(Default)]
 pub struct Mcp {
     servidor: Mutex<Option<http::Servidor>>,
+    solo_lectura: AtomicBool,
 }
 
 impl Mcp {
@@ -60,6 +69,7 @@ impl Mcp {
         Ok(EstadoMcp {
             activo,
             url: format!("http://127.0.0.1:{PUERTO}/mcp"),
+            solo_lectura: self.solo_lectura(),
             clave: if activo {
                 llavero.leer(CUENTA_CLAVE)?
             } else {
@@ -81,14 +91,28 @@ impl Mcp {
                 Some(clave) => clave,
                 None => clave_nueva(llavero)?,
             };
+            // Antes de escuchar: el primer pedido ya respeta el ajuste.
+            self.solo_lectura
+                .store(leer(carpeta).solo_lectura, Ordering::SeqCst);
             *servidor = Some(http::Servidor::iniciar(PUERTO, clave, responder)?);
         }
-        guardar(carpeta, true)
+        guardar(carpeta, |a| a.activo = true)
     }
 
     pub fn apagar(&self, carpeta: &Path) -> Resultado<()> {
         *self.servidor.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        guardar(carpeta, false)
+        guardar(carpeta, |a| a.activo = false)
+    }
+
+    pub fn solo_lectura(&self) -> bool {
+        self.solo_lectura.load(Ordering::SeqCst)
+    }
+
+    /// Vale desde el pedido siguiente, sin volver a conectar las IA.
+    pub fn fijar_solo_lectura(&self, carpeta: &Path, valor: bool) -> Resultado<()> {
+        guardar(carpeta, |a| a.solo_lectura = valor)?;
+        self.solo_lectura.store(valor, Ordering::SeqCst);
+        Ok(())
     }
 
     /// Cambia la clave: las IA conectadas con la anterior dejan de entrar.
@@ -108,19 +132,25 @@ impl Mcp {
 
 /// `true` si quedó encendido la última vez.
 pub fn estaba_activo(carpeta: &Path) -> bool {
+    leer(carpeta).activo
+}
+
+fn leer(carpeta: &Path) -> Ajustes {
     std::fs::read_to_string(ruta(carpeta))
         .ok()
-        .and_then(|t| serde_json::from_str::<Ajustes>(&t).ok())
-        .is_some_and(|a| a.activo)
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 fn ruta(carpeta: &Path) -> PathBuf {
     carpeta.join(ARCHIVO)
 }
 
-fn guardar(carpeta: &Path, activo: bool) -> Resultado<()> {
+fn guardar(carpeta: &Path, cambiar: impl FnOnce(&mut Ajustes)) -> Resultado<()> {
     std::fs::create_dir_all(carpeta)?;
-    let texto = serde_json::to_string(&Ajustes { activo })
+    let mut ajustes = leer(carpeta);
+    cambiar(&mut ajustes);
+    let texto = serde_json::to_string(&ajustes)
         .map_err(|e| Error::Interno(format!("no se pudo guardar el ajuste: {e}")))?;
     std::fs::write(ruta(carpeta), texto)?;
     Ok(())
@@ -144,10 +174,15 @@ mod tests {
     fn apagado_por_defecto_y_se_recuerda() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(!estaba_activo(tmp.path()));
-        guardar(tmp.path(), true).unwrap();
+        guardar(tmp.path(), |a| a.activo = true).unwrap();
         assert!(estaba_activo(tmp.path()));
-        guardar(tmp.path(), false).unwrap();
+        let mcp = Mcp::default();
+        mcp.fijar_solo_lectura(tmp.path(), true).unwrap();
+        assert!(mcp.solo_lectura());
+        assert!(estaba_activo(tmp.path()));
+        mcp.apagar(tmp.path()).unwrap();
         assert!(!estaba_activo(tmp.path()));
+        assert!(leer(tmp.path()).solo_lectura, "apagar no lo olvida");
         std::fs::write(ruta(tmp.path()), "roto").unwrap();
         assert!(!estaba_activo(tmp.path()));
     }

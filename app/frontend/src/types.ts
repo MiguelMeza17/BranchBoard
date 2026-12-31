@@ -151,6 +151,16 @@ export interface CambiosDirectos {
 
 // Un checkin sobre la rama de una tarea genera un commit — una rama acumula
 // varios a lo largo del tiempo (ver documentacion/BACKEND.md, "Mover cambios").
+/** Comentario de una tarea; `ia` es la IA que lo escribió por MCP a nombre de `autor`. */
+export interface Comentario {
+  id: string;
+  tarea_id: string;
+  autor: string;
+  texto: string;
+  fecha: string;
+  ia: string | null;
+}
+
 export interface Commit {
   id: string;
   tarea_id: string;

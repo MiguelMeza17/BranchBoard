@@ -11,6 +11,7 @@ export function Papelera() {
   const user = useStore((s) => s.currentUser());
   const tareas = useStore((s) => s.tareas);
   const eliminarDefinitivo = useStore((s) => s.eliminarDefinitivo);
+  const restaurarTarea = useStore((s) => s.restaurarTarea);
   const cargarTareas = useStore((s) => s.cargarTareas);
   const versionDatos = useStore((s) => s.versionDatos);
   const [target, setTarget] = useState<Tarea | null>(null);
@@ -41,7 +42,7 @@ export function Papelera() {
     <div>
       <PageHeader
         title="Papelera"
-        desc="Tareas eliminadas (soft-delete). No hay restauración — la eliminación definitiva es exclusiva de Líder/Administrador."
+        desc="Tareas eliminadas. Restaurarlas o borrarlas para siempre es exclusivo de Líder/Administrador."
         actions={!puedeBorrar ? <ReadOnlyTag /> : undefined}
       />
 
@@ -74,15 +75,15 @@ export function Papelera() {
                     )}
                   </div>
                   {puedeBorrar ? (
-                    <button
-                      className="btn-danger btn-sm"
-                      onClick={(e) => {
-                        e.stopPropagation(); // el botón no abre los detalles
-                        setTarget(t);
-                      }}
-                    >
-                      Eliminar definitivamente
-                    </button>
+                    // Los botones no abren los detalles.
+                    <div className="flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
+                      <button className="btn-outline btn-sm" onClick={() => void restaurarTarea(t.id)}>
+                        Restaurar
+                      </button>
+                      <button className="btn-danger btn-sm" onClick={() => setTarget(t)}>
+                        Eliminar definitivamente
+                      </button>
+                    </div>
                   ) : (
                     <ReadOnlyTag />
                   )}

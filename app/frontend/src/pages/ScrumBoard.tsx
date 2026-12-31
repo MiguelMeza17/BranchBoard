@@ -153,7 +153,16 @@ export function ScrumBoard() {
     void cargarTareas();
   }, [cargarTareas, versionDatos]);
 
-  const [focusId, setFocusId] = useState<string | null>(null); // navegación tipo carpeta
+  // Navegación tipo carpeta. Va en la dirección (?dentro=<id>) para que "Volver" regrese a la misma tarea.
+  const dentro = params.get('dentro');
+  const focusId = dentro && tareasAll.some((t) => t.id === dentro && !t.eliminada) ? dentro : null;
+  const setFocusId = (id: string | null, alLlegar = false) => {
+    if (id === dentro) return;
+    const nuevos = new URLSearchParams(params);
+    if (id) nuevos.set('dentro', id);
+    else nuevos.delete('dentro');
+    setParams(nuevos, alLlegar ? { replace: true, state: location.state } : undefined);
+  };
   // Llegada desde otra pantalla (ej. el ID en Lista de tareas): abre la carpeta donde está la tarea,
   // hace scroll hasta ella y la resalta un momento.
   const [resaltada, setResaltada] = useState<string | null>(null);
@@ -262,7 +271,7 @@ export function ScrumBoard() {
     if (!focusTareaId) return;
     const t = tareasAll.find((x) => x.id === focusTareaId);
     if (!t) return;
-    setFocusId(t.tarea_padre_id);
+    setFocusId(t.tarea_padre_id, true);
     setPestana(t.estado === 'por hacer' && !t.asignado_a ? 'sin-asignar' : t.estado);
     setResaltada(focusTareaId);
     const scroll = setTimeout(
@@ -572,7 +581,7 @@ export function ScrumBoard() {
                 className="btn-outline btn-sm"
                 onClick={() => setFocusId(esRaiz(tareaEnFoco) ? null : tareaEnFoco.tarea_padre_id)}
               >
-                ← Volver
+                {esRaiz(tareaEnFoco) ? '← Todas las tareas' : '← Tarea padre'}
               </button>
             </div>
           }
@@ -631,7 +640,7 @@ export function ScrumBoard() {
               }`}
               value={sprintActual ? sprintActual.id : ''}
               onChange={(e) => {
-                setFocusId(null);
+                params.delete('dentro');
                 if (e.target.value) params.set('sprint', e.target.value);
                 else params.delete('sprint');
                 setParams(params);

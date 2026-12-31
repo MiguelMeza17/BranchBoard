@@ -237,7 +237,7 @@ El [servidor MCP](./BACKEND.md#servidor-mcp-315) es la única puerta que la app 
 - **Solo local**: escucha en `127.0.0.1`, nunca en la red. Apagado por defecto.
 - **Clave**: 43 caracteres al azar, guardada en el llavero del sistema. Sin ella responde `401` y no da ningún dato. "Cambiar clave" deja fuera a las IA conectadas antes.
 - **Páginas web**: todo pedido con `Origin`, o con un `Host` que no sea el local, se rechaza con `403`, para que una página abierta en el navegador no pueda usarlo.
-- **Permisos**: los del usuario de la app, revisados en cada herramienta. No existen herramientas destructivas ni de aprobación. `crear_subtarea_con_cambios` cambia de rama la carpeta del proyecto, pero se lleva los cambios sin enviar; no los envía ni los descarta.
+- **Permisos**: los del usuario de la app, revisados en cada herramienta. No existen herramientas para borrar definitivamente, descartar cambios, aprobar ni autorizar. `eliminar_tarea` solo llega a la Papelera y se deshace con `restaurar_tarea`; `enviar_cambios` se niega si en la carpeta hay cambios que la IA no nombró. En "Solo lectura" no se puede cambiar nada.
 - **Datos que salen**: la IA conectada recibe títulos, detalles, check-ins y diferencias de archivos, y los procesa su proveedor. Los correos del equipo no se envían en los campos de personas: van los nombres.
 - **Límite conocido**: un programa que ya corre con la cuenta de Windows de la persona puede leer su llavero; la clave no protege de eso.
 
