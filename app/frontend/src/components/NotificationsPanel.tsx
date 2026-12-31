@@ -2,7 +2,9 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
+import { rutaDeNotificacion } from '../lib/avisos';
 import { useSolicitudes } from '../store/useSolicitudes';
+import { FilaNotificacion } from './FilaNotificacion';
 import { Icono, IconoEnLinea } from './Icono';
 
 const tipoIcono: Record<string, string> = {
@@ -20,6 +22,14 @@ const tipoIcono: Record<string, string> = {
   advertencia: 'alerta',
   tarea_eliminada: 'papelera',
   mensaje: 'chat',
+};
+
+/** Fecha del aviso, con hora si la trae. */
+const fechaCorta = (fecha: string) => {
+  const d = new Date(fecha);
+  return Number.isNaN(d.getTime()) || !fecha.includes('T')
+    ? fecha
+    : d.toLocaleString('es', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 };
 
 export function NotificationsPanel({
@@ -49,7 +59,9 @@ export function NotificationsPanel({
   const marcarLeida = useStore((s) => s.marcarLeida);
   const desmarcarLeida = useStore((s) => s.desmarcarLeida);
   const marcarTodasLeidas = useStore((s) => s.marcarTodasLeidas);
-  const [abiertaId, setAbiertaId] = useState<string | null>(null);
+  const eliminarNotificacion = useStore((s) => s.eliminarNotificacion);
+  const eliminarLeidas = useStore((s) => s.eliminarNotificacionesLeidas);
+  const showToast = useStore((s) => s.showToast);
   const [tab, setTab] = useState<'sinAprobar' | 'todas'>('sinAprobar');
 
   // Una notificación de aprobación queda "resuelta" (ya se aprobó) cuando la tarea
@@ -78,9 +90,18 @@ export function NotificationsPanel({
     >
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <span className="text-sm font-semibold">Notificaciones</span>
-        <button className="text-xs text-primary hover:underline" onClick={() => marcarTodasLeidas(email)}>
-          Marcar todas leídas
-        </button>
+        <div className="flex flex-col items-end gap-1">
+          <button className="text-xs text-primary hover:underline" onClick={() => marcarTodasLeidas(email)}>
+            Marcar todas leídas
+          </button>
+          <button
+            className="text-xs text-muted hover:text-text hover:underline disabled:pointer-events-none disabled:opacity-50"
+            disabled={!notifs.some((n) => n.leida)}
+            onClick={() => eliminarLeidas(email)}
+          >
+            Eliminar todas leídas
+          </button>
+        </div>
       </div>
       <div className="flex items-center gap-1 border-b border-border px-3 py-2">
         <button
@@ -129,55 +150,47 @@ export function NotificationsPanel({
           </div>
         )}
         {visibles.map((n) => {
-          const abierta = abiertaId === n.id;
-          const vaAPendientes = n.accionable && n.tarea_id && !estaAprobada(n);
+          const abrir = () => {
+            if (!n.leida) marcarLeida(n.id);
+            const ruta = rutaDeNotificacion(n, tareas);
+            if (!ruta) {
+              if (n.tarea_id) showToast(`${n.tarea_id} ya no existe`, 'info');
+              return;
+            }
+            onClose();
+            navigate(ruta.a, { state: ruta.state });
+          };
           return (
-            <div
-              key={n.id}
-              onClick={() => {
-                if (vaAPendientes) {
-                  marcarLeida(n.id);
-                  onClose();
-                  navigate('/pendientes', { state: { focusTareaId: n.tarea_id } });
-                  return;
-                }
-                setAbiertaId(abierta ? null : n.id);
-              }}
-              className={`flex cursor-pointer gap-3 border-b border-border/60 px-4 py-3 transition-colors hover:bg-surface-2 ${
-                n.leida ? 'opacity-60' : ''
-              }`}
-            >
-              <Icono nombre={tipoIcono[n.tipo] ?? 'campana'} className="mt-0.5 h-4 w-4" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <p className="text-sm font-medium text-text">{n.titulo}</p>
-                  {!n.leida && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />}
-                </div>
-                <p className="mt-0.5 text-xs text-muted">{n.cuerpo}</p>
-                {abierta && (
-                  <div className="mt-2 flex items-center gap-2">
-                    <span className="text-[11px] text-faint">{n.fecha}</span>
+            <FilaNotificacion key={n.id} onEliminar={() => eliminarNotificacion(n.id)} onClick={abrir}>
+              <div className={`flex gap-3 px-4 py-3 transition-colors hover:bg-surface-2 ${n.leida ? 'opacity-60' : ''}`}>
+                <Icono nombre={tipoIcono[n.tipo] ?? 'campana'} className="mt-0.5 h-4 w-4" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium text-text">{n.titulo}</p>
+                    {!n.leida && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />}
+                  </div>
+                  <p className="mt-0.5 break-words text-xs text-muted">{n.cuerpo}</p>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <span className="text-[11px] text-faint">{fechaCorta(n.fecha)}</span>
                     {n.accionable && n.tarea_id && estaAprobada(n) && (
                       <span className="chip border border-done/40 bg-green-500/10 text-green-300">
                         <IconoEnLinea nombre="check" sinColor />Aprobada
                       </span>
                     )}
-                    {!estaAprobada(n) && (
-                      <button
-                        className="text-[11px] text-muted hover:text-text"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (n.leida) desmarcarLeida(n.id);
-                          else marcarLeida(n.id);
-                        }}
-                      >
-                        {n.leida ? 'Marcar no leída' : 'Marcar leída'}
-                      </button>
-                    )}
+                    <button
+                      className="ml-auto text-[11px] text-muted hover:text-text"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (n.leida) desmarcarLeida(n.id);
+                        else marcarLeida(n.id);
+                      }}
+                    >
+                      {n.leida ? 'Marcar no leída' : 'Marcar leída'}
+                    </button>
                   </div>
-                )}
+                </div>
               </div>
-            </div>
+            </FilaNotificacion>
           );
         })}
       </div>

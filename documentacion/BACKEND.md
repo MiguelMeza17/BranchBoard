@@ -1003,7 +1003,7 @@ Tabla `notificaciones` en SQLite, con los campos del frontend: `id`, `tipo`, `pa
 
 Nota: el **merge fallido por conflicto** no genera un tipo de notificación nuevo — se maneja con una alerta síncrona en pantalla para el Líder/Admin en el momento, y si decide enviarla a corregir, reutiliza el caso 2 (`rechazar_revision`). Ver detalle completo en [Flujo de revisión y merge a `dev`](#flujo-de-revisión-y-merge-a-dev).
 
-Comandos Tauri expuestos al frontend: `obtener_notificaciones()` (para el ícono de campana con contador), `marcar_leida(notificacion_id)`, `desmarcar_leida(notificacion_id)` y `marcar_todas_leidas()` (las tres son locales, ver [Sincronización](#sincronización-entre-máquinas-arquitectura-de-eventos)).
+Comandos Tauri expuestos al frontend: `obtener_notificaciones()` (para el ícono de campana con contador), `marcar_leida(notificacion_id)`, `desmarcar_leida(notificacion_id)`, `marcar_todas_leidas()`, `eliminar_notificacion(notificacion_id)` y `eliminar_notificaciones_leidas()` (menos la primera, solo cambian la copia local; eliminar deja la fila con `eliminada = 1` para que no vuelva al sincronizar; ver [Sincronización](#sincronización-entre-máquinas-arquitectura-de-eventos)).
 
 16. **Aprobaron tu tarea** (#334, 2026-12-30) — destinatario: su responsable, si no la autorizó él mismo. La genera `autorizar_merge` al aplicarse. Usa el tipo `editada_aprobada`: la base guarda los tipos permitidos en un `CHECK` y uno nuevo obligaría a rehacer la tabla.
 17. **Comentaron en tu tarea** (#334) — destinatarios: quien la creó y quien la tiene a cargo, menos quien comenta. Tipo `mensaje` **con** `tarea_id` (el mensaje suelto de un compañero no lo lleva).

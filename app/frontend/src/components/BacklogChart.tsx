@@ -5,7 +5,7 @@ import { useTema } from '../lib/tema';
 import { ESTADOS, type Sprint, type Tarea } from '../types';
 import { estadoMeta } from '../lib/ui';
 import { IconoEnLinea } from './Icono';
-import { REJILLA, TINTA, TINTA_SUAVE, VERDE, fechaCorta, lineaHoy, listarDias, sumarDias } from './BurndownChart';
+import { REJILLA, TINTA, TINTA_SUAVE, VERDE, fechaCorta, lineaHoy, lineaMeta, listarDias, sumarDias } from './BurndownChart';
 
 // Avance de un backlog (sin fecha de fin): el ritmo se mide con las últimas 4 semanas, o con los días que
 // lleve si empezó hace menos (mínimo una semana, para que un solo día no lo dispare). Mismas reglas en avance.rs.
@@ -244,13 +244,16 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
             datasets: [
               {
                 label: 'Restantes',
-                data: puntos(restantesSerie),
+                // Sale de 0 (la meta) y baja hasta las tareas del primer día.
+                data: [{ x: 0, y: 0 }, ...puntos(restantesSerie)],
                 borderColor: VERDE,
                 backgroundColor: degradado('34,197,94', 0.22),
                 fill: 'start',
                 borderWidth: 2.5,
+                // Que el borde no corte la línea ni el punto de hoy.
+                clip: 6,
                 stepped: 'before',
-                pointRadius: (c: ScriptableContext<'line'>) => (c.dataIndex === idxHoy ? 5 : 0),
+                pointRadius: (c: ScriptableContext<'line'>) => (c.dataIndex === idxHoy + 1 ? 5 : 0),
                 pointBackgroundColor: VERDE,
                 pointBorderColor: 'rgb(var(--c-surface))',
                 pointBorderWidth: 2,
@@ -281,6 +284,7 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
             ],
           })}
           plugins={[
+            lineaMeta(hayProyeccion ? idxHoy : null),
             lineaHoy(hayProyeccion ? idxHoy : null),
             etiquetaFin(hayProyeccion && fechaEstimada && diasFaltan !== MAX_PROYECCION_DIAS ? `Fin estimado: ${fechaLarga(fechaEstimada)}` : null),
           ]}
@@ -293,7 +297,7 @@ export function BacklogChart({ backlog, tareas, general }: { backlog: Sprint; ta
               legend: { display: false },
               tooltip: {
                 ...tooltip,
-                filter: (item) => item.dataset.label !== 'Proyección',
+                filter: (item) => item.dataset.label !== 'Proyección' && item.dataIndex > 0,
                 displayColors: false,
                 callbacks: { title: tituloTooltip, label: (item) => `Restantes: ${item.parsed.y} tareas` },
               },

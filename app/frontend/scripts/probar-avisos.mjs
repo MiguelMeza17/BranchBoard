@@ -22,7 +22,7 @@ async function cargar(entry) {
   return import(`data:text/javascript;base64,${Buffer.from(codigo).toString('base64')}`);
 }
 
-const { rutaDeAviso } = await cargar('src/lib/avisos.ts');
+const { rutaDeAviso, rutaDeNotificacion } = await cargar('src/lib/avisos.ts');
 const tareas = [{ id: 'T-1', eliminada: false }, { id: 'T-2', eliminada: true }];
 for (const [destino, esperado] of [
   [null, null],
@@ -35,6 +35,27 @@ for (const [destino, esperado] of [
   ['tarea/T-2', { a: '/papelera' }],
   ['tarea/T-9', { a: '/scrum' }],
 ]) assert.deepEqual(rutaDeAviso(destino, tareas), esperado, String(destino));
+
+// Clic en la campana: manda el estado actual de la tarea.
+const T = (id, mas) => ({ id, eliminada: false, estado: 'en producción', ...mas });
+const actuales = [T('A'), T('P', { pendiente_aprobacion: true }), T('E', { edicion_pendiente: true }), T('R', { estado: 'en revisión' }), T('X', { eliminada: true })];
+const foco = (a, id) => ({ a, state: { focusTareaId: id } });
+for (const [tipo, tarea_id, esperado] of [
+  ['tarea_asignada', 'A', foco('/scrum', 'A')],
+  ['inactividad', 'A', foco('/scrum', 'A')],
+  ['aprobacion_tarea', 'P', foco('/pendientes', 'P')],
+  ['aprobacion_tarea', 'A', foco('/scrum', 'A')],
+  ['edicion_pendiente', 'E', foco('/pendientes', 'E')],
+  ['edicion_pendiente', 'A', foco('/scrum', 'A')],
+  ['tarea_a_revision', 'R', foco('/revision', 'R')],
+  ['revision_asignada', 'R', foco('/revision', 'R')],
+  ['tarea_a_revision', 'A', foco('/scrum', 'A')],
+  ['mensaje', 'R', foco('/scrum', 'R')],
+  ['tarea_eliminada', 'X', { a: '/papelera' }],
+  ['tarea_asignada', 'NO', null],
+  ['accion_bd', null, { a: '/ajustes' }],
+  ['mensaje', null, { a: '/chat' }],
+]) assert.deepEqual(rutaDeNotificacion({ tipo, tarea_id }, actuales), esperado, `${tipo} ${tarea_id}`);
 
 const { puedeEliminarDefinitivo } = await cargar('src/lib/permisos.ts');
 const dev = { email: 'dev@example.test', rol: 'Desarrollador' };

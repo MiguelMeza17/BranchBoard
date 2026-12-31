@@ -10,7 +10,7 @@ use crate::error::{Error, Resultado};
 use crate::modelo::{EstadoTarea, Rol, TipoNotificacion, TipoTarea};
 
 /// Versión del esquema a la que queda un `.db` recién abierto.
-pub const VERSION_ESQUEMA: u32 = 18;
+pub const VERSION_ESQUEMA: u32 = 19;
 
 /// Una migración por versión, en orden. La posición `i` lleva de la versión `i` a la `i + 1`.
 fn migraciones() -> Vec<String> {
@@ -343,6 +343,9 @@ fn migraciones() -> Vec<String> {
             PRIMARY KEY (usuario, conversacion)
         ) STRICT;"
             .to_string(),
+        // 19 — Notificaciones que cada quien quitó de su campana. La fila se queda: su `id` evita que
+        // vuelva a crearse al repetir un evento, y su `rowid` es la marca de los avisos de Windows.
+        "ALTER TABLE notificaciones ADD COLUMN eliminada INTEGER NOT NULL DEFAULT 0;".to_string(),
     ]
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useStore } from '../store/useStore';
 import { puedeAutorizarRevisionGrande } from '../lib/permisos';
 import { PageHeader, TipoBadge, Avatar, EmptyState, ReadOnlyTag } from '../components/primitives';
@@ -31,6 +32,18 @@ export function Revision() {
   const [autorizar, setAutorizar] = useState<Tarea | null>(null);
   const [rechazar, setRechazar] = useState<Tarea | null>(null);
   const [asignando, setAsignando] = useState<Tarea | null>(null);
+  const [resaltada, setResaltada] = useState<string | null>(null);
+  const location = useLocation();
+
+  // Llegada desde una notificación: baja hasta la tarea y la resalta un momento.
+  useEffect(() => {
+    const id = (location.state as { focusTareaId?: string } | null)?.focusTareaId;
+    if (!id) return;
+    document.getElementById(`revision-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setResaltada(id);
+    const t = setTimeout(() => setResaltada(null), 2500);
+    return () => clearTimeout(t);
+  }, [location.state]);
 
 
   // Antes de asignar, tanto Líder como Administrador pueden elegir revisor.
@@ -78,7 +91,8 @@ export function Revision() {
                 key={t.id}
                 // Click en cualquier parte abre sus detalles, igual que en Tareas pequeñas.
                 onClick={puedeActuarGrande ? () => setRevisando(t) : undefined}
-                className={`card flex flex-wrap items-center gap-4 p-4 ${
+                id={`revision-${t.id}`}
+                className={`card flex flex-wrap items-center gap-4 p-4 ${resaltada === t.id ? 'ring-2 ring-primary' : ''} ${
                   t.lider_revision_asignado ? 'bg-fuchsia-500/5' : ''
                 } ${puedeActuarGrande ? 'cursor-pointer transition hover:border-border-strong' : ''}`}
               >
@@ -133,7 +147,8 @@ export function Revision() {
                   key={t.id}
                   // Click en cualquier parte abre sus detalles (no tiene hijas).
                   onClick={puedeActuar ? () => setRevisando(t) : undefined}
-                  className={`card flex flex-wrap items-center gap-4 p-4 ${
+                  id={`revision-${t.id}`}
+                  className={`card flex flex-wrap items-center gap-4 p-4 ${resaltada === t.id ? 'ring-2 ring-primary' : ''} ${
                     t.lider_revision_asignado ? 'bg-fuchsia-500/5' : ''
                   } ${puedeActuar ? 'cursor-pointer transition hover:border-border-strong' : ''}`}
                 >

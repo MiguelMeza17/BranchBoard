@@ -302,6 +302,8 @@ pub fn run() {
             comandos_notificaciones::marcar_leida,
             comandos_notificaciones::desmarcar_leida,
             comandos_notificaciones::marcar_todas_leidas,
+            comandos_notificaciones::eliminar_notificacion,
+            comandos_notificaciones::eliminar_notificaciones_leidas,
             comandos_notificaciones::enviar_mensaje,
             comandos_notificaciones::solicitar_accion_bd,
             comandos_chat::obtener_chat,

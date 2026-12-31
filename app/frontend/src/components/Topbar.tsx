@@ -99,15 +99,12 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
 
   const [showNotifs, setShowNotifs] = useState(false);
   const [abrirUnity, setAbrirUnity] = useState(false);
-  const [vistas, setVistas] = useState(false);
   const notifsWrapRef = useRef<HTMLDivElement>(null);
   const notifsPanelRef = useRef<HTMLDivElement>(null);
   const misNotifs = notifs.filter((n) => n.para === email);
   // Las solicitudes de acceso cuentan como sin leer hasta que alguien las responde.
   const solicitudes = useSolicitudes((s) => s.lista.length);
   const noLeidas = misNotifs.filter((n) => !n.leida).length + solicitudes;
-  const totalNotifs = misNotifs.length + solicitudes;
-  const badgeNum = vistas ? totalNotifs : noLeidas;
 
   // Cierra al hacer click en cualquier parte fuera del panel. El panel vive en un
   // portal (document.body), así que hay que revisar tanto el botón como el panel
@@ -236,18 +233,13 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
         <div className="relative" ref={notifsWrapRef}>
           <button
             className="relative grid h-9 w-9 place-items-center rounded-lg border border-border bg-surface-2 text-base transition hover:border-border-strong"
-            onClick={() => {
-              setShowNotifs((v) => !v);
-              setVistas(true);
-            }}
+            onClick={() => setShowNotifs((v) => !v)}
             aria-label={noLeidas > 0 ? `Notificaciones, ${noLeidas} sin leer` : 'Notificaciones'}
           >
             <Icono nombre="campana" className="h-[18px] w-[18px]" />
-            {badgeNum > 0 && (
-              <span className="absolute -right-1 -top-1 h-4 w-4 rounded-full bg-primary">
-                <span className="absolute inset-0 flex translate-x-[-0.1px] translate-y-[0.5px] items-center justify-center text-[11px] font-bold leading-none text-white">
-                  {badgeNum > 99 ? '99+' : badgeNum}
-                </span>
+            {noLeidas > 0 && (
+              <span className="absolute -right-1.5 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold leading-none text-white">
+                {noLeidas > 99 ? '99+' : noLeidas}
               </span>
             )}
           </button>

@@ -641,6 +641,9 @@ interface State {
   marcarLeida: (id: string) => void;
   desmarcarLeida: (id: string) => void;
   marcarTodasLeidas: (email: string) => void;
+  /** Quitan de tu campana, solo en este equipo. */
+  eliminarNotificacion: (id: string) => void;
+  eliminarNotificacionesLeidas: (email: string) => void;
 
   // usuarios / ajustes
   /** Crea el usuario con su correo y rol (la identidad es `cm whoami`, sin contraseña). Devuelve false si ya existe. */
@@ -3021,6 +3024,16 @@ export const useStore = create<State>((set, get) => {
       notificaciones: s.notificaciones.map((n) => (n.para === email ? { ...n, leida: true } : n)),
     }));
     guardarLectura(() => api.marcarTodasLeidas());
+  },
+
+  eliminarNotificacion: (id) => {
+    set((s) => ({ notificaciones: s.notificaciones.filter((n) => n.id !== id) }));
+    guardarLectura(() => api.eliminarNotificacion(id));
+  },
+
+  eliminarNotificacionesLeidas: (email) => {
+    set((s) => ({ notificaciones: s.notificaciones.filter((n) => n.para !== email || !n.leida) }));
+    guardarLectura(() => api.eliminarNotificacionesLeidas());
   },
 
   crearUsuario: async (correo, rol) => {

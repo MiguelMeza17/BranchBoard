@@ -58,6 +58,23 @@ pub fn marcar_todas_leidas_en(estado: &AppState) -> Resultado<usize> {
     estado.con_db(|db| notificaciones::marcar_todas_leidas(db.conexion(), &yo.email))
 }
 
+/// Quita una notificación propia de la campana (local).
+#[tauri::command]
+pub fn eliminar_notificacion(
+    estado: State<'_, AppState>,
+    notificacion_id: String,
+) -> Resultado<()> {
+    let yo = estado.exigir_permiso("eliminar_notificacion")?;
+    estado.con_db(|db| notificaciones::eliminar(db.conexion(), &yo.email, &notificacion_id))
+}
+
+/// Quita de la campana todas las leídas del usuario actual (local). Devuelve cuántas.
+#[tauri::command]
+pub fn eliminar_notificaciones_leidas(estado: State<'_, AppState>) -> Resultado<usize> {
+    let yo = estado.exigir_permiso("eliminar_notificaciones_leidas")?;
+    estado.con_db(|db| notificaciones::eliminar_leidas(db.conexion(), &yo.email))
+}
+
 /// Envía un mensaje manual (máx. 500 caracteres) a otro miembro del equipo vía `ops/` (#118).
 #[tauri::command]
 pub fn enviar_mensaje(
