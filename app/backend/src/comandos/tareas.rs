@@ -323,7 +323,22 @@ pub fn borrar_progreso_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> 
         rol: yo.rol,
     };
 
-    let ramas_a_revertir = estado.con_db(|db| tareas::ramas_de_subarbol(db.conexion(), id))?;
+    let ramas_a_revertir = estado.con_db(|db| tareas::ramas_por_revertir(db.conexion(), id))?;
+    // Revertir descarta lo que haya sin enviar en la carpeta: solo si es de una de estas ramas.
+    let pendientes = ramas::cambios_pendientes(estado, &workspace)?;
+    if !pendientes.is_empty() {
+        let actual = crate::cm::lectura::rama_actual_workspace(estado, &workspace)?.rama;
+        if !ramas_a_revertir
+            .iter()
+            .any(|r| r.eq_ignore_ascii_case(&actual))
+        {
+            return Err(Error::Validacion(format!(
+                "Tienes {} cambio(s) sin enviar en {actual}. Envíalos o descártalos antes de borrar el progreso de {}",
+                pendientes.len(),
+                id.trim()
+            )));
+        }
+    }
     let repo_cm = format!("{}@{}@unity", repo.repo, repo.org);
     for rama in &ramas_a_revertir {
         ramas::revertir_rama_a_base(
@@ -614,13 +629,28 @@ pub async fn eliminar_definitivamente(estado: State<'_, AppState>, id: String) -
 
 /// Versión sin envoltorio Tauri de [`eliminar_definitivamente`] (para pruebas reales).
 pub fn eliminar_definitivamente_en(estado: &AppState, id: &str) -> Resultado<Purga> {
-    let yo = estado.exigir_permiso("eliminar_definitivamente")?;
-    let autor = AutorTarea {
-        email: &yo.email,
-        rol: yo.rol,
-    };
-    let purgadas = estado
-        .con_db(|db| tareas::eliminar_definitivamente(db.conexion(), &autor, id, &ahora_iso()))?;
+    let purgadas = con_ops(estado, "eliminar_definitivamente", |c, autor| {
+        tareas::eliminar_definitivamente(c, autor, id, &ahora_iso())
+    })?;
+    Ok(purgar_ramas(estado, purgadas))
+}
+
+/// "Eliminar todo" de la Papelera (#333): cada quien borra lo que puede; lo demás se queda.
+#[tauri::command]
+pub async fn vaciar_papelera(estado: State<'_, AppState>) -> Resultado<Purga> {
+    vaciar_papelera_en(&estado)
+}
+
+/// Versión sin envoltorio Tauri de [`vaciar_papelera`].
+pub fn vaciar_papelera_en(estado: &AppState) -> Resultado<Purga> {
+    let purgadas = con_ops(estado, "vaciar_papelera", |c, autor| {
+        tareas::vaciar_papelera(c, autor, &ahora_iso())
+    })?;
+    Ok(purgar_ramas(estado, purgadas))
+}
+
+/// Borra las ramas de lo ya purgado, de hojas a raíz.
+fn purgar_ramas(estado: &AppState, purgadas: Vec<Tarea>) -> Purga {
     let mut ramas_sin_borrar = Vec::new();
     if let Ok(repo) = estado.repo_abierto() {
         let repo_cm = format!("{}@{}@unity", repo.repo, repo.org);
@@ -635,10 +665,10 @@ pub fn eliminar_definitivamente_en(estado: &AppState, id: &str) -> Resultado<Pur
             }
         }
     }
-    Ok(Purga {
+    Purga {
         tareas: purgadas,
         ramas_sin_borrar,
-    })
+    }
 }
 
 /// Lista los cambios sin check-in del workspace (`cm status`) indicando si el workspace

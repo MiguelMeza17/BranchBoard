@@ -490,11 +490,11 @@ pub fn revisar_actualizaciones_en(
             )? {
                 resumen.tocados_detectados.push(id.clone());
             }
-            if cerrada {
-                {
-                    tareas::cerrar_por_deteccion(db.conexion(), &autor, &id, &ahora, &hoy)?;
-                    resumen.tareas_cerradas.push(id);
-                }
+            if cerrada
+                && tareas::cerrar_por_deteccion(db.conexion(), &autor, &id, &ahora, &hoy)?.estado
+                    == EstadoTarea::Terminada
+            {
+                resumen.tareas_cerradas.push(id);
             }
         }
 

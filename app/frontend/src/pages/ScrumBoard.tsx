@@ -149,9 +149,11 @@ export function ScrumBoard() {
   const sprints = useStore((s) => s.sprints);
   const showToast = useStore((s) => s.showToast);
 
+  const cargarSprints = useStore((s) => s.cargarSprints);
   useEffect(() => {
     void cargarTareas();
-  }, [cargarTareas, versionDatos]);
+    void cargarSprints();
+  }, [cargarTareas, cargarSprints, versionDatos]);
 
   // Navegación tipo carpeta. Va en la dirección (?dentro=<id>) para que "Volver" regrese a la misma tarea.
   const dentro = params.get('dentro');
@@ -811,11 +813,11 @@ export function ScrumBoard() {
         tarea={salto ? tareasAll.find((t) => t.id === salto.id) ?? null : null}
         to={salto?.to ?? null}
         onClose={() => setSalto(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!salto) return;
           const t = tareasAll.find((x) => x.id === salto.id);
-          if (t && t.estado === 'por hacer' && !t.asignado_a) tomarTarea(salto.id, user.email);
           setSalto(null);
+          if (t && t.estado === 'por hacer' && !t.asignado_a && !(await tomarTarea(salto.id, user.email))) return;
           avanzarA(salto.id, salto.to);
         }}
       />
@@ -852,8 +854,9 @@ export function ScrumBoard() {
         onClose={() => { setMostrarTomarModal(false); setTomarId(null); }}
         onConfirm={() => {
           if (tomarId) {
-            tomarTarea(tomarId, user.email);
-            showToast('Rama creada y tu carpeta ya está en ella — ¡listo para trabajar!');
+            void tomarTarea(tomarId, user.email).then((ok) => {
+              if (ok) showToast('Rama creada y tu carpeta ya está en ella — ¡listo para trabajar!');
+            });
           }
           setMostrarTomarModal(false);
           setTomarId(null);

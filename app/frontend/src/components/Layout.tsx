@@ -6,6 +6,7 @@ import { Topbar } from './Topbar';
 import { useStore } from '../store/useStore';
 import { Toast } from './Toast';
 import { useRevisarSolicitudes } from './SolicitarAcceso';
+import { IrAlAviso, PermisoAvisos } from './Avisos';
 import { AlertaRamaAjena } from './AlertaRamaAjena';
 import { AvisoSinProyecto, useSinProyecto, VentanasProyecto } from './SinProyecto';
 
@@ -141,6 +142,8 @@ export function Layout() {
   return (
     // Al pasar del login a la app, la app entra con un fundido corto.
     <div className="flex h-screen overflow-hidden bg-bg animate-fade-in">
+      <IrAlAviso />
+      <PermisoAvisos />
       {angosta && menuAbierto && (
         <div
           className="fixed inset-0 z-30 bg-black/60 animate-fade-in"

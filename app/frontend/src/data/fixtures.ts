@@ -7,7 +7,9 @@ import type {
   Backup,
   Documento,
   Mensaje,
+  FijadoChat,
   GrupoChat,
+  ReaccionChat,
   Commit,
   WorkspaceUnityVC, CambioTraido } from '../types';
 import { CHAT_GRUPO } from '../types';
@@ -767,7 +769,7 @@ export const mensajes: Mensaje[] = [
   { id: 'G-1', de: ADMIN, para: CHAT_GRUPO, texto: '¡Buenas, equipo! Esta semana cerramos el nivel 2 🎮', fecha: haceMin(60 * 27), leidoPor: [ADMIN, LIDER, DEV, TESTER] },
   { id: 'G-2', de: LIDER, para: CHAT_GRUPO, texto: 'Yo reviso las ramas de UI hoy en la tarde.', fecha: haceMin(60 * 26), leidoPor: [ADMIN, LIDER, DEV] },
   { id: 'G-3', de: TESTER, para: CHAT_GRUPO, texto: 'Encontré un bug con las colisiones de la puerta, ya lo reporté en Testing.', fecha: haceMin(95), leidoPor: [TESTER, LIDER] },
-  { id: 'G-4', de: DEV, para: CHAT_GRUPO, texto: 'Lo miro yo, creo que es el collider del prefab.', fecha: haceMin(90), leidoPor: [DEV] },
+  { id: 'G-4', de: DEV, para: CHAT_GRUPO, texto: 'Lo miro yo, creo que es el collider del prefab.', fecha: haceMin(90), leidoPor: [DEV], responde_a: 'G-3' },
   { id: 'G-5', de: 'colab.arte@freelance.dev', para: CHAT_GRUPO, texto: 'Subí el icono de la poción, queda en revisión 🧪', fecha: haceMin(20), leidoPor: ['colab.arte@freelance.dev'] },
   // Grupo "Arte y sonido"
   { id: 'A-1', de: 'colab.arte@freelance.dev', para: 'GR-arte', texto: '¿Los sprites van en 64x64 o 128x128?', fecha: haceMin(60 * 5), leidoPor: ['colab.arte@freelance.dev', ADMIN, DEV] },
@@ -779,6 +781,13 @@ export const mensajes: Mensaje[] = [
   { id: 'M-4', de: DEV, para: ADMIN, texto: 'Subí las referencias de sonido, quedaron pendientes.', fecha: haceMin(42), leidoPor: [DEV] },
   { id: 'M-5', de: DEV, para: ADMIN, texto: '¿Les das el visto bueno cuando puedas?', fecha: haceMin(41), leidoPor: [DEV] },
   { id: 'M-6', de: ADMIN, para: TESTER, texto: 'Laura, ¿puedes probar el nivel 2 hoy?', fecha: haceMin(180), leidoPor: [ADMIN] },
+];
+
+export const fijadosChat: FijadoChat[] = [{ mensaje_id: 'G-1', por: ADMIN, fecha: haceMin(60 * 27 - 5) }];
+export const reaccionesChat: ReaccionChat[] = [
+  { mensaje_id: 'G-1', usuario: LIDER, emoji: '👍' },
+  { mensaje_id: 'G-1', usuario: DEV, emoji: '👍' },
+  { mensaje_id: 'G-1', usuario: TESTER, emoji: '🎉' },
 ];
 
 export const documentos: Documento[] = [

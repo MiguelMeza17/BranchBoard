@@ -335,6 +335,17 @@ const HERRAMIENTAS: &[Herramienta] = &[
         },
     },
     Herramienta {
+        nombre: "mover_tarea",
+        descripcion: "Mete una tarea que ya existe, con sus subtareas, dentro de otra. Conserva su número. Solo si está sin asignar o por hacer, y la que la recibe no está en revisión ni terminada.",
+        efecto: Efecto::Escribe("La movió dentro de otra tarea"),
+        datos: || {
+            (
+                json!({ "id": texto("Id de la tarea que se mueve"), "dentro_de": texto("Id de la tarea que la recibe") }),
+                &["id", "dentro_de"],
+            )
+        },
+    },
+    Herramienta {
         nombre: "crear_sprint",
         descripcion: "Crea un sprint que empieza hoy y dura `duracion_dias`; sin duración crea un backlog. Solo Líder o Administrador.",
         efecto: Efecto::Escribe(""),
@@ -439,6 +450,7 @@ struct Args {
     archivos: Vec<String>,
     texto: String,
     responsable: Option<String>,
+    dentro_de: String,
     nombre: String,
     descripcion: String,
     duracion_dias: Option<u32>,
@@ -649,6 +661,11 @@ fn ejecutar(estado: &AppState, nombre: &str, mut args: Value, agente: &str) -> R
                 }
             }
             resumenes(estado, &[obtener(estado, &t.id)?])
+        }
+        "mover_tarea" => {
+            let destino = obtener(estado, &a.dentro_de)?.id;
+            comandos::mover_tarea_en(estado, &a.id, &destino)?;
+            resumenes(estado, &[obtener(estado, &a.id)?])
         }
         "crear_sprint" => {
             let s = sprints::crear_sprint_en(

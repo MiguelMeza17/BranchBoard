@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../store/useStore';
-import { puedeEliminarDefinitivo } from '../lib/permisos';
+import { esLiderOAdmin, puedeEliminarDefinitivo } from '../lib/permisos';
 import { PageHeader, Card, EmptyState, TipoBadge, ReadOnlyTag } from '../components/primitives';
 import { ConfirmLock } from '../components/ConfirmLock';
 import { Modal } from '../components/Modal';
@@ -12,6 +12,9 @@ export function Papelera() {
   const tareas = useStore((s) => s.tareas);
   const eliminarDefinitivo = useStore((s) => s.eliminarDefinitivo);
   const restaurarTarea = useStore((s) => s.restaurarTarea);
+  const vaciarPapelera = useStore((s) => s.vaciarPapelera);
+  const [vaciar, setVaciar] = useState(false);
+  const [vaciando, setVaciando] = useState(false);
   const cargarTareas = useStore((s) => s.cargarTareas);
   const versionDatos = useStore((s) => s.versionDatos);
   const [target, setTarget] = useState<Tarea | null>(null);
@@ -36,14 +39,24 @@ export function Papelera() {
         (b.fecha_eliminacion ?? '').localeCompare(a.fecha_eliminacion ?? '') ||
         a.id.localeCompare(b.id, undefined, { numeric: true })
     );
-  const puedeBorrar = puedeEliminarDefinitivo(user.rol);
+  const puedeRestaurar = esLiderOAdmin(user.rol);
+  const borrables = eliminadas.filter((t) => puedeEliminarDefinitivo(user, t, tareas));
+  const ajenas = eliminadas.length - borrables.length;
 
   return (
     <div>
       <PageHeader
         title="Papelera"
-        desc="Tareas eliminadas. Restaurarlas o borrarlas para siempre es exclusivo de Líder/Administrador."
-        actions={!puedeBorrar ? <ReadOnlyTag /> : undefined}
+        desc="Tareas eliminadas. Un Líder o Administrador puede restaurarlas o borrarlas para siempre; los demás, borrar las que crearon."
+        actions={
+          borrables.length > 0 ? (
+            <button className="btn-danger btn-sm" disabled={vaciando} onClick={() => setVaciar(true)}>
+              {vaciando ? 'Eliminando…' : 'Eliminar todo'}
+            </button>
+          ) : eliminadas.length > 0 ? (
+            <ReadOnlyTag />
+          ) : undefined
+        }
       />
 
       <div className="card p-3 sm:p-5">
@@ -74,12 +87,14 @@ export function Papelera() {
                       <p className="mt-2 text-xs text-muted">Motivo: {t.justificacion_eliminacion}</p>
                     )}
                   </div>
-                  {puedeBorrar ? (
+                  {puedeRestaurar || borrables.includes(t) ? (
                     // Los botones no abren los detalles.
                     <div className="flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
-                      <button className="btn-outline btn-sm" onClick={() => void restaurarTarea(t.id)}>
-                        Restaurar
-                      </button>
+                      {puedeRestaurar && (
+                        <button className="btn-outline btn-sm" onClick={() => void restaurarTarea(t.id)}>
+                          Restaurar
+                        </button>
+                      )}
                       <button className="btn-danger btn-sm" onClick={() => setTarget(t)}>
                         Eliminar definitivamente
                       </button>
@@ -153,6 +168,23 @@ export function Papelera() {
           </div>
         )}
       </Modal>
+
+      <ConfirmLock
+        open={vaciar}
+        onClose={() => setVaciar(false)}
+        onConfirm={() => {
+          setVaciar(false);
+          setVaciando(true);
+          void vaciarPapelera().finally(() => setVaciando(false));
+        }}
+        title="Eliminar todo"
+        tone="danger"
+        palabra="eliminar"
+        confirmLabel={`Borrar ${borrables.length} para siempre`}
+        description={`Se ${borrables.length === 1 ? 'borrará 1 tarea' : `borrarán ${borrables.length} tareas`} con sus ramas en Unity Version Control. No se puede deshacer.${
+          ajenas > 0 ? ` ${ajenas === 1 ? 'Queda 1 que creó otra persona' : `Quedan ${ajenas} que creó o comparte otra persona`}.` : ''
+        }`}
+      />
 
       <ConfirmLock
         open={!!target}

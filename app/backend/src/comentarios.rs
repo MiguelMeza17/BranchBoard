@@ -1,13 +1,17 @@
 //! Comentarios de una tarea: los escribe una persona o una IA conectada por MCP a su nombre.
 //! Viajan como evento `comentar_tarea`; el autor es siempre el del evento.
 
+use std::collections::BTreeSet;
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
-use crate::db::tareas as db_tareas;
+use crate::db::notificaciones::Notificacion;
+use crate::db::{tareas as db_tareas, usuarios};
 use crate::error::{Error, Resultado};
 use crate::eventos::{self, Evento};
-use crate::modelo::normalizar_email;
+use crate::modelo::{normalizar_email, TipoNotificacion};
+use crate::notificaciones::emitir_si_falta;
 
 pub const TIPOS: &[&str] = &["comentar_tarea"];
 
@@ -69,7 +73,40 @@ fn guardar(c: &Connection, autor: &str, p: &Payload, fecha: &str) -> Resultado<C
             comentario.ia
         ],
     )?;
+    avisar(c, &comentario)?;
     Ok(comentario)
+}
+
+/// A quien la tiene a cargo y a quien la creó, menos a quien comenta.
+fn avisar(c: &Connection, comentario: &Comentario) -> Resultado<()> {
+    let tarea = db_tareas::obtener(c, &comentario.tarea_id)?;
+    let quien = usuarios::buscar(c, &comentario.autor)?
+        .map(|u| u.nombre)
+        .unwrap_or_else(|| "Un compañero".into());
+    let para: BTreeSet<String> = tarea
+        .asignado_a
+        .iter()
+        .chain([&tarea.creado_por])
+        .map(|correo| normalizar_email(correo))
+        .filter(|correo| !correo.is_empty() && *correo != comentario.autor)
+        .collect();
+    for correo in para {
+        emitir_si_falta(
+            c,
+            &Notificacion {
+                id: format!("noti_{}_{correo}", comentario.id),
+                tipo: TipoNotificacion::Mensaje,
+                para: correo,
+                titulo: format!("{quien} comentó en {}", tarea.id),
+                cuerpo: comentario.texto.chars().take(200).collect(),
+                leida: false,
+                fecha: comentario.fecha.clone(),
+                tarea_id: Some(tarea.id.clone()),
+                accionable: false,
+            },
+        )?;
+    }
+    Ok(())
 }
 
 pub fn comentar(
@@ -157,6 +194,23 @@ mod tests {
         let t = db_tareas::Tarea::nueva("T-101", "Uno", TipoTarea::Audio, ANA, "2026-12-30");
         db_tareas::insertar(db.conexion(), &t).unwrap();
         db
+    }
+
+    #[test]
+    fn avisa_a_quien_la_creo_o_la_lleva_pero_no_a_quien_comenta() {
+        const LEO: &str = "leo@virustf.dev";
+        let base = db();
+        let c = base.conexion();
+        crate::identidad::equipo::alta_de_prueba(c, LEO, Rol::Lider, "2026-12-30");
+        let cuantas = |correo: &str| {
+            crate::db::notificaciones::de_usuario(c, correo)
+                .unwrap()
+                .len()
+        };
+        comentar(c, ANA, "T-101", "mío", None, AHORA).unwrap();
+        assert_eq!((cuantas(ANA), cuantas(LEO)), (0, 0));
+        comentar(c, LEO, "T-101", "revisa esto", None, AHORA).unwrap();
+        assert_eq!((cuantas(ANA), cuantas(LEO)), (1, 0));
     }
 
     #[test]

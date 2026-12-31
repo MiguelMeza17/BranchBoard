@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store/useStore';
 import { tareaVisibleEnTableroPrincipal } from '../lib/permisos';
 import type { Sprint } from '../types';
@@ -15,6 +15,13 @@ export function Avance() {
   const user = useStore((s) => s.currentUser());
   const sprints = useStore((s) => s.sprints);
   const tareas = useStore((s) => s.tareas);
+  const cargarSprints = useStore((s) => s.cargarSprints);
+  const cargarTareas = useStore((s) => s.cargarTareas);
+  const versionDatos = useStore((s) => s.versionDatos);
+  useEffect(() => {
+    void cargarSprints();
+    void cargarTareas();
+  }, [cargarSprints, cargarTareas, versionDatos]);
   // Al entrar se muestra "General".
   const [sprintId, setSprintId] = useState(ID_GENERAL);
   const esGeneral = sprintId === ID_GENERAL;

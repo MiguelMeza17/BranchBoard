@@ -48,7 +48,9 @@ pub fn preparar(
     if configuracion::leer(c, CLAVE_PROYECTO_SERVIDOR)?.is_none() {
         configuracion::guardar(c, CLAVE_PROYECTO_SERVIDOR, id, email, hoy)?;
     }
-    if !nombre.trim().is_empty() {
+    // El cambio de nombre viaja como evento y no toca la tabla del servidor: su nombre es el de cuando se
+    // creó y solo sirve si aquí no hay ninguno.
+    if !nombre.trim().is_empty() && configuracion::leer(c, CLAVE_NOMBRE_PROYECTO)?.is_none() {
         configuracion::guardar(c, CLAVE_NOMBRE_PROYECTO, nombre.trim(), email, hoy)?;
     }
     match refrescar(&db) {
@@ -145,6 +147,27 @@ mod tests {
         assert!(matches!(
             decidir(&db, "nadie@virustf.dev", false).unwrap(),
             Entrada::NoRegistrado { .. }
+        ));
+    }
+
+    #[test]
+    fn reabrir_no_deshace_el_cambio_de_nombre() {
+        let datos = tempfile::tempdir().unwrap();
+        let equipo = [("ana@virustf.dev", Rol::Administrador)];
+        let db = preparar_con(datos.path(), &equipo);
+        configuracion::guardar(
+            db.conexion(),
+            CLAVE_NOMBRE_PROYECTO,
+            "Juego 2",
+            "ana@virustf.dev",
+            HOY,
+        )
+        .unwrap();
+        drop(db);
+        let db = preparar_con(datos.path(), &equipo);
+        assert!(matches!(
+            decidir(&db, "ana@virustf.dev", false).unwrap(),
+            Entrada::Dentro { proyecto, .. } if proyecto == "Juego 2"
         ));
     }
 

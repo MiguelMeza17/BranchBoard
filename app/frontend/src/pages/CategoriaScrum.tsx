@@ -453,11 +453,11 @@ export function CategoriaScrum() {
         tarea={salto ? tareasAll.find((t) => t.id === salto.id) ?? null : null}
         to={salto?.to ?? null}
         onClose={() => setSalto(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!salto) return;
           const t = tareasAll.find((x) => x.id === salto.id);
-          if (t && t.estado === 'por hacer' && !t.asignado_a) tomarTarea(salto.id, user.email);
           setSalto(null);
+          if (t && t.estado === 'por hacer' && !t.asignado_a && !(await tomarTarea(salto.id, user.email))) return;
           avanzarA(salto.id, salto.to);
         }}
       />
@@ -494,8 +494,9 @@ export function CategoriaScrum() {
         onClose={() => { setMostrarTomarModal(false); setTomarId(null); }}
         onConfirm={() => {
           if (tomarId) {
-            tomarTarea(tomarId, user.email);
-            showToast('Rama creada y tu carpeta ya está en ella — ¡listo para trabajar!');
+            void tomarTarea(tomarId, user.email).then((ok) => {
+              if (ok) showToast('Rama creada y tu carpeta ya está en ella — ¡listo para trabajar!');
+            });
           }
           setMostrarTomarModal(false);
           setTomarId(null);

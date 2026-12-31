@@ -45,6 +45,7 @@ pub const TIPOS: &[&str] = &[
     "eliminar_tarea",
     "eliminar_tarea_propia",
     "eliminar_definitivamente",
+    "eliminar_definitivamente_propia",
     "restaurar_tarea",
     "hacer_checkin",
     "crear_en_espera",
@@ -1301,9 +1302,11 @@ pub fn cambiar_estado(
 }
 
 /// Lista las ramas asociadas de `id` y su subárbol activo (de hojas hacia la raíz)
-/// para revertirlas en Unity VC al borrar progreso (#100).
-pub fn ramas_de_subarbol(c: &Connection, id: &str) -> Resultado<Vec<String>> {
+/// para revertirlas en Unity VC al borrar progreso (#100). Comprueba antes que se pueda borrar: lo que
+/// se revierte en Unity VC ya no vuelve.
+pub fn ramas_por_revertir(c: &Connection, id: &str) -> Resultado<Vec<String>> {
     let tarea = db_tareas::obtener(c, id.trim())?;
+    exigir_progreso_borrable(&tarea)?;
     let mut ramas = Vec::new();
     for sub in descendientes_activos(c, &tarea.id)?.into_iter().rev() {
         if let Some(r) = sub.rama_asociada {
@@ -1670,8 +1673,8 @@ pub fn eliminar(
 }
 
 /// Purga definitivamente una tarea de la Papelera y sus subtareas en Papelera (#103).
-/// Solo Líder o Administrador. Devuelve las filas eliminadas en orden raíz -> hojas
-/// para que la capa de comandos pueda purgar sus ramas de hojas hacia raíz.
+/// Líder y Administrador, cualquiera; los demás, solo lo que crearon (#333). Devuelve las filas
+/// eliminadas en orden raíz -> hojas para que la capa de comandos purgue sus ramas de hojas hacia raíz.
 pub fn eliminar_definitivamente(
     c: &Connection,
     autor: &AutorTarea<'_>,
@@ -1683,8 +1686,14 @@ pub fn eliminar_definitivamente(
         id: id.to_string(),
         conservar_estado: false,
     };
+    let solo_de = (!autor.rol.es_lider_o_admin()).then_some(autor.email);
     let mut ev = Evento::nuevo(
-        "eliminar_definitivamente",
+        // El servidor solo deja publicar el primero a Líder y Administrador.
+        if solo_de.is_none() {
+            "eliminar_definitivamente"
+        } else {
+            "eliminar_definitivamente_propia"
+        },
         Some(id),
         &normalizar_email(autor.email),
         serde_json::to_value(&payload).map_err(|e| {
@@ -1696,7 +1705,7 @@ pub fn eliminar_definitivamente(
     ev.timestamp = ahora.to_string();
     let mut purgadas = Vec::new();
     eventos::publicar(c, &ev, |tx| {
-        purgadas = aplicar_eliminar_definitivamente(tx, Some(autor.rol), id)?;
+        purgadas = aplicar_eliminar_definitivamente(tx, solo_de, id)?;
         Ok(())
     })?;
     Ok(purgadas)
@@ -1738,6 +1747,38 @@ pub fn afectadas_al_eliminar(c: &Connection, id: &str) -> Resultado<Vec<Tarea>> 
     Ok(lista)
 }
 
+/// Purga de la Papelera todo lo que `autor` puede borrar (#333), un evento por tarea raíz.
+pub fn vaciar_papelera(
+    c: &Connection,
+    autor: &AutorTarea<'_>,
+    ahora: &str,
+) -> Resultado<Vec<Tarea>> {
+    let en_papelera: Vec<Tarea> = db_tareas::listar(c)?
+        .into_iter()
+        .filter(|t| t.eliminada)
+        .collect();
+    // Primero las que no cuelgan de otra: se llevan sus subtareas. Después, lo propio que quedó bajo
+    // una tarea ajena.
+    let cuelga = |t: &Tarea| {
+        t.tarea_padre_id
+            .as_ref()
+            .is_some_and(|p| en_papelera.iter().any(|x| x.id == *p))
+    };
+    let (resto, raices): (Vec<&Tarea>, Vec<&Tarea>) = en_papelera.iter().partition(|t| cuelga(t));
+    let mut purgadas: Vec<Tarea> = Vec::new();
+    for t in raices.into_iter().chain(resto) {
+        if purgadas.iter().any(|p| p.id == t.id) {
+            continue;
+        }
+        match eliminar_definitivamente(c, autor, &t.id, ahora) {
+            Ok(borradas) => purgadas.extend(borradas),
+            Err(Error::SinPermiso) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(purgadas)
+}
+
 /// Actualiza los indicadores locales de detección (`ultimo_changeset_visto` y
 /// `modificada`) en SQLite sin emitir evento a `ops/` (#104).
 /// Devuelve `true` si la fila cambió.
@@ -1775,6 +1816,12 @@ pub fn cerrar_por_deteccion(
     fecha_completada: &str,
 ) -> Resultado<Tarea> {
     let id = id.trim();
+    // Reabierta: su rama sigue unida, así que se cerraría sola en la siguiente vuelta. La termina
+    // quien autorice la unión.
+    let tarea = db_tareas::obtener(c, id)?;
+    if tarea.reaperturas > 0 {
+        return Ok(tarea);
+    }
     let payload = PayloadTareaCerradaDeteccion {
         id: id.to_string(),
         fecha_completada: fecha_completada.to_string(),
@@ -2836,7 +2883,7 @@ pub fn registrar_merge_autorizado(
     );
     ev.timestamp = ahora.to_string();
     eventos::publicar(c, &ev, |tx| {
-        aplicar_autorizar_merge(tx, autor.email, Some(autor.rol), &payload)
+        aplicar_autorizar_merge(tx, autor.email, Some(autor.rol), &payload, ahora)
     })?;
     db_tareas::listar(c)
 }
@@ -3214,7 +3261,16 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
                     Error::Validacion(format!("eliminar_definitivamente inválido: {e}"))
                 })?;
             let rol = rol_de(c, &evento.usuario)?;
-            aplicar_eliminar_definitivamente(c, rol, &payload.id)?;
+            exigir_lider_o_admin(rol)?;
+            aplicar_eliminar_definitivamente(c, None, &payload.id)?;
+            Ok(())
+        }
+        "eliminar_definitivamente_propia" => {
+            let payload: PayloadDesasignarTarea = serde_json::from_value(evento.payload.clone())
+                .map_err(|e| {
+                    Error::Validacion(format!("eliminar_definitivamente_propia inválido: {e}"))
+                })?;
+            aplicar_eliminar_definitivamente(c, Some(&evento.usuario), &payload.id)?;
             Ok(())
         }
         "hacer_checkin" => {
@@ -3275,7 +3331,7 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
             let payload: PayloadAutorizarMerge = serde_json::from_value(evento.payload.clone())
                 .map_err(|e| Error::Validacion(format!("autorizar_merge inválido: {e}")))?;
             let rol = rol_de(c, &evento.usuario)?;
-            aplicar_autorizar_merge(c, &evento.usuario, rol, &payload)
+            aplicar_autorizar_merge(c, &evento.usuario, rol, &payload, &evento.timestamp)
         }
         "rechazar_revision" => {
             let payload: PayloadRechazarRevision =
@@ -3716,29 +3772,34 @@ fn aplicar_cambiar_estado(
         }
     }
 
-    recalcular_padres(c, tarea.tarea_padre_id)?;
+    recalcular_padres(c, tarea.tarea_padre_id.clone())?;
 
     if anterior_estado != EstadoTarea::EnRevision && payload.estado == EstadoTarea::EnRevision {
-        emitir_a_roles_si_falta(c, &[Rol::Lider, Rol::Administrador], |correo| {
-            Notificacion {
-                id: format!("noti_rev_{}_{}_{}", tarea.id, correo, ahora),
-                tipo: TipoNotificacion::TareaARevision,
-                para: correo.to_string(),
-                titulo: "Una tarea pasó a revisión".into(),
-                cuerpo: format!("\"{}\" ({}) pasó a revisión.", tarea.titulo, tarea.id),
-                leida: false,
-                fecha: ahora.to_string(),
-                tarea_id: Some(tarea.id.clone()),
-                accionable: false,
+        let aviso = |correo: &str| Notificacion {
+            id: format!("noti_rev_{}_{}_{}", tarea.id, correo, ahora),
+            tipo: TipoNotificacion::TareaARevision,
+            para: correo.to_string(),
+            titulo: "Una tarea pasó a revisión".into(),
+            cuerpo: format!("\"{}\" ({}) pasó a revisión.", tarea.titulo, tarea.id),
+            leida: false,
+            fecha: ahora.to_string(),
+            tarea_id: Some(tarea.id.clone()),
+            accionable: false,
+        };
+        emitir_a_roles_si_falta(c, &[Rol::Lider, Rol::Administrador], aviso)?;
+        // El responsable de la general también puede aprobar sus subtareas (`exigir_revisor`).
+        if let Some(padre) = &tarea.tarea_padre_id {
+            let cargo = db_tareas::obtener(c, padre)?.asignado_a;
+            if let Some(correo) = cargo.map(|x| normalizar_email(&x)).filter(|x| *x != autor) {
+                emitir_si_falta(c, &aviso(&correo))?;
             }
-        })?;
+        }
     }
 
     Ok(aviso_prestamos)
 }
 
-fn aplicar_borrar_progreso(c: &Connection, payload: &PayloadBorrarProgreso) -> Resultado<()> {
-    let mut tarea = db_tareas::obtener(c, &payload.id)?;
+fn exigir_progreso_borrable(tarea: &Tarea) -> Resultado<()> {
     if tarea.eliminada {
         return Err(Error::Validacion(format!(
             "La tarea {} está en la Papelera",
@@ -3751,6 +3812,12 @@ fn aplicar_borrar_progreso(c: &Connection, payload: &PayloadBorrarProgreso) -> R
             tarea.id
         )));
     }
+    Ok(())
+}
+
+fn aplicar_borrar_progreso(c: &Connection, payload: &PayloadBorrarProgreso) -> Resultado<()> {
+    let mut tarea = db_tareas::obtener(c, &payload.id)?;
+    exigir_progreso_borrable(&tarea)?;
 
     let descendientes = descendientes_activos(c, &tarea.id)?;
     commits::borrar_de_tarea(c, &tarea.id)?;
@@ -3808,6 +3875,7 @@ fn aplicar_reabrir_tarea(
 
     tarea.reaperturas += 1;
     tarea.estado = EstadoTarea::EnRevision;
+    tarea.fecha_completada = None;
     db_tareas::actualizar(c, &tarea)?;
     recalcular_padres(c, tarea.tarea_padre_id.clone())?;
 
@@ -4233,12 +4301,12 @@ fn aplicar_restaurar_tarea(
     Ok(lista)
 }
 
+/// `solo_de`: si viene, todo lo que se borra tiene que haberlo creado esa persona.
 fn aplicar_eliminar_definitivamente(
     c: &Connection,
-    rol_conocido: Option<Rol>,
+    solo_de: Option<&str>,
     id: &str,
 ) -> Resultado<Vec<Tarea>> {
-    exigir_lider_o_admin(rol_conocido)?;
     let raiz = db_tareas::obtener(c, id)?;
     if !raiz.eliminada {
         return Err(Error::Validacion(format!(
@@ -4249,6 +4317,14 @@ fn aplicar_eliminar_definitivamente(
     let raiz_id = raiz.id.clone();
     let mut purgadas = vec![raiz];
     recolectar_descendientes_papelera(c, &raiz_id, &mut purgadas)?;
+    if let Some(yo) = solo_de.map(normalizar_email) {
+        if purgadas
+            .iter()
+            .any(|t| normalizar_email(&t.creado_por) != yo)
+        {
+            return Err(Error::SinPermiso);
+        }
+    }
 
     // Borrar de hojas a raíz por orden limpio.
     for t in purgadas.iter().rev() {
@@ -4517,6 +4593,7 @@ fn aplicar_autorizar_merge(
     autor_email: &str,
     rol_conocido: Option<Rol>,
     payload: &PayloadAutorizarMerge,
+    ahora: &str,
 ) -> Resultado<()> {
     let mut tarea = db_tareas::obtener(c, &payload.id)?;
     if tarea.eliminada {
@@ -4534,6 +4611,33 @@ fn aplicar_autorizar_merge(
     tarea.fecha_completada = Some(payload.fecha_completada.clone());
     tarea.modificada = false;
     db_tareas::actualizar(c, &tarea)?;
+    let quien = normalizar_email(autor_email);
+    if let Some(responsable) = tarea
+        .asignado_a
+        .as_deref()
+        .map(normalizar_email)
+        .filter(|r| *r != quien)
+    {
+        emitir_si_falta(
+            c,
+            &Notificacion {
+                id: format!(
+                    "noti_unida_{}_{}_{}",
+                    tarea.id,
+                    tarea.reaperturas,
+                    payload.changeset.unwrap_or(0)
+                ),
+                tipo: TipoNotificacion::EditadaAprobada,
+                para: responsable,
+                titulo: "Aprobaron tu tarea".into(),
+                cuerpo: format!("\"{}\" ({}) ya está unida.", tarea.titulo, tarea.id),
+                leida: false,
+                fecha: ahora.to_string(),
+                tarea_id: Some(tarea.id.clone()),
+                accionable: false,
+            },
+        )?;
+    }
     recalcular_padres(c, padre)
 }
 
@@ -7685,7 +7789,12 @@ mod tests {
             .unwrap();
             assert_eq!(r.estado, EstadoTarea::EnRevision);
             assert_eq!(r.reaperturas, n);
+            assert_eq!(r.fecha_completada, None);
         }
+
+        // Su rama sigue unida a dev: la detección no la vuelve a cerrar.
+        let t = cerrar_por_deteccion(c, &autor_dev, "T-101", "2026-11-15T10:20:00Z", HOY).unwrap();
+        assert_eq!(t.estado, EstadoTarea::EnRevision);
 
         cambiar_estado(
             c,
@@ -7695,6 +7804,8 @@ mod tests {
             "2026-11-15T10:30:00Z",
         )
         .unwrap();
+        // Terminada: se rechaza antes de tocar su rama en Unity VC.
+        assert!(ramas_por_revertir(c, "T-101").is_err());
         let err =
             reabrir(c, &autor_lider, "T-101", "Motivo 4", "2026-11-15T10:31:00Z").unwrap_err();
         assert!(err.to_string().contains("Administrador"));
@@ -8142,6 +8253,125 @@ mod tests {
                 .all(|t| t.id != tarea.id || t.eliminada));
             assert_eq!(listar_papelera(c).unwrap()[0].id, tarea.id);
         }
+    }
+
+    #[test]
+    fn vaciar_papelera_borra_lo_propio_y_el_lider_todo() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let lider = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        let dev = AutorTarea {
+            email: DEV,
+            rol: Rol::Desarrollador,
+        };
+        let nueva = |id: &str, creador: &str, padre: Option<&str>| {
+            let mut t = db_tareas::Tarea::nueva(id, id, TipoTarea::Scripting, creador, HOY);
+            t.tarea_padre_id = padre.map(str::to_string);
+            t.eliminada = true;
+            for db in [&e.db_a, &e.db_b] {
+                db_tareas::insertar(db.conexion(), &t).unwrap();
+            }
+        };
+        nueva("T-201", DEV, None);
+        nueva("T-201-1", DEV, Some("T-201"));
+        // General propia con una subtarea ajena: no se puede llevar la de otra persona.
+        nueva("T-202", DEV, None);
+        nueva("T-202-1", LIDER, Some("T-202"));
+        // Subtarea propia bajo una ajena: se va sola.
+        nueva("T-203", LIDER, None);
+        nueva("T-203-1", DEV, Some("T-203"));
+
+        assert!(matches!(
+            eliminar_definitivamente(c, &dev, "T-203", "2026-11-15T15:00:00Z"),
+            Err(Error::SinPermiso)
+        ));
+        let mut ids: Vec<String> = vaciar_papelera(c, &dev, "2026-11-15T15:00:01Z")
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        ids.sort();
+        assert_eq!(ids, ["T-201", "T-201-1", "T-203-1"]);
+
+        // Un evento forjado no borra lo ajeno.
+        let forjado = Evento::nuevo(
+            "eliminar_definitivamente_propia",
+            Some("T-203"),
+            DEV,
+            serde_json::json!({ "id": "T-203", "conservar_estado": false }),
+        );
+        assert!(matches!(
+            aplicar_evento(c, &forjado),
+            Err(Error::SinPermiso)
+        ));
+
+        assert_eq!(e.sincronizar_b().descartados, 0);
+        assert_eq!(listar_papelera(e.db_b.conexion()).unwrap().len(), 3);
+        assert_eq!(
+            vaciar_papelera(c, &lider, "2026-11-15T15:00:02Z")
+                .unwrap()
+                .len(),
+            3
+        );
+        assert!(listar_papelera(c).unwrap().is_empty());
+        assert_eq!(e.sincronizar_b().descartados, 0);
+        assert!(listar_papelera(e.db_b.conexion()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn avisa_la_revision_a_quien_lleva_la_general_y_la_aprobacion_al_responsable() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let mut general = db_tareas::Tarea::nueva("T-301", "G", TipoTarea::Scripting, LIDER, HOY);
+        general.asignado_a = Some(TESTER.into());
+        general.estado = EstadoTarea::EnProduccion;
+        db_tareas::insertar(c, &general).unwrap();
+        let mut sub = db_tareas::Tarea::nueva("T-301-1", "S", TipoTarea::Scripting, LIDER, HOY);
+        sub.tarea_padre_id = Some("T-301".into());
+        sub.asignado_a = Some(DEV.into());
+        sub.estado = EstadoTarea::EnProduccion;
+        db_tareas::insertar(c, &sub).unwrap();
+        let cuantas = |correo: &str, tipo: TipoNotificacion| {
+            notificaciones::de_usuario(c, correo)
+                .unwrap()
+                .iter()
+                .filter(|n| n.tipo == tipo && n.tarea_id.as_deref() == Some("T-301-1"))
+                .count()
+        };
+        let dev = AutorTarea {
+            email: DEV,
+            rol: Rol::Desarrollador,
+        };
+        cambiar_estado(
+            c,
+            &dev,
+            "T-301-1",
+            EstadoTarea::EnRevision,
+            "2026-11-15T15:00:00Z",
+        )
+        .unwrap();
+        assert_eq!(cuantas(TESTER, TipoNotificacion::TareaARevision), 1);
+        assert_eq!(cuantas(LIDER, TipoNotificacion::TareaARevision), 1);
+        assert_eq!(cuantas(DEV, TipoNotificacion::TareaARevision), 0);
+
+        let lider = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        registrar_merge_autorizado(
+            c,
+            &lider,
+            "T-301-1",
+            "/main/dev",
+            Some(7),
+            "2026-11-15T15:01:00Z",
+        )
+        .unwrap();
+        assert_eq!(cuantas(DEV, TipoNotificacion::EditadaAprobada), 1);
+        assert_eq!(cuantas(LIDER, TipoNotificacion::EditadaAprobada), 0);
     }
 
     #[test]

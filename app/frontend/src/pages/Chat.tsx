@@ -5,6 +5,8 @@ import { CHAT_GRUPO, type GrupoChat, type Mensaje, type Usuario } from '../types
 import { Modal } from '../components/Modal';
 import { avatarColor } from '../lib/ui';
 import { Icono } from '../components/Icono';
+import { ChatMensaje } from '../components/ChatMensaje';
+import { estaSilenciada, filtrarPersonas, meMencionan, mencionAbierta, nombreCompleto, sinLeerDe, useAhoraSilencios } from '../lib/chat';
 
 const MAX_MENSAJE = 1000;
 
@@ -74,6 +76,8 @@ interface Conversacion {
   subtitulo: string;
   ultimo?: Mensaje;
   sinLeer: number;
+  /** Hay un mensaje sin leer que te menciona. */
+  mencion: boolean;
   u?: Usuario;
   grupo?: GrupoChat;
   esGrupo: boolean;
@@ -99,6 +103,26 @@ export function Chat() {
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
   const eliminados = useStore((s) => s.chatsEliminados);
   const eliminarChat = useStore((s) => s.eliminarChat);
+  const silenciados = useStore((s) => s.chatsSilenciados);
+  const ahora = useAhoraSilencios(silenciados);
+  const silenciar = useStore((s) => s.silenciarChat);
+  const quitarSilencio = useStore((s) => s.quitarSilencioChat);
+  const fijadosTodos = useStore((s) => s.fijadosChat);
+  const fijar = useStore((s) => s.fijarMensajeChat);
+  const salirGrupo = useStore((s) => s.salirGrupoChat);
+  const agregarAGrupo = useStore((s) => s.agregarAGrupoChat);
+  const tareas = useStore((s) => s.tareas);
+  const cargarTareas = useStore((s) => s.cargarTareas);
+  const versionDatos = useStore((s) => s.versionDatos);
+  const [confirmarSalir, setConfirmarSalir] = useState(false);
+  const [agregando, setAgregando] = useState(false);
+  const [respondiendo, setRespondiendo] = useState<string | null>(null);
+  const [mencionados, setMencionados] = useState<Usuario[]>([]);
+  const [cursor, setCursor] = useState(0);
+  const [opcion, setOpcion] = useState(0);
+  const [mencionCerrada, setMencionCerrada] = useState(false);
+  const [resaltado, setResaltado] = useState<string | null>(null);
+  const cuadro = useRef<HTMLTextAreaElement>(null);
   const [texto, setTexto] = useState('');
   const [buscar, setBuscar] = useState('');
   const fin = useRef<HTMLDivElement>(null);
@@ -116,7 +140,10 @@ export function Chat() {
       : mensajes.filter((m) => (m.de === yo.email && m.para === id) || (m.de === id && m.para === yo.email));
     return desde ? todos.filter((m) => m.fecha > desde) : todos;
   };
-  const sinLeer = (conv: Mensaje[]) => conv.filter((m) => m.de !== yo.email && !m.leidoPor.includes(yo.email)).length;
+  const sinLeer = (conv: Mensaje[]) => {
+    const nuevos = sinLeerDe(conv, yo.email);
+    return { sinLeer: nuevos.length, mencion: nuevos.some((m) => meMencionan(m, yo.email)) };
+  };
 
   const grupo: Conversacion = useMemo(() => {
     const conv = deConversacion(CHAT_GRUPO);
@@ -125,7 +152,7 @@ export function Chat() {
       titulo: proyecto,
       subtitulo: `${usuarios.length} integrantes`,
       ultimo: conv[conv.length - 1],
-      sinLeer: sinLeer(conv),
+      ...sinLeer(conv),
       esGrupo: true,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -137,7 +164,7 @@ export function Chat() {
       .filter((g) => !q || g.nombre.toLowerCase().includes(q))
       .map((g) => {
         const conv = deConversacion(g.id);
-        return { id: g.id, titulo: g.nombre, subtitulo: `${g.miembros.length} integrantes`, ultimo: conv[conv.length - 1], sinLeer: sinLeer(conv), grupo: g, esGrupo: true };
+        return { id: g.id, titulo: g.nombre, subtitulo: `${g.miembros.length} integrantes`, ultimo: conv[conv.length - 1], ...sinLeer(conv), grupo: g, esGrupo: true };
       })
       .filter((c) => !eliminados[c.id] || c.ultimo || c.id === abierta)
       .sort((a, b) => (b.ultimo?.fecha ?? b.grupo!.fecha).localeCompare(a.ultimo?.fecha ?? a.grupo!.fecha));
@@ -150,7 +177,7 @@ export function Chat() {
       .filter((u) => !q || `${u.nombre} ${u.apellido}`.toLowerCase().includes(q))
       .map((u) => {
         const conv = deConversacion(u.email);
-        return { id: u.email, titulo: `${u.nombre} ${u.apellido}`, subtitulo: u.rol, ultimo: conv[conv.length - 1], sinLeer: sinLeer(conv), u, esGrupo: false };
+        return { id: u.email, titulo: `${u.nombre} ${u.apellido}`, subtitulo: u.rol, ultimo: conv[conv.length - 1], ...sinLeer(conv), u, esGrupo: false };
       })
       .filter((c) => c.ultimo || c.id === abierta)
       .sort((a, b) => (b.ultimo?.fecha ?? '').localeCompare(a.ultimo?.fecha ?? ''));
@@ -171,14 +198,60 @@ export function Chat() {
   useEffect(() => {
     fin.current?.scrollIntoView({ block: 'end' });
   }, [abierta, conv.length]);
+  // Las menciones y la respuesta son de una conversación: no pasan a otra.
+  useEffect(() => {
+    setRespondiendo(null);
+    setMencionados([]);
+  }, [abierta]);
+  useEffect(() => {
+    void cargarTareas();
+  }, [cargarTareas, versionDatos]);
+  useEffect(() => {
+    if (!resaltado) return;
+    const t = setTimeout(() => setResaltado(null), 1800);
+    return () => clearTimeout(t);
+  }, [resaltado]);
+
+  const tareasPorId = useMemo(() => new Map(tareas.filter((t) => !t.eliminada).map((t) => [t.id, t])), [tareas]);
+  const porId = new Map(conv.map((m) => [m.id, m]));
+  const fijados = fijadosTodos.flatMap((f) => porId.get(f.mensaje_id) ?? []);
+  const idsFijados = new Set(fijados.map((m) => m.id));
+  const citado = respondiendo ? porId.get(respondiendo) : undefined;
+  const irAMensaje = (id: string) => {
+    document.getElementById(`chat-mensaje-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setResaltado(id);
+  };
+
+  // Lista de personas al escribir @.
+  const mencionables = esGrupo ? miembrosAbiertos.filter((u) => u.email !== yo.email) : otro ? [otro] : [];
+  const mencion = mencionCerrada ? null : mencionAbierta(texto, cursor);
+  const sugeridos = mencion ? filtrarPersonas(mencionables, mencion.filtro).slice(0, 6) : [];
+  const elegida = Math.min(opcion, sugeridos.length - 1);
+  const mencionar = (u: Usuario) => {
+    if (!mencion) return;
+    const antes = `${texto.slice(0, mencion.inicio)}@${nombreCompleto(u)} `;
+    const despues = texto.slice(cursor).replace(/^ /, '');
+    if (antes.length + despues.length > MAX_MENSAJE) return;
+    setTexto(antes + despues);
+    setCursor(antes.length);
+    setMencionados((v) => [...v.filter((x) => x.email !== u.email), u]);
+    requestAnimationFrame(() => {
+      cuadro.current?.focus();
+      cuadro.current?.setSelectionRange(antes.length, antes.length);
+    });
+  };
 
   const mandar = async () => {
     if (!valida || !texto.trim() || enviando.current) return;
     enviando.current = true;
     const enviado = texto;
     try {
+      const menciones = mencionados.filter((u) => enviado.includes(`@${nombreCompleto(u)}`)).map((u) => u.email);
       // Si falla, el texto se queda en el cuadro; y no se borra lo que se siguió escribiendo.
-      if (await enviar(abierta, enviado)) setTexto((actual) => (actual === enviado ? '' : actual));
+      if (await enviar(abierta, enviado, menciones, citado?.id ?? null)) {
+        setTexto((actual) => (actual === enviado ? '' : actual));
+        setRespondiendo((actual) => (actual === (citado?.id ?? null) ? null : actual));
+      }
     } finally {
       enviando.current = false;
     }
@@ -188,6 +261,7 @@ export function Chat() {
 
   const Fila = ({ c }: { c: Conversacion }) => {
     const activo = c.id === abierta;
+    const enSilencio = estaSilenciada(silenciados, c.id, ahora);
     const prefijo = c.ultimo
       ? c.ultimo.de === yo.email
         ? 'Tú: '
@@ -211,11 +285,21 @@ export function Chat() {
             <span className={`truncate text-xs ${c.sinLeer ? 'text-muted' : 'text-faint'}`}>
               {c.ultimo ? `${prefijo}${c.ultimo.texto}` : c.subtitulo}
             </span>
-            {c.sinLeer > 0 && (
-              <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-white">
-                {c.sinLeer}
-              </span>
-            )}
+            <span className="flex shrink-0 items-center gap-1">
+              {enSilencio && <Icono nombre="campanaTachada" className="h-3.5 w-3.5 text-faint" sinColor title="En silencio" />}
+              {c.mencion && (
+                <span className="grid h-5 w-5 place-items-center rounded-full bg-amber-500/20 text-[11px] font-bold text-amber-300" title="Te mencionaron">
+                  @
+                </span>
+              )}
+              {c.sinLeer > 0 && (
+                <span
+                  className={`grid h-5 min-w-5 place-items-center rounded-full px-1 text-[10px] font-bold ${enSilencio ? 'bg-surface-3 text-muted' : 'bg-primary text-white'}`}
+                >
+                  {c.sinLeer}
+                </span>
+              )}
+            </span>
           </span>
         </span>
       </button>
@@ -297,10 +381,50 @@ export function Chat() {
                   </button>
                 )
               )}
-              {!esGeneral && (
-                <MenuOpciones onEliminar={() => setConfirmarEliminar(true)} />
-              )}
+              <div className="ml-auto flex shrink-0 items-center gap-1">
+                {estaSilenciada(silenciados, abierta, ahora) && (
+                  <Icono nombre="campanaTachada" className="h-4 w-4 text-faint" sinColor title="En silencio" />
+                )}
+                <MenuOpciones
+                  opciones={[
+                    ...(estaSilenciada(silenciados, abierta, ahora)
+                      ? [
+                          {
+                            icono: 'campana',
+                            texto: silenciados[abierta] ? `Quitar silencio (hasta ${hora(silenciados[abierta]!)})` : 'Quitar silencio',
+                            alPulsar: () => void quitarSilencio(abierta),
+                          },
+                        ]
+                      : [
+                          { icono: 'campanaTachada', texto: 'Silenciar 1 hora', alPulsar: () => void silenciar(abierta, 1) },
+                          { icono: 'campanaTachada', texto: 'Silenciar 8 horas', alPulsar: () => void silenciar(abierta, 8) },
+                          { icono: 'campanaTachada', texto: 'Silenciar siempre', alPulsar: () => void silenciar(abierta, null) },
+                        ]),
+                    ...(grupoAbierto
+                      ? [
+                          ...(companeros.some((u) => !grupoAbierto.miembros.includes(u.email))
+                            ? [{ icono: 'mas', texto: 'Agregar personas', alPulsar: () => setAgregando(true) }]
+                            : []),
+                          { icono: 'puerta', texto: 'Salir del grupo', peligro: true, alPulsar: () => setConfirmarSalir(true) },
+                        ]
+                      : []),
+                    ...(esGeneral
+                      ? []
+                      : [{ icono: 'papelera', texto: 'Eliminar chat', peligro: true, alPulsar: () => setConfirmarEliminar(true) }]),
+                  ]}
+                />
+              </div>
             </header>
+
+            {fijados.length > 0 && (
+              <BarraFijados
+                key={abierta}
+                fijados={fijados}
+                nombre={(email) => (email === yo.email ? 'Tú' : autor(email)?.nombre ?? email)}
+                onIrA={irAMensaje}
+                onQuitar={(id) => void fijar(id, false)}
+              />
+            )}
 
             <div className="flex-1 overflow-y-auto bg-[radial-gradient(circle_at_top,rgba(99,102,241,0.06),transparent_60%)] px-4 py-4">
               {conv.length === 0 && <p className="mt-10 text-center text-sm text-faint">Todavía no hay mensajes. ¡Saluda! 👋</p>}
@@ -318,44 +442,111 @@ export function Chat() {
                         <span className="rounded-full bg-surface-2 px-3 py-1 text-[11px] text-faint">{dia(m.fecha)}</span>
                       </div>
                     )}
-                    <div className={`flex items-end gap-2 ${mio ? 'justify-end' : 'justify-start'} ${seguido ? 'mt-0.5' : 'mt-2.5'}`}>
-                      {conAutor && (seguido || !quien ? <span className="w-7 shrink-0" /> : <Inicial u={quien} size={28} />)}
-                      <div
-                        className={`max-w-[75%] whitespace-pre-wrap break-words px-3.5 py-2 text-sm shadow-sm ${
-                          mio ? 'rounded-2xl rounded-br-md bg-primary text-white' : 'rounded-2xl rounded-bl-md border border-border bg-surface-2 text-text'
-                        }`}
-                      >
-                        {conAutor && !seguido && quien && (
-                          <span className="mb-0.5 block text-xs font-semibold" style={{ color: avatarColor(quien.email) }}>
-                            {quien.nombre} {quien.apellido}
-                          </span>
-                        )}
-                        {m.texto}
-                        <span className={`ml-2 inline-block translate-y-0.5 text-[10px] ${mio ? 'text-white/70' : 'text-faint'}`}>{hora(m.fecha)}</span>
-                      </div>
-                    </div>
+                    <ChatMensaje
+                      m={m}
+                      yo={yo.email}
+                      usuarios={usuarios}
+                      tareas={tareasPorId}
+                      nombreAutor={conAutor && !seguido && quien ? nombreCompleto(quien) : undefined}
+                      avatar={conAutor && (seguido || !quien ? <span className="w-7 shrink-0" /> : <Inicial u={quien} size={28} />)}
+                      seguido={seguido}
+                      original={m.responde_a ? porId.get(m.responde_a) : undefined}
+                      fijado={idsFijados.has(m.id)}
+                      resaltado={resaltado === m.id}
+                      onResponder={() => {
+                        setRespondiendo(m.id);
+                        cuadro.current?.focus();
+                      }}
+                      onIrA={irAMensaje}
+                    />
                   </div>
                 );
               })}
               <div ref={fin} />
             </div>
 
+            {citado && (
+              <div className="flex items-center gap-2 border-t border-border px-3 pt-2">
+                <span className="min-w-0 flex-1 rounded-md border-l-2 border-primary bg-surface-2 px-2 py-1 text-xs">
+                  <span className="block truncate font-semibold text-text">
+                    Respondes a {citado.de === yo.email ? 'tu mensaje' : autor(citado.de)?.nombre ?? citado.de}
+                  </span>
+                  <span className="block truncate text-muted">{citado.texto}</span>
+                </span>
+                <button type="button" className="btn-ghost h-8 w-8 rounded-lg p-0 text-lg leading-none" aria-label="No responder" onClick={() => setRespondiendo(null)}>
+                  ×
+                </button>
+              </div>
+            )}
             <form
-              className="flex items-end gap-2 border-t border-border p-3"
+              className={`relative flex items-end gap-2 p-3 ${citado ? '' : 'border-t border-border'}`}
               onSubmit={(e) => {
                 e.preventDefault();
                 void mandar();
               }}
             >
+              {sugeridos.length > 0 && (
+                <div
+                  id="chat-menciones"
+                  role="listbox"
+                  aria-label="Mencionar a"
+                  className="absolute bottom-full left-3 right-3 z-20 mb-1 max-w-xs overflow-hidden rounded-xl border border-border bg-surface-2 py-1 shadow-pop"
+                >
+                  {sugeridos.map((u, i) => (
+                    <button
+                      key={u.email}
+                      id={`chat-mencion-${i}`}
+                      type="button"
+                      role="option"
+                      aria-selected={i === elegida}
+                      tabIndex={-1}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onMouseEnter={() => setOpcion(i)}
+                      onClick={() => mencionar(u)}
+                      className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm text-text ${i === elegida ? 'bg-primary-soft' : ''}`}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{nombreCompleto(u)}</span>
+                      <span className="shrink-0 text-[11px] text-faint">{u.rol}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <textarea
+                ref={cuadro}
+                aria-controls={sugeridos.length ? 'chat-menciones' : undefined}
+                aria-activedescendant={sugeridos.length ? `chat-mencion-${elegida}` : undefined}
                 className="input max-h-32 min-h-[40px] flex-1 resize-none py-2"
                 rows={1}
                 maxLength={MAX_MENSAJE}
                 placeholder={esGrupo ? `Escribe en ${grupoAbierto?.nombre ?? proyecto}…` : `Escribe a ${otro?.nombre}…`}
                 value={texto}
                 autoFocus
-                onChange={(e) => setTexto(e.target.value)}
+                onChange={(e) => {
+                  setTexto(e.target.value);
+                  setCursor(e.target.selectionStart);
+                  setOpcion(0);
+                  setMencionCerrada(false);
+                }}
+                onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
+                onBlur={() => setMencionCerrada(true)}
                 onKeyDown={(e) => {
+                  if (sugeridos.length > 0) {
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setOpcion((elegida + (e.key === 'ArrowDown' ? 1 : -1) + sugeridos.length) % sugeridos.length);
+                      return;
+                    }
+                    if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                      e.preventDefault();
+                      mencionar(sugeridos[elegida]);
+                      return;
+                    }
+                    if (e.key === 'Escape') {
+                      setMencionCerrada(true);
+                      return;
+                    }
+                  }
+                  if (e.key === 'Escape') setRespondiendo(null);
                   // Enter envía; Shift+Enter hace salto de línea.
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
@@ -401,6 +592,39 @@ export function Chat() {
       >
         <p className="text-sm text-muted">Se borra de tu lista con sus mensajes. A los demás no les cambia nada.</p>
       </Modal>
+
+      <Modal
+        open={confirmarSalir && !!grupoAbierto}
+        onClose={() => setConfirmarSalir(false)}
+        title={`¿Salir de "${grupoAbierto?.nombre}"?`}
+        size="sm"
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <button className="btn-ghost btn-sm" onClick={() => setConfirmarSalir(false)}>Cancelar</button>
+            <button
+              className="btn-danger btn-sm"
+              onClick={() => {
+                setConfirmarSalir(false);
+                void salirGrupo(abierta).then((listo) => listo && navigate('/chat'));
+              }}
+            >
+              Salir
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-muted">
+          Dejas de ver el grupo y de recibir sus mensajes. Para volver, alguien del grupo tiene que agregarte.
+        </p>
+      </Modal>
+
+      <AgregarPersonasModal
+        open={agregando && !!grupoAbierto}
+        nombre={grupoAbierto?.nombre ?? ''}
+        personas={companeros.filter((u) => !grupoAbierto?.miembros.includes(u.email))}
+        onClose={() => setAgregando(false)}
+        onAgregar={(personas) => agregarAGrupo(abierta, personas)}
+      />
 
       <Modal
         open={verIntegrantes && esGrupo}
@@ -485,8 +709,63 @@ export function Chat() {
   );
 }
 
-// Menú de tres puntos de la cabecera del chat (por ahora solo "Eliminar chat").
-function MenuOpciones({ onEliminar }: { onEliminar: () => void }) {
+// Mensajes fijados de la conversación: el último, y los demás al desplegar.
+function BarraFijados({
+  fijados,
+  nombre,
+  onIrA,
+  onQuitar,
+}: {
+  fijados: Mensaje[];
+  nombre: (email: string) => string;
+  onIrA: (id: string) => void;
+  onQuitar: (id: string) => void;
+}) {
+  const [todos, setTodos] = useState(false);
+  return (
+    <div className="flex items-start gap-2 border-b border-border bg-surface-2 px-4 py-1.5">
+      <Icono nombre="fijar" className="mt-1.5 h-4 w-4 text-muted" sinColor title="Mensajes fijados" />
+      <div className="max-h-40 min-w-0 flex-1 overflow-y-auto">
+        {(todos ? fijados : fijados.slice(0, 1)).map((m) => (
+          <div key={m.id} className="flex items-center gap-1">
+            <button
+              type="button"
+              title="Ir al mensaje"
+              onClick={() => onIrA(m.id)}
+              className="min-w-0 flex-1 truncate rounded px-1 py-1 text-left text-xs text-muted transition hover:bg-surface-3 hover:text-text"
+            >
+              <span className="font-semibold text-text">{nombre(m.de)}:</span> {m.texto}
+            </button>
+            <button
+              type="button"
+              aria-label="Quitar de fijados"
+              title="Quitar de fijados"
+              onClick={() => onQuitar(m.id)}
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted transition hover:bg-surface-3 hover:text-text"
+            >
+              ×
+            </button>
+          </div>
+        ))}
+      </div>
+      {fijados.length > 1 && (
+        <button type="button" className="mt-1 shrink-0 text-xs font-medium text-primary hover:underline" aria-expanded={todos} onClick={() => setTodos((v) => !v)}>
+          {todos ? 'Ver menos' : `Ver los ${fijados.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface OpcionMenu {
+  icono: string;
+  texto: string;
+  peligro?: boolean;
+  alPulsar: () => void;
+}
+
+// Menú de tres puntos de la cabecera del chat.
+function MenuOpciones({ opciones }: { opciones: OpcionMenu[] }) {
   const [abierto, setAbierto] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -499,7 +778,7 @@ function MenuOpciones({ onEliminar }: { onEliminar: () => void }) {
   }, [abierto]);
 
   return (
-    <div ref={ref} className="relative ml-auto">
+    <div ref={ref} className="relative">
       <button
         type="button"
         aria-label="Opciones del chat"
@@ -510,17 +789,20 @@ function MenuOpciones({ onEliminar }: { onEliminar: () => void }) {
         ⋮
       </button>
       {abierto && (
-        <div className="absolute right-0 top-full z-20 mt-1 w-44 origin-top-right animate-scale-in overflow-hidden rounded-xl border border-border bg-surface-2 py-1 shadow-pop">
-          <button
-            type="button"
-            onClick={() => {
-              setAbierto(false);
-              onEliminar();
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-300 transition hover:bg-red-500/10"
-          >
-            <Icono nombre="papelera" className="h-4 w-4" sinColor /> Eliminar chat
-          </button>
+        <div className="absolute right-0 top-full z-20 mt-1 w-60 origin-top-right animate-scale-in overflow-hidden rounded-xl border border-border bg-surface-2 py-1 shadow-pop">
+          {opciones.map((o) => (
+            <button
+              key={o.texto}
+              type="button"
+              onClick={() => {
+                setAbierto(false);
+                o.alPulsar();
+              }}
+              className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition ${o.peligro ? 'text-red-300 hover:bg-red-500/10' : 'text-text hover:bg-surface-3'}`}
+            >
+              <Icono nombre={o.icono} className="h-4 w-4" sinColor /> {o.texto}
+            </button>
+          ))}
         </div>
       )}
     </div>
@@ -545,8 +827,6 @@ function NuevoGrupoModal({
     setElegidos([]);
     onClose();
   };
-  const alternar = (email: string) =>
-    setElegidos((v) => (v.includes(email) ? v.filter((x) => x !== email) : [...v, email]));
 
   return (
     <Modal
@@ -574,24 +854,81 @@ function NuevoGrupoModal({
       <label className="label">Nombre del grupo</label>
       <input className="input" autoFocus maxLength={60} value={nombre} onChange={(e) => setNombre(e.target.value)} />
       <div className="label mt-4">Integrantes ({elegidos.length})</div>
-      <div className="max-h-64 space-y-1 overflow-y-auto">
-        {companeros.map((u) => {
-          const marcado = elegidos.includes(u.email);
-          return (
-            <label
-              key={u.email}
-              className={`flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 transition ${marcado ? 'bg-primary-soft' : 'hover:bg-surface-2'}`}
-            >
-              <input type="checkbox" className="accent-primary" checked={marcado} onChange={() => alternar(u.email)} />
-              <Inicial u={u} size={28} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm text-text">{u.nombre} {u.apellido}</span>
-                <span className="block text-[11px] text-faint">{u.rol}</span>
-              </span>
-            </label>
-          );
-        })}
-      </div>
+      <ElegirPersonas personas={companeros} elegidos={elegidos} onCambiar={setElegidos} />
+    </Modal>
+  );
+}
+
+function ElegirPersonas({ personas, elegidos, onCambiar }: { personas: Usuario[]; elegidos: string[]; onCambiar: (v: string[]) => void }) {
+  return (
+    <div className="max-h-64 space-y-1 overflow-y-auto">
+      {personas.map((u) => {
+        const marcado = elegidos.includes(u.email);
+        return (
+          <label
+            key={u.email}
+            className={`flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 transition ${marcado ? 'bg-primary-soft' : 'hover:bg-surface-2'}`}
+          >
+            <input
+              type="checkbox"
+              className="accent-primary"
+              checked={marcado}
+              onChange={() => onCambiar(marcado ? elegidos.filter((x) => x !== u.email) : [...elegidos, u.email])}
+            />
+            <Inicial u={u} size={28} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm text-text">{u.nombre} {u.apellido}</span>
+              <span className="block text-[11px] text-faint">{u.rol}</span>
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+function AgregarPersonasModal({
+  open,
+  nombre,
+  personas,
+  onClose,
+  onAgregar,
+}: {
+  open: boolean;
+  nombre: string;
+  personas: Usuario[];
+  onClose: () => void;
+  onAgregar: (personas: string[]) => Promise<boolean>;
+}) {
+  const [elegidos, setElegidos] = useState<string[]>([]);
+  const [guardando, setGuardando] = useState(false);
+  const cerrar = () => {
+    setElegidos([]);
+    onClose();
+  };
+  const agregar = async () => {
+    setGuardando(true);
+    const listo = await onAgregar(elegidos);
+    setGuardando(false);
+    if (listo) cerrar();
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={cerrar}
+      title={`Agregar a "${nombre}"`}
+      subtitle="Verán también los mensajes anteriores."
+      size="sm"
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <button className="btn-ghost btn-sm" onClick={cerrar}>Cancelar</button>
+          <button className="btn-primary btn-sm" disabled={elegidos.length === 0 || guardando} onClick={() => void agregar()}>
+            Agregar
+          </button>
+        </div>
+      }
+    >
+      <ElegirPersonas personas={personas} elegidos={elegidos} onCambiar={setElegidos} />
     </Modal>
   );
 }

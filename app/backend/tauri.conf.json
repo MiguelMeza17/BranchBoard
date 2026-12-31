@@ -60,6 +60,7 @@
       "nsis": {
         "installerIcon": "icons/instalador.ico",
         "installMode": "both",
+        "installerHooks": "instalador/limpiar.nsh",
         "languages": ["SpanishInternational"]
       }
     }

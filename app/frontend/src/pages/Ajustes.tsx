@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../store/useStore';
-import { esLiderOAdmin, puedeEliminarProyecto, puedeRestaurarBackup } from '../lib/permisos';
+import { esLiderOAdmin, puedeEliminarProyecto, puedeReportarBd, puedeRestaurarBackup } from '../lib/permisos';
 import { PageHeader, EmptyState } from '../components/primitives';
 import { Seccion } from '../components/Seccion';
 import { ConfirmLock } from '../components/ConfirmLock';
 import { Modal } from '../components/Modal';
 import { SeccionConectarIA } from '../components/ConectarIA';
+import { SeccionNotificaciones } from '../components/Avisos';
 import { SeccionSubirAlServidor } from '../components/SubirProyecto';
 import { api, enTauri, mensajeDeError, type InfoActualizacion } from '../lib/api';
 
@@ -31,13 +32,14 @@ export function Ajustes() {
       <PageHeader title="Ajustes" desc="Acciones administrativas del proyecto. Cada sección aparece según tu rol." />
       <div className="space-y-3">
         <SeccionActualizar />
+        <SeccionNotificaciones />
         <SeccionConectarIA />
         {puedeEliminarProyecto(user.rol) && <SeccionSubirAlServidor />}
         {puedeEliminarProyecto(user.rol) && <SeccionExportarProyecto carpeta={proyectoLocal} />}
         <SeccionBackups />
         <SeccionProyecto admin={puedeEliminarProyecto(user.rol) && !proyectoLocal} />
         {!esLiderOAdmin(user.rol) && (
-          <EmptyState icon="candado" title="Sin acciones administrativas" desc="Con tu rol actual no hay ajustes que gestionar aparte de reportar problemas de BD." />
+          <EmptyState icon="candado" title="Sin acciones administrativas" desc={`Con tu rol actual no hay ajustes que gestionar${puedeReportarBd(user.rol) ? ' aparte de reportar problemas de BD' : ''}.`} />
         )}
       </div>
     </div>
@@ -163,7 +165,14 @@ function SeccionBackups() {
   const backups = useStore((s) => s.backups);
   const tamanoActual = useStore((s) => s.tamanoActual);
   const restaurarBackup = useStore((s) => s.restaurarBackup);
-  const showToast = useStore((s) => s.showToast);
+  const cargarBackups = useStore((s) => s.cargarBackups);
+  const enServidor = useStore((s) => s.backupsEnServidor);
+  const reportarProblemaBd = useStore((s) => s.reportarProblemaBd);
+  const [ocupado, setOcupado] = useState(false);
+  const esAdmin = puedeRestaurarBackup(user.rol);
+  useEffect(() => {
+    if (esAdmin) void cargarBackups();
+  }, [esAdmin, cargarBackups]);
   // La fila "Actual" es la base de datos en uso: siempre arriba y con la fecha de hoy.
   const hoy = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD en hora local
   const [restaurar, setRestaurar] = useState<string | null>(null);
@@ -171,9 +180,15 @@ function SeccionBackups() {
   const [motivo, setMotivo] = useState('');
   const enRestaurar = backups.find((b) => b.id === restaurar);
 
-  if (puedeRestaurarBackup(user.rol)) {
+  if (esAdmin) {
     return (
       <Seccion title="Copias de seguridad">
+        {enServidor && (
+          <p className="mb-3 text-sm text-muted">
+            Los datos de este proyecto están en el servidor. Estas copias quedan en tu equipo y no se pueden restaurar desde
+            aquí: no cambiarían lo que ve el equipo.
+          </p>
+        )}
         <div className="space-y-2">
           <div className="flex items-center justify-between rounded-lg border border-primary/50 bg-primary-soft px-3 py-2.5">
             <div className="text-sm">
@@ -189,14 +204,23 @@ function SeccionBackups() {
                 <span className="ml-2 text-xs text-faint">{b.tamano}</span>
                 {b.nota && <div className="text-[11px] text-faint">{b.nota}</div>}
               </div>
-              <button className="btn-outline btn-sm" onClick={() => setRestaurar(b.id)}>Restaurar</button>
+              {!enServidor && (
+                <button className="btn-outline btn-sm" onClick={() => setRestaurar(b.id)}>Restaurar</button>
+              )}
             </div>
           ))}
         </div>
         <ConfirmLock
           open={!!restaurar}
           onClose={() => setRestaurar(null)}
-          onConfirm={() => { if (restaurar) restaurarBackup(restaurar); setRestaurar(null); }}
+          onConfirm={async () => {
+            if (!restaurar || ocupado) return;
+            setOcupado(true);
+            await restaurarBackup(restaurar);
+            setOcupado(false);
+            setRestaurar(null);
+          }}
+          ocupado={ocupado}
           title="Restaurar copia"
           tone="danger"
           palabra="restaurar"
@@ -208,6 +232,7 @@ function SeccionBackups() {
   }
 
   // Líder / Desarrollador: reportar problema
+  if (!puedeReportarBd(user.rol)) return null;
   return (
     <Seccion title="Base de datos">
       <p className="text-sm text-muted">Solo el Administrador puede restaurar backups. Si detectas un problema, repórtalo.</p>
@@ -220,7 +245,12 @@ function SeccionBackups() {
         footer={
           <>
             <button className="btn-ghost" onClick={() => setReportar(false)}>Cancelar</button>
-            <button className="btn-primary" disabled={motivo.trim().length < 3} onClick={() => { showToast('Reporte enviado a los Administradores'); setReportar(false); setMotivo(''); }}>Enviar</button>
+            <button className="btn-primary" disabled={ocupado || motivo.trim().length < 3} onClick={async () => {
+              setOcupado(true);
+              const enviado = await reportarProblemaBd(motivo);
+              setOcupado(false);
+              if (enviado) { setReportar(false); setMotivo(''); }
+            }}>Enviar</button>
           </>
         }
       >
@@ -238,6 +268,7 @@ function SeccionProyecto({ admin }: { admin: boolean }) {
   const renombrar = useStore((s) => s.renombrarProyecto);
   const showToast = useStore((s) => s.showToast);
   const [nombre, setNombre] = useState(proyecto);
+  useEffect(() => setNombre(proyecto), [proyecto]);
   const [open, setOpen] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -269,7 +300,7 @@ function SeccionProyecto({ admin }: { admin: boolean }) {
       <label className="label">Nombre del proyecto</label>
       <div className="flex flex-wrap gap-2">
         <input className="input max-w-sm" value={nombre} onChange={(e) => setNombre(e.target.value)} />
-        <button className="btn-outline btn-sm" disabled={!cambio} onClick={() => renombrar(nombre)}>
+        <button className="btn-outline btn-sm" disabled={!cambio || ocupado} onClick={async () => { setOcupado(true); await renombrar(nombre); setOcupado(false); }}>
           Guardar
         </button>
       </div>

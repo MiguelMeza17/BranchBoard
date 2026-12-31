@@ -12,6 +12,7 @@ export function CrearSprintModal({ tipo, onClose }: { tipo: 'sprint' | 'backlog'
   const [descripcion, setDescripcion] = useState('');
   const [dias, setDias] = useState('14');
   const [tocado, setTocado] = useState(false);
+  const [creando, setCreando] = useState(false);
   const esSprint = tipo === 'sprint';
   const nDias = Number(dias);
   const errorNombre = !nombre.trim() ? 'Escribe el nombre.' : null;
@@ -40,13 +41,16 @@ export function CrearSprintModal({ tipo, onClose }: { tipo: 'sprint' | 'backlog'
           <button
             type="button"
             className="btn-primary btn-sm"
-            onClick={() => {
+            disabled={creando}
+            onClick={async () => {
               if (errorNombre || errorDias) {
                 setTocado(true);
                 return;
               }
-              crearSprint(nombre.trim(), descripcion.trim(), esSprint, esSprint ? nDias : null);
-              cerrar();
+              setCreando(true);
+              const ok = await crearSprint(nombre.trim(), descripcion.trim(), esSprint, esSprint ? nDias : null);
+              setCreando(false);
+              if (ok) cerrar();
             }}
           >
             Crear

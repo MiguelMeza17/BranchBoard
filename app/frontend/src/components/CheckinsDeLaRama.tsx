@@ -271,6 +271,7 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
   const operando = useStore(s => s.descartandoPendientes || s.eliminandoCheckin || s.checkinEnCurso);
   const [descarte, setDescarte] = useState<{ ruta: string | null } | null>(null);
   const [abierto, setAbierto] = useState(false);
+  const [creandoRama, setCreandoRama] = useState(false);
   const [mensaje, setMensaje] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [tipo, setTipo] = useState<TipoTarea>(TIPOS_TAREA[0]);
@@ -367,12 +368,13 @@ export function PendingChanges({ tarea }: { tarea: Tarea }) {
                 <button
                   type="button"
                   className="btn-primary btn-sm"
-                  disabled={!mensaje.trim() || (crearRama && !espera)}
-                  onClick={() => {
-                    if (crearRama) {
-                      if (espera) crearRamaDesdeEspera(espera.id, { titulo: mensaje.trim(), detalles: descripcion.trim(), tipo });
-                    }
-                    cerrar();
+                  disabled={!mensaje.trim() || (crearRama && !espera) || creandoRama}
+                  onClick={async () => {
+                    if (!espera) return;
+                    setCreandoRama(true);
+                    const ok = await crearRamaDesdeEspera(espera.id, { titulo: mensaje.trim(), detalles: descripcion.trim(), tipo });
+                    setCreandoRama(false);
+                    if (ok) cerrar();
                   }}
                 >
                   {crearRama ? <><Icono nombre="branches" className="h-3.5 w-3.5" sinColor /> Crear rama</> : '⇡ Enviar cambios'}

@@ -1,10 +1,11 @@
-//! Chat: `mensajes_chat` y `grupos_chat` viajan por `ops/`; `chat_leidos` y
-//! `chats_eliminados` son **locales por usuario** (no salen de esta máquina).
+//! Chat: `mensajes_chat`, `grupos_chat`, `chat_fijados`, `chat_reacciones` y `chat_miembros` se
+//! comparten por eventos; `chat_leidos`, `chats_eliminados` y `chats_silenciados` son **locales por
+//! usuario** (no salen de esta máquina).
 //!
 //! Una conversación es el grupo general (`grupo`), el id de un grupo creado por
 //! el equipo o, en un privado, el email de la otra persona.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -26,7 +27,7 @@ pub struct GrupoChat {
 }
 
 /// Un mensaje, igual que `Mensaje` en el frontend.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Mensaje {
     pub id: String,
     pub de: String,
@@ -37,6 +38,44 @@ pub struct Mensaje {
     /// Quiénes ya lo leyeron **en esta máquina** (los leídos son locales).
     #[serde(default, rename = "leidoPor")]
     pub leido_por: Vec<String>,
+    /// Correos de las personas mencionadas con `@` (#336).
+    #[serde(default)]
+    pub menciones: Vec<String>,
+    /// Mensaje de la misma conversación al que responde (#336).
+    #[serde(default)]
+    pub responde_a: Option<String>,
+}
+
+impl Mensaje {
+    /// La conversación tal como la nombra `yo` (la misma de la ruta `/chat/:id`).
+    pub fn conversacion_para(&self, yo: &str) -> &str {
+        if self.para == yo {
+            &self.de
+        } else {
+            &self.para
+        }
+    }
+
+    pub fn misma_conversacion(&self, otro: &Mensaje) -> bool {
+        self.para == otro.para && (!self.para.contains('@') || self.de == otro.de)
+            || (self.para.contains('@') && self.para == otro.de && self.de == otro.para)
+    }
+}
+
+/// Un mensaje fijado en su conversación.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Fijado {
+    pub mensaje_id: String,
+    pub por: String,
+    pub fecha: String,
+}
+
+/// La reacción de una persona a un mensaje.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Reaccion {
+    pub mensaje_id: String,
+    pub usuario: String,
+    pub emoji: String,
 }
 
 fn lista_de_json(f: &Row<'_>, i: usize) -> rusqlite::Result<Vec<String>> {
@@ -110,7 +149,7 @@ pub fn grupos_de(c: &Connection, usuario: &str) -> Resultado<Vec<GrupoChat>> {
         .collect())
 }
 
-const COLUMNAS_MENSAJE: &str = "id, de, para, texto, fecha";
+const COLUMNAS_MENSAJE: &str = "id, de, para, texto, fecha, menciones, responde_a";
 
 fn mensaje_de_fila(f: &Row<'_>) -> rusqlite::Result<Mensaje> {
     Ok(Mensaje {
@@ -120,6 +159,8 @@ fn mensaje_de_fila(f: &Row<'_>) -> rusqlite::Result<Mensaje> {
         texto: f.get(3)?,
         fecha: f.get(4)?,
         leido_por: Vec::new(),
+        menciones: lista_de_json(f, 5)?,
+        responde_a: f.get(6)?,
     })
 }
 
@@ -143,9 +184,21 @@ pub fn guardar_mensaje(c: &Connection, m: &Mensaje) -> Resultado<()> {
     if buscar_mensaje(c, &m.id)?.is_some() {
         return Err(Error::Validacion(format!("Ya existe {}", m.id)));
     }
+    let menciones =
+        serde_json::to_string(&m.menciones).map_err(|e| Error::Interno(e.to_string()))?;
     c.execute(
-        &format!("INSERT INTO mensajes_chat ({COLUMNAS_MENSAJE}) VALUES (?1, ?2, ?3, ?4, ?5)"),
-        params![m.id, m.de, m.para, m.texto, m.fecha],
+        &format!(
+            "INSERT INTO mensajes_chat ({COLUMNAS_MENSAJE}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+        ),
+        params![
+            m.id,
+            m.de,
+            m.para,
+            m.texto,
+            m.fecha,
+            menciones,
+            m.responde_a
+        ],
     )?;
     for usuario in &m.leido_por {
         marcar_mensaje_leido(c, &m.id, usuario)?;
@@ -287,11 +340,7 @@ pub fn listar_visibles(
 
     let mut visibles = Vec::new();
     for m in candidatos {
-        let conv = if m.para == yo {
-            m.de.as_str()
-        } else {
-            m.para.as_str()
-        };
+        let conv = m.conversacion_para(yo);
         if !conv.contains('@')
             && conv != GRUPO_GENERAL
             && !grupos_usuario.iter().any(|g| g.id == conv)
@@ -306,6 +355,203 @@ pub fn listar_visibles(
         visibles.push(m);
     }
     con_leidos(c, visibles)
+}
+
+/// Fila del último mensaje guardado en esta base; 0 si no hay.
+pub fn ultima_fila(c: &Connection) -> Resultado<i64> {
+    Ok(c.query_row(
+        "SELECT COALESCE(MAX(rowid), 0) FROM mensajes_chat",
+        [],
+        |f| f.get(0),
+    )?)
+}
+
+/// Mensajes de otros que `yo` no ha leído, guardados después de `fila`, en orden de llegada.
+/// Descarta los de chats eliminados, pero **no** revisa los grupos.
+pub fn sin_leer_desde_fila(c: &Connection, yo: &str, fila: i64) -> Resultado<Vec<(i64, Mensaje)>> {
+    let mut consulta = c.prepare(&format!(
+        "SELECT {COLUMNAS_MENSAJE}, m.rowid FROM mensajes_chat m
+         WHERE m.rowid > ?2 AND m.de != ?1 AND (m.para = ?1 OR m.para NOT LIKE '%@%')
+           AND NOT EXISTS (SELECT 1 FROM chat_leidos l WHERE l.mensaje_id = m.id AND l.usuario = ?1)
+           AND m.fecha > COALESCE((SELECT e.desde FROM chats_eliminados e
+                                    WHERE e.usuario = ?1
+                                      AND e.conversacion = CASE WHEN m.para = ?1 THEN m.de ELSE m.para END), '')
+         ORDER BY m.rowid"
+    ))?;
+    let filas = consulta.query_map(params![yo, fila], |f| Ok((f.get(7)?, mensaje_de_fila(f)?)))?;
+    Ok(filas.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Silencia una conversación para `yo` hasta `hasta`; `None` = siempre.
+pub fn silenciar(c: &Connection, yo: &str, conv: &str, hasta: Option<&str>) -> Resultado<()> {
+    c.execute(
+        "INSERT INTO chats_silenciados (usuario, conversacion, hasta) VALUES (?1, ?2, ?3)
+         ON CONFLICT (usuario, conversacion) DO UPDATE SET hasta = excluded.hasta",
+        params![yo, conv, hasta],
+    )?;
+    Ok(())
+}
+
+pub fn quitar_silencio(c: &Connection, yo: &str, conv: &str) -> Resultado<()> {
+    c.execute(
+        "DELETE FROM chats_silenciados WHERE usuario = ?1 AND conversacion = ?2",
+        params![yo, conv],
+    )?;
+    Ok(())
+}
+
+/// Conversaciones silenciadas por `yo` que siguen en silencio en `ahora`: `{ conversación -> hasta }`.
+pub fn silenciados_de(
+    c: &Connection,
+    yo: &str,
+    ahora: &str,
+) -> Resultado<BTreeMap<String, Option<String>>> {
+    let mut consulta = c.prepare(
+        "SELECT conversacion, hasta FROM chats_silenciados
+         WHERE usuario = ?1 AND (hasta IS NULL OR hasta > ?2)",
+    )?;
+    let filas = consulta.query_map(params![yo, ahora], |f| Ok((f.get(0)?, f.get(1)?)))?;
+    Ok(filas.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Fecha del último cambio de fijado de un mensaje, si lo hubo.
+pub fn fecha_fijado(c: &Connection, mensaje_id: &str) -> Resultado<Option<String>> {
+    Ok(c.query_row(
+        "SELECT fecha FROM chat_fijados WHERE mensaje_id = ?1",
+        [mensaje_id],
+        |f| f.get(0),
+    )
+    .optional()?)
+}
+
+/// Fija o quita un mensaje. Un cambio más viejo que el guardado (o repetido) no hace nada.
+pub fn fijar(c: &Connection, id: &str, fijado: bool, por: &str, fecha: &str) -> Resultado<()> {
+    c.execute(
+        "INSERT INTO chat_fijados (mensaje_id, fijado, por, fecha) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (mensaje_id) DO UPDATE SET
+            fijado = excluded.fijado, por = excluded.por, fecha = excluded.fecha
+         WHERE excluded.fecha > chat_fijados.fecha",
+        params![id, fijado, por, fecha],
+    )?;
+    Ok(())
+}
+
+/// Todos los mensajes fijados, del más reciente al más viejo.
+pub fn fijados(c: &Connection) -> Resultado<Vec<Fijado>> {
+    let mut consulta = c.prepare(
+        "SELECT mensaje_id, por, fecha FROM chat_fijados WHERE fijado = 1 ORDER BY fecha DESC",
+    )?;
+    let filas = consulta.query_map([], |f| {
+        Ok(Fijado {
+            mensaje_id: f.get(0)?,
+            por: f.get(1)?,
+            fecha: f.get(2)?,
+        })
+    })?;
+    Ok(filas.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Fecha del último cambio de esa reacción, si la hubo.
+pub fn fecha_reaccion(
+    c: &Connection,
+    mensaje_id: &str,
+    usuario: &str,
+    emoji: &str,
+) -> Resultado<Option<String>> {
+    Ok(c.query_row(
+        "SELECT fecha FROM chat_reacciones WHERE mensaje_id = ?1 AND usuario = ?2 AND emoji = ?3",
+        params![mensaje_id, usuario, emoji],
+        |f| f.get(0),
+    )
+    .optional()?)
+}
+
+/// Pone o quita una reacción, con la misma regla de [`fijar`].
+pub fn reaccionar(
+    c: &Connection,
+    mensaje_id: &str,
+    usuario: &str,
+    emoji: &str,
+    activa: bool,
+    fecha: &str,
+) -> Resultado<()> {
+    c.execute(
+        "INSERT INTO chat_reacciones (mensaje_id, usuario, emoji, activa, fecha)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (mensaje_id, usuario, emoji) DO UPDATE SET
+            activa = excluded.activa, fecha = excluded.fecha
+         WHERE excluded.fecha > chat_reacciones.fecha",
+        params![mensaje_id, usuario, emoji, activa, fecha],
+    )?;
+    Ok(())
+}
+
+/// Todas las reacciones puestas, en el orden en que se pusieron.
+pub fn reacciones(c: &Connection) -> Resultado<Vec<Reaccion>> {
+    let mut consulta = c.prepare(
+        "SELECT mensaje_id, usuario, emoji FROM chat_reacciones WHERE activa = 1 ORDER BY fecha, rowid",
+    )?;
+    let filas = consulta.query_map([], |f| {
+        Ok(Reaccion {
+            mensaje_id: f.get(0)?,
+            usuario: f.get(1)?,
+            emoji: f.get(2)?,
+        })
+    })?;
+    Ok(filas.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Fecha de la última entrada o salida de una persona en un grupo, si la hubo.
+pub fn fecha_membresia(c: &Connection, grupo: &str, usuario: &str) -> Resultado<Option<String>> {
+    Ok(c.query_row(
+        "SELECT fecha FROM chat_miembros WHERE grupo_id = ?1 AND usuario = ?2",
+        params![grupo, usuario],
+        |f| f.get(0),
+    )
+    .optional()?)
+}
+
+/// Mete o saca a una persona de un grupo. `false` si no cambió nada (repetido o más viejo).
+pub fn cambiar_membresia(
+    c: &Connection,
+    grupo: &GrupoChat,
+    usuario: &str,
+    dentro: bool,
+    fecha: &str,
+) -> Resultado<bool> {
+    if fecha_membresia(c, &grupo.id, usuario)?.is_some_and(|previa| fecha <= previa.as_str()) {
+        return Ok(false);
+    }
+    c.execute(
+        "INSERT OR REPLACE INTO chat_miembros (grupo_id, usuario, dentro, fecha)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![grupo.id, usuario, dentro, fecha],
+    )?;
+    let mut miembros: BTreeSet<&str> = grupo.miembros.iter().map(String::as_str).collect();
+    let cambio = if dentro {
+        miembros.insert(usuario)
+    } else {
+        miembros.remove(usuario)
+    };
+    if cambio {
+        let json = serde_json::to_string(&miembros).map_err(|e| Error::Interno(e.to_string()))?;
+        c.execute(
+            "UPDATE grupos_chat SET miembros = ?2 WHERE id = ?1",
+            params![grupo.id, json],
+        )?;
+    }
+    Ok(cambio)
+}
+
+/// Deja como leídos por `usuario` los mensajes del grupo hasta `fecha`: quien entra ve lo anterior,
+/// pero no le cuenta como nuevo.
+pub fn leer_historial(c: &Connection, usuario: &str, grupo: &str, fecha: &str) -> Resultado<()> {
+    c.execute(
+        "INSERT OR IGNORE INTO chat_leidos (mensaje_id, usuario)
+         SELECT id, ?1 FROM mensajes_chat WHERE para = ?2 AND fecha <= ?3",
+        params![usuario, grupo, fecha],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -325,6 +571,7 @@ mod tests {
             texto: "Hola".into(),
             fecha: format!("2026-11-{fecha}T10:00:00Z"),
             leido_por: vec![de.into()],
+            ..Default::default()
         }
     }
 

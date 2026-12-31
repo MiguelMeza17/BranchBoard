@@ -43,6 +43,10 @@ export function CambiosTraidos({ tarea }: { tarea: Tarea }) {
   const quitar = useStore((s) => s.quitarCambiosTraidos);
   const eliminarAjenos = useStore((s) => s.eliminarCambiosAjenos);
   const traidos = useStore((s) => s.cambiosTraidos).filter((c) => c.tarea_id === tarea.id);
+  // "Continuar sin eliminar" (o la X) solo cierra el aviso: no borra nada. Queda el recuadro rojo
+  // con el botón para eliminarlos después (hay que hacerlo antes de mandarla a terminada).
+  const [avisoCerrado, setAvisoCerrado] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
   if (traidos.length === 0) return null;
   const aviso =
     tarea.estado === 'en revisión'
@@ -51,10 +55,13 @@ export function CambiosTraidos({ tarea }: { tarea: Tarea }) {
   const activos = traidos.filter((c) => !c.quitado_en).length;
   // Detección automática (backend): archivos prestados que se modificaron en esta rama.
   const tocados = traidos.filter((c) => !c.quitado_en && c.archivos_tocados.length > 0);
-  const aceptarTocados = () => tocados.forEach((c) => eliminarAjenos(c.id));
-  // "Continuar sin eliminar" (o la X) solo cierra el aviso: no borra nada. Queda el recuadro rojo
-  // con el botón para eliminarlos después (hay que hacerlo antes de mandarla a terminada).
-  const [avisoCerrado, setAvisoCerrado] = useState(false);
+  // De a uno: cada préstamo cambia la misma carpeta del proyecto.
+  const deAUno = async (ids: string[], hacer: (id: string) => Promise<boolean>) => {
+    setOcupado(true);
+    for (const id of ids) if (!(await hacer(id))) break;
+    setOcupado(false);
+  };
+  const aceptarTocados = () => deAUno(tocados.map((c) => c.id), eliminarAjenos);
   return (
     <div>
       <dt className="mb-1 text-xs text-faint"><IconoEnLinea nombre="intercambio" />Cambios prestados</dt>
@@ -73,7 +80,7 @@ export function CambiosTraidos({ tarea }: { tarea: Tarea }) {
               <button type="button" className="btn-ghost btn-sm" onClick={() => setAvisoCerrado(true)}>
                 Continuar sin eliminar
               </button>
-              <button type="button" className="btn-primary btn-sm" onClick={aceptarTocados}>
+              <button type="button" className="btn-primary btn-sm" disabled={ocupado} onClick={aceptarTocados}>
                 Aceptar y eliminar
               </button>
             </div>
@@ -106,7 +113,7 @@ export function CambiosTraidos({ tarea }: { tarea: Tarea }) {
             <IconoEnLinea nombre="prohibido" />Se tocaron cambios ajenos:{' '}
             {tocados.flatMap((c) => c.archivos_tocados.map((a) => a.split('/').pop())).join(', ')}
           </p>
-          <button type="button" className="btn-danger btn-sm shrink-0" onClick={aceptarTocados}>
+          <button type="button" className="btn-danger btn-sm shrink-0" disabled={ocupado} onClick={aceptarTocados}>
             Eliminar
           </button>
         </div>
@@ -157,7 +164,7 @@ export function CambiosTraidos({ tarea }: { tarea: Tarea }) {
                 </p>
               ) : (
                 <div className="mt-1.5 flex justify-end">
-                  <button type="button" className="btn-outline btn-sm" onClick={() => quitar(c.id)}>
+                  <button type="button" className="btn-outline btn-sm" disabled={ocupado} onClick={() => deAUno([c.id], quitar)}>
                     ↩ Devolver
                   </button>
                 </div>
@@ -320,6 +327,7 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
   // Traer cambios es delicado: hay que escribir "traer" para confirmar.
   const [frase, setFrase] = useState('');
   const fraseOk = coincidePalabra(frase, 'traer');
+  const [trayendo, setTrayendo] = useState(false);
   // Detalle de un commit (click en cualquier parte de su fila): la lista de su tarea y cuál se ve.
   const [verCommit, setVerCommit] = useState<{ lista: Commit[]; idx: number } | null>(null);
   const usuarios = useStore((s) => s.usuarios);
@@ -453,15 +461,22 @@ function TraerCambiosModal({ tarea, rama, onClose }: { tarea: Tarea; rama: strin
           <button
             type="button"
             className="btn-primary btn-sm"
-            disabled={!eleccion || !fraseOk}
-            onClick={() => {
+            disabled={!eleccion || !fraseOk || trayendo}
+            onClick={async () => {
               if (!eleccion) return;
               if (eleccion.entrante) void entrantesRama.unir();
-              else traerCambios(tarea.id, rama, eleccion.tarea.id, eleccion.hash);
+              else {
+                setTrayendo(true);
+                const ok = await traerCambios(tarea.id, rama, eleccion.tarea.id, eleccion.hash);
+                setTrayendo(false);
+                if (!ok) return;
+              }
               onClose();
             }}
           >
-            {!eleccion
+            {trayendo
+              ? 'Trayendo…'
+              : !eleccion
               ? 'Elige qué traer'
               : eleccion.entrante
                 ? `Unir todos los cambios por recibir (${totalEntrantes})`

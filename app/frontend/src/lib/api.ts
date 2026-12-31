@@ -13,6 +13,7 @@ import { diffEjemplo, type ArchivoDiff, type Diferencias } from './diff';
 import type { Cuenta } from './cuentas';
 import type { DestinoProyecto } from './ultimoProyecto';
 import type {
+  Backup,
   AvanceBacklog,
   AvanceSprint,
   CambioTraido,
@@ -21,8 +22,10 @@ import type {
   Documento,
   EdicionPendiente,
   EstadoTarea,
+  FijadoChat,
   GrupoChat,
   Mensaje,
+  ReaccionChat,
   Notificacion,
   Rol,
   Sprint,
@@ -92,6 +95,43 @@ export interface EstadoBandeja {
   /** El proyecto de Supabase está pausado (plan gratis, una semana sin uso; #246). */
   servidor_pausado: boolean;
 }
+
+/** Avisos de Windows de este equipo (#334). `categorias`: solo las que el rol puede recibir. */
+export interface PreferenciasAvisos {
+  preguntado: boolean;
+  activos: boolean;
+  apagadas: string[];
+  segundo_plano: boolean;
+  abrir_con_windows: boolean;
+  ocultar_texto: boolean;
+  descanso: boolean;
+  /** `HH:MM`. */
+  descanso_desde: string;
+  descanso_hasta: string;
+}
+export interface EstadoAvisos {
+  preferencias: PreferenciasAvisos;
+  categorias: { id: string; titulo: string; detalle: string }[];
+}
+/** Datos de ejemplo: fuera de la app de escritorio no hay avisos de Windows. */
+let avisosDeEjemplo: EstadoAvisos = {
+  preferencias: {
+    preguntado: true,
+    activos: true,
+    apagadas: [],
+    segundo_plano: true,
+    abrir_con_windows: false,
+    ocultar_texto: false,
+    descanso: false,
+    descanso_desde: '22:00',
+    descanso_hasta: '07:00',
+  },
+  categorias: [
+    { id: 'asignada', titulo: 'Me asignaron algo', detalle: 'Una tarea o una revisión a tu nombre' },
+    { id: 'chat', titulo: 'Me escribieron en el chat', detalle: 'Grupos y privados que no tengas silenciados' },
+    { id: 'semanal', titulo: 'Resumen de la semana', detalle: 'Los lunes, cómo avanzó el proyecto' },
+  ],
+};
 
 /** Lista de Usuarios: solo Líder/Administrador reciben correos ajenos. */
 export interface UsuarioVisible extends Omit<Usuario, 'email'> {
@@ -486,6 +526,12 @@ export interface AjusteProyecto {
   fecha_actualizacion: string;
 }
 
+/** Las copias de seguridad de este equipo (`listar_backups`, solo Administrador). */
+export interface ListaBackups {
+  actual: Backup;
+  copias: Backup[];
+}
+
 /** Nombre e imagen del proyecto entero (#127). `imagen` es una `data:` URL o `null`. */
 export interface ConfiguracionProyecto {
   nombre: string | null;
@@ -514,6 +560,17 @@ const cuentasMockup = new Map<string, { cuenta: Cuenta; clave: string }>();
 
 function conDestino(entrada: EntradaProyecto, destino: DestinoProyecto): EntradaProyecto {
   return entrada.estado === 'dentro' ? { ...entrada, destino } : entrada;
+}
+
+/** Todo el chat visible para quien usa la app (`obtener_chat`). */
+export interface EstadoChat {
+  grupos: GrupoChat[];
+  mensajes: Mensaje[];
+  conversaciones_sin_leer: string[];
+  eliminados: Record<string, string>;
+  silenciados: Record<string, string | null>;
+  fijados: FijadoChat[];
+  reacciones: ReaccionChat[];
 }
 
 export const api = {
@@ -722,6 +779,10 @@ export const api = {
   /** Edita y aprueba una tarea pendiente en un solo comando (Líder/Admin, #101). */
   editarYAprobarTarea: (id: string, campos: CambiosEditarTarea, mockup: () => Tarea) =>
     llamar<Tarea>('editar_y_aprobar_tarea', { id, campos }, mockup),
+
+  /** "Eliminar todo" de la Papelera: borra para siempre lo que la persona puede borrar (#333). */
+  vaciarPapelera: (mockup: () => { tareas: Tarea[]; ramas_sin_borrar: string[] }) =>
+    llamar<{ tareas: Tarea[]; ramas_sin_borrar: string[] }>('vaciar_papelera', undefined, mockup),
 
   /** Envía una advertencia al creador de una tarea pendiente sin aprobarla (#101). */
   advertirTareaPendiente: (id: string, mensaje: string, mockup: () => void) =>
@@ -1089,6 +1150,18 @@ export const api = {
   marcarLeida: (notificacionId: string, mockup?: () => void) =>
     llamar<void>('marcar_leida', { notificacionId }, mockup ?? (() => undefined)),
 
+  estadoAvisos: () => llamar<EstadoAvisos>('estado_avisos', undefined, () => avisosDeEjemplo),
+  guardarAvisos: (preferencias: PreferenciasAvisos) =>
+    llamar<EstadoAvisos>('guardar_avisos', { preferencias }, () => (avisosDeEjemplo = { ...avisosDeEjemplo, preferencias })),
+  probarAviso: () => llamar<void>('probar_aviso', undefined, () => undefined),
+  /** A dónde lleva el aviso en el que se hizo clic; se entrega una sola vez. */
+  tomarDestinoAviso: () => llamar<string | null>('tomar_destino_aviso', undefined, () => null),
+  alAbrirAviso: async (alAbrir: () => void): Promise<() => void> => {
+    if (!enTauri()) return () => undefined;
+    const { listen } = await import('@tauri-apps/api/event');
+    return listen('abrir-aviso', alAbrir);
+  },
+
   /** Vuelve a marcar una notificación como no leída en esta máquina (#116). */
   desmarcarLeida: (notificacionId: string, mockup?: () => void) =>
     llamar<void>('desmarcar_leida', { notificacionId }, mockup ?? (() => undefined)),
@@ -1114,23 +1187,20 @@ export const api = {
     ),
 
   /** Estado completo de chat del usuario actual (#119). */
-  obtenerChat: (
-    mockup?: () => {
-      grupos: GrupoChat[];
-      mensajes: Mensaje[];
-      conversaciones_sin_leer: string[];
-      eliminados: Record<string, string>;
-    },
-  ) =>
-    llamar<{
-      grupos: GrupoChat[];
-      mensajes: Mensaje[];
-      conversaciones_sin_leer: string[];
-      eliminados: Record<string, string>;
-    }>(
+  obtenerChat: (mockup?: () => EstadoChat) =>
+    llamar<EstadoChat>(
       'obtener_chat',
       undefined,
-      mockup ?? (() => ({ grupos: [], mensajes: [], conversaciones_sin_leer: [], eliminados: {} })),
+      mockup ??
+        (() => ({
+          grupos: [],
+          mensajes: [],
+          conversaciones_sin_leer: [],
+          eliminados: {},
+          silenciados: {},
+          fijados: [],
+          reacciones: [],
+        })),
     ),
 
   /** Conversaciones con mensajes sin leer para el badge del menú (#119). */
@@ -1138,8 +1208,8 @@ export const api = {
     llamar<string[]>('conversaciones_sin_leer', undefined, mockup ?? (() => [])),
 
   /** Envía un mensaje a `grupo`, grupo creado o privado (#119). */
-  enviarChat: (para: string, texto: string, mockup?: () => Mensaje) =>
-    llamar<Mensaje>('enviar_chat', { para, texto }, mockup ?? (() => ({}) as Mensaje)),
+  enviarChat: (para: string, texto: string, menciones: string[] = [], respondeA: string | null = null, mockup?: () => Mensaje) =>
+    llamar<Mensaje>('enviar_chat', { para, texto, menciones, respondeA }, mockup ?? (() => ({}) as Mensaje)),
 
   /** Crea un grupo de chat incluyendo al creador (#119). */
   crearGrupoChat: (nombre: string, miembros: string[], mockup?: () => GrupoChat) =>
@@ -1156,6 +1226,26 @@ export const api = {
   /** Oculta localmente una conversación dejando visibles futuros mensajes (#119). */
   eliminarChat: (conversacion: string, mockup?: () => void) =>
     llamar<void>('eliminar_chat', { conversacion }, mockup ?? (() => undefined)),
+
+  /** Silencia una conversación en esta máquina: 1 u 8 horas, o siempre con `null` (#336). */
+  silenciarChat: (conversacion: string, horas: number | null) =>
+    llamar<void>('silenciar_chat', { conversacion, horas }, () => undefined),
+
+  quitarSilencioChat: (conversacion: string) =>
+    llamar<void>('quitar_silencio_chat', { conversacion }, () => undefined),
+
+  /** Fija o quita un mensaje para toda la conversación (#336). */
+  fijarMensajeChat: (mensajeId: string, fijado: boolean) =>
+    llamar<void>('fijar_mensaje_chat', { mensajeId, fijado }, () => undefined),
+
+  /** Pone o quita una reacción propia (#336). */
+  reaccionarChat: (mensajeId: string, emoji: string, activa: boolean) =>
+    llamar<void>('reaccionar_chat', { mensajeId, emoji, activa }, () => undefined),
+
+  salirGrupoChat: (grupo: string) => llamar<void>('salir_grupo_chat', { grupo }, () => undefined),
+
+  agregarAGrupoChat: (grupo: string, miembros: string[]) =>
+    llamar<GrupoChat>('agregar_a_grupo_chat', { grupo, miembros }, () => ({}) as GrupoChat),
 
   /** Documentos del proyecto en Storage (#242). */
   listarDocumentos: (mockup?: () => Documento[]) =>
@@ -1199,6 +1289,16 @@ export const api = {
    */
   subirImagenProyecto: (ruta: string, mockup: () => string) =>
     llamar<string>('subir_imagen_proyecto', { ruta }, mockup),
+
+  /** La base en uso y sus copias, de la más reciente a la más antigua (solo Administrador). */
+  listarBackups: () =>
+    llamar<ListaBackups>('listar_backups', undefined, () => ({ actual: { id: 'actual', fecha: '', tamano: '' }, copias: [] })),
+
+  /** Guarda la base actual como otra copia y pone la elegida. Falla si el proyecto está en el servidor. */
+  restaurarBackup: (nombre: string) =>
+    llamar<Backup>('restaurar_backup', { nombre }, () => {
+      throw new ErrorBackend('validacion', 'Solo en la app de escritorio');
+    }),
 
   /** Guarda la huella vista de un panel para este usuario en esta máquina (#121). */
   marcarVisto: (panel: string, huella: string, mockup?: () => void) =>

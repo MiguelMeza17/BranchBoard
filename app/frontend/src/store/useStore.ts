@@ -9,7 +9,9 @@ import type {
   Backup,
   Documento,
   Mensaje,
+  FijadoChat,
   GrupoChat,
+  ReaccionChat,
   Commit,
   EstadoTarea,
   Rol,
@@ -24,7 +26,7 @@ import type { Cuenta } from '../lib/cuentas';
 import { mostrarProyecto, idProyecto } from '../lib/proyectosOcultos';
 import { guardarUltimoProyecto, leerUltimoProyecto, olvidarUltimoProyecto, type DestinoProyecto } from '../lib/ultimoProyecto';
 import type { ActividadPendiente, ArchivoPendiente, PlanDescarte } from '../lib/api';
-import { esLiderOAdmin, puedeTomarTarea, motivoNoEliminarTarea, motivoNoEliminarCheckin, motivoNoDescartarPendientes } from '../lib/permisos';
+import { esLiderOAdmin, puedeEliminarDefinitivo, puedeTomarTarea, motivoNoEliminarTarea, motivoNoEliminarCheckin, motivoNoDescartarPendientes } from '../lib/permisos';
 
 // Datos de ejemplo del mockup (el proyecto «VirusTF» inventado, sus usuarios, tareas, chat…): solo en el
 // navegador. En la app de escritorio el store arranca vacío y cada pantalla lee del backend, para que
@@ -44,6 +46,8 @@ const fx: typeof ejemplo = enTauri()
       edicionesPendientes: [],
       gruposChat: [],
       mensajes: [],
+      fijadosChat: [],
+      reaccionesChat: [],
       documentos: [],
       backups: [],
       notificaciones: [],
@@ -437,7 +441,20 @@ interface State {
   chatsEliminados: Record<string, string>;
   eliminarChat: (conversacion: string) => Promise<void>;
   /** `false` si no se pudo guardar: la pantalla conserva el texto escrito. */
-  enviarChat: (para: string, texto: string) => Promise<boolean>;
+  enviarChat: (para: string, texto: string, menciones?: string[], respondeA?: string | null) => Promise<boolean>;
+  /** Conversaciones en silencio: id → hasta cuándo (`null` = siempre). Solo para ti y en este equipo (#336). */
+  chatsSilenciados: Record<string, string | null>;
+  silenciarChat: (conversacion: string, horas: number | null) => Promise<void>;
+  quitarSilencioChat: (conversacion: string) => Promise<void>;
+  /** Mensajes fijados y reacciones: los ven todos los de la conversación (#336). */
+  fijadosChat: FijadoChat[];
+  fijarMensajeChat: (mensajeId: string, fijado: boolean) => Promise<void>;
+  reaccionesChat: ReaccionChat[];
+  /** Pone la reacción, o la quita si ya la tenías. */
+  reaccionarChat: (mensajeId: string, emoji: string) => Promise<void>;
+  /** `false` si no se pudo. */
+  salirGrupoChat: (grupo: string) => Promise<boolean>;
+  agregarAGrupoChat: (grupo: string, miembros: string[]) => Promise<boolean>;
   /** Marca como leída la conversación: con esa persona, o el grupo (CHAT_GRUPO). */
   marcarChatLeido: (conversacion: string) => void;
   /** Documentos del proyecto (apartado con el nombre del proyecto). */
@@ -462,6 +479,9 @@ interface State {
    * huella actual es distinta, hay algo nuevo y se enciende el punto; al entrar al panel se apaga.
    */
   vistos: Record<string, string>;
+  /** `true` cuando ya se leyeron las huellas guardadas en este equipo. */
+  vistosCargados: boolean;
+  cargarVistos: () => Promise<void>;
   marcarVisto: (ruta: string, huella: string) => void;
   commits: Commit[];
   /** Registro de "Traer cambios": se muestra en los detalles de la tarea que los recibió. */
@@ -503,14 +523,14 @@ interface State {
   seguirCambioDeRama: (llevar: boolean) => Promise<void>;
   // "Traer cambios" (solo frontend, simulado): trae a la rama de una tarea los cambios de otra rama o
   // check-in terminada o en revisión (en el backend real: merge desde esa rama/changesets).
-  traerCambios: (destinoId: string, ramaDestino: string, origenId: string, hash?: string) => void;
+  traerCambios: (destinoId: string, ramaDestino: string, origenId: string, hash?: string) => Promise<boolean>;
   /** Quita de la rama los cambios traídos (en Unity VC, un merge sustractivo). El registro queda como historial. */
-  quitarCambiosTraidos: (registroId: string) => void;
+  quitarCambiosTraidos: (registroId: string) => Promise<boolean>;
   /**
    * "Se tocaron cambios ajenos": elimina lo que se modificó en los archivos prestados (vuelven a
    * como llegaron en el préstamo). El préstamo sigue ahí hasta que se devuelva.
    */
-  eliminarCambiosAjenos: (registroId: string) => void;
+  eliminarCambiosAjenos: (registroId: string) => Promise<boolean>;
   /**
    * Une al workspace TODOS los incoming changes de la rama de `destinoId` (en Unity VC, `cm update .`,
    * #110): Unity VC no deja unir una sola subtarea, así que llegan todas juntas. No es obligatorio ni
@@ -529,7 +549,7 @@ interface State {
    * "En espera" (cambios sin check-in hechos directo en la rama de una tarea con subtareas): se
    * convierte en una subtarea con su propia rama (nombre, detalles y tipo) y los cambios pasan a ella.
    */
-  crearRamaDesdeEspera: (esperaId: string, campos: { titulo: string; detalles: string; tipo: TipoTarea }) => void;
+  crearRamaDesdeEspera: (esperaId: string, campos: { titulo: string; detalles: string; tipo: TipoTarea }) => Promise<boolean>;
 
   // acciones de sesión
   setEmail: (email: string) => void;
@@ -558,7 +578,8 @@ interface State {
    * deja en "Por hacer" (sigue tomada, con su rama). Para todos los roles.
    */
   borrarProgreso: (id: string) => void;
-  tomarTarea: (id: string, email: string) => void;
+  /** `true` si quedó tomada (en la app, cuando el backend terminó de crear la rama). */
+  tomarTarea: (id: string, email: string) => Promise<boolean>;
   desasignarTarea: (id: string) => void;
   /**
    * Líder/Administrador asigna (o reasigna) una tarea a alguien desde la Lista de tareas. Si todavía
@@ -578,10 +599,11 @@ interface State {
   editarYAprobarTarea: (id: string, campos: { titulo: string; detalles: string }) => void;
   // "Editar tarea" desde los detalles (título y detalles): se aplica marcada como edición pendiente y
   // se envía al Administrador/Líder para aprobarla; si la rechazan, se revierte.
-  proponerEdicion: (id: string, campos: { titulo: string; detalles: string }) => void;
+  proponerEdicion: (id: string, campos: { titulo: string; detalles: string }) => Promise<boolean>;
   eliminarTarea: (id: string, justificacion: string) => Promise<boolean>;
   restaurarTarea: (id: string) => Promise<void>;
   eliminarDefinitivo: (id: string) => void;
+  vaciarPapelera: () => Promise<void>;
 
   // pendientes
   aprobarTarea: (id: string) => void;
@@ -624,17 +646,25 @@ interface State {
   /** Crea el usuario con su correo y rol (la identidad es `cm whoami`, sin contraseña). Devuelve false si ya existe. */
   crearUsuario: (correo: string, rol: Rol) => Promise<boolean>;
   /** Antes de restaurar, el estado actual se guarda como una copia más, tal cual estaba. */
-  restaurarBackup: (id: string) => void;
+  /** El proyecto está en el servidor: una copia de este equipo no se puede restaurar. */
+  backupsEnServidor: boolean;
+  cargarBackups: () => Promise<void>;
+  restaurarBackup: (id: string) => Promise<void>;
+  /** Avisa a los Administradores de un problema con la base de datos. `true` si se envió. */
+  reportarProblemaBd: (motivo: string) => Promise<boolean>;
   eliminarUsuario: (email: string) => Promise<boolean>;
   /** Cambia el rol (con el proyecto en el servidor lo hace cumplir el servidor, #241). */
   cambiarRol: (email: string, rol: Rol) => Promise<boolean>;
   /** Mensaje libre a un compañero: le llega como notificación. */
-  enviarMensaje: (para: string, texto: string) => void;
   /** Cambia el nombre del proyecto en BranchBoard (el repositorio de Unity VC conserva el suyo). */
-  renombrarProyecto: (nombre: string) => boolean;
+  /** Nombre e imagen del proyecto (los cambia el Administrador). */
+  cargarConfiguracionProyecto: () => Promise<void>;
+  imagenProyecto: string | null;
+  subirImagenProyecto: (ruta: string) => Promise<void>;
+  renombrarProyecto: (nombre: string) => Promise<boolean>;
 
   // sprints
-  crearSprint: (nombre: string, descripcion: string, con_fecha: boolean, duracion_dias: number | null) => void;
+  crearSprint: (nombre: string, descripcion: string, con_fecha: boolean, duracion_dias: number | null) => Promise<boolean>;
   cerrarSprint: (id: string) => void;
   /** Mete o saca una tarea de un sprint/backlog (null = sin sprint). Desde Planificación. */
   asignarTareaASprint: (tareaId: string, sprintId: string | null) => void;
@@ -663,16 +693,58 @@ export const useStore = create<State>((set, get) => {
   let lecturaEquipo = 0;
   let lecturaPendientes = 0;
   let lecturaChat = 0;
+  /** Cambio del chat: en la app se guarda y se vuelve a leer; en el mockup se aplica `simular`. */
+  const cambiarChat = async (guardar: () => Promise<unknown>, simular: (s: State) => Partial<State>) => {
+    if (!enTauri()) {
+      set(simular);
+      return true;
+    }
+    try {
+      await guardar();
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+      return false;
+    }
+    await get().cargarChat();
+    return true;
+  };
   let lecturaNotificaciones = 0;
+  let lecturaConfiguracion = 0;
   const contextoEquipo = () => {
     const s = get();
-    return `${s.revisionEquipo}\n${s.proyectoActual}\n${s.currentEmail}`;
+    // Sin el nombre del proyecto: puede cambiar con el proyecto abierto. Entrar o salir sube la revisión.
+    return `${s.revisionEquipo}\n${s.currentEmail}`;
   };
   /** Si `e` es por cambios sin enviar, abre la ventana para resolverlos y devuelve `true`. */
   const detenerCambioDeRama = (e: unknown, pedido: CambioDeRama): boolean => {
     if (!(e instanceof ErrorBackend) || e.codigo !== 'cambios_sin_enviar') return false;
     void get().refrescarRamaWorkspace().finally(() => set({ cambioDeRama: pedido }));
     return true;
+  };
+  /** Pide un cambio al backend y lo muestra solo si lo confirma; si falla, avisa y no toca nada. */
+  const enBackend = async <T,>(pedir: () => Promise<T>, aplicar: (respuesta: T) => void): Promise<boolean> => {
+    const contexto = contextoEquipo();
+    try {
+      const respuesta = await pedir();
+      if (contextoEquipo() !== contexto) return false;
+      aplicar(respuesta);
+      return true;
+    } catch (e) {
+      if (contextoEquipo() === contexto) get().showToast(mensajeDeError(e), 'danger');
+      return false;
+    }
+  };
+  const aplicarTareas = (actualizadas: Tarea[]) => {
+    const porId = new Map(actualizadas.map((t) => [t.id, t]));
+    set((s) => ({ tareas: normalizar(s.tareas.map((t) => porId.get(t.id) ?? t)) }));
+  };
+  const aplicarPrestamo = (registro: CambioTraido) =>
+    set((s) => ({ cambiosTraidos: [...s.cambiosTraidos.filter((c) => c.id !== registro.id), registro] }));
+  /** Después de una operación que cambió ramas o la carpeta del proyecto. */
+  const releerRamas = async () => {
+    await get().cargarCommits();
+    await Promise.all([get().cargarTareas(), get().refrescarRamaWorkspace()]);
+    get().subirVersionDatos();
   };
   const aplicarToma = (id: string, actualizadas: Tarea[]) => {
     const porId = new Map(actualizadas.map((x) => [x.id, x]));
@@ -865,7 +937,13 @@ export const useStore = create<State>((set, get) => {
     try {
       const lista = await api.listarTareas(() => get().tareas);
       let ediciones = get().edicionesPendientes;
+      let prestados = get().cambiosTraidos;
       if (enTauri()) {
+        try {
+          prestados = await api.listarCambiosPrestados();
+        } catch {
+          // Igual que las ediciones: se conserva lo que había.
+        }
         try {
           ediciones = await api.listarEdicionesPendientes(() => get().edicionesPendientes);
         } catch {
@@ -875,7 +953,10 @@ export const useStore = create<State>((set, get) => {
       set((s) => {
         const tareas = conservarIguales(s.tareas, normalizar(lista));
         const edicionesPendientes = conservarIguales(s.edicionesPendientes, ediciones);
-        return tareas === s.tareas && edicionesPendientes === s.edicionesPendientes ? s : { tareas, edicionesPendientes };
+        const cambiosTraidos = conservarIguales(s.cambiosTraidos, prestados);
+        return tareas === s.tareas && edicionesPendientes === s.edicionesPendientes && cambiosTraidos === s.cambiosTraidos
+          ? s
+          : { tareas, edicionesPendientes, cambiosTraidos };
       });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
@@ -1015,6 +1096,9 @@ export const useStore = create<State>((set, get) => {
   mensajes: [...fx.mensajes],
   gruposChat: [...fx.gruposChat],
   chatsEliminados: {},
+  chatsSilenciados: {},
+  fijadosChat: [...fx.fijadosChat],
+  reaccionesChat: [...fx.reaccionesChat],
   cargarChat: async () => {
     if (!enTauri()) return;
     const contexto = contextoEquipo();
@@ -1022,7 +1106,14 @@ export const useStore = create<State>((set, get) => {
     try {
       const chat = await api.obtenerChat();
       if (contextoEquipo() !== contexto || lectura !== lecturaChat) return;
-      set({ mensajes: chat.mensajes, gruposChat: chat.grupos, chatsEliminados: chat.eliminados });
+      set({
+        mensajes: chat.mensajes,
+        gruposChat: chat.grupos,
+        chatsEliminados: chat.eliminados,
+        chatsSilenciados: chat.silenciados,
+        fijadosChat: chat.fijados,
+        reaccionesChat: chat.reacciones,
+      });
     } catch (e) {
       get().showToast(mensajeDeError(e), 'danger');
     }
@@ -1066,11 +1157,11 @@ export const useStore = create<State>((set, get) => {
     s.showToast(`Grupo "${g.nombre}" creado`);
     return g.id;
   },
-  enviarChat: async (para, texto) => {
+  enviarChat: async (para, texto, menciones = [], respondeA = null) => {
     const s = get();
     if (enTauri()) {
       try {
-        await api.enviarChat(para, texto.trim());
+        await api.enviarChat(para, texto.trim(), menciones, respondeA);
         await get().cargarChat();
         return true;
       } catch (e) {
@@ -1085,9 +1176,79 @@ export const useStore = create<State>((set, get) => {
       texto: texto.trim(),
       fecha: new Date().toISOString(),
       leidoPor: [s.currentEmail],
+      menciones,
+      responde_a: respondeA,
     };
     set({ mensajes: [...s.mensajes, m] });
     return true;
+  },
+  silenciarChat: async (conversacion, horas) => {
+    const hasta = horas === null ? null : new Date(Date.now() + horas * 3_600_000).toISOString();
+    const listo = await cambiarChat(
+      () => api.silenciarChat(conversacion, horas),
+      (s) => ({ chatsSilenciados: { ...s.chatsSilenciados, [conversacion]: hasta } })
+    );
+    if (listo) get().showToast('Chat silenciado');
+  },
+  quitarSilencioChat: async (conversacion) => {
+    const listo = await cambiarChat(
+      () => api.quitarSilencioChat(conversacion),
+      (s) => {
+        const { [conversacion]: _, ...resto } = s.chatsSilenciados;
+        return { chatsSilenciados: resto };
+      }
+    );
+    if (listo) get().showToast('Vuelves a recibir avisos de este chat');
+  },
+  fijarMensajeChat: async (mensajeId, fijado) => {
+    await cambiarChat(
+      () => api.fijarMensajeChat(mensajeId, fijado),
+      (s) => {
+        const otros = s.fijadosChat.filter((f) => f.mensaje_id !== mensajeId);
+        return {
+          fijadosChat: fijado
+            ? [{ mensaje_id: mensajeId, por: s.currentEmail, fecha: new Date().toISOString() }, ...otros]
+            : otros,
+        };
+      }
+    );
+  },
+  reaccionarChat: async (mensajeId, emoji) => {
+    const yo = get().currentEmail;
+    const esLaMia = (r: ReaccionChat) => r.mensaje_id === mensajeId && r.usuario === yo && r.emoji === emoji;
+    const activa = !get().reaccionesChat.some(esLaMia);
+    await cambiarChat(
+      () => api.reaccionarChat(mensajeId, emoji, activa),
+      (s) => {
+        const otras = s.reaccionesChat.filter((r) => !esLaMia(r));
+        return { reaccionesChat: activa ? [...otras, { mensaje_id: mensajeId, usuario: yo, emoji }] : otras };
+      }
+    );
+  },
+  salirGrupoChat: async (grupo) => {
+    const nombre = get().gruposChat.find((g) => g.id === grupo)?.nombre ?? '';
+    const listo = await cambiarChat(
+      () => api.salirGrupoChat(grupo),
+      (s) => ({
+        gruposChat: s.gruposChat.map((g) =>
+          g.id === grupo ? { ...g, miembros: g.miembros.filter((m) => m !== s.currentEmail) } : g
+        ),
+      })
+    );
+    if (listo) get().showToast(`Saliste de "${nombre}"`);
+    return listo;
+  },
+  agregarAGrupoChat: async (grupo, miembros) => {
+    const listo = await cambiarChat(
+      () => api.agregarAGrupoChat(grupo, miembros),
+      (s) => ({
+        gruposChat: s.gruposChat.map((g) =>
+          g.id === grupo ? { ...g, miembros: Array.from(new Set([...g.miembros, ...miembros])) } : g
+        ),
+      })
+    );
+    if (listo) get().showToast(miembros.length === 1 ? 'Persona agregada al grupo' : 'Personas agregadas al grupo');
+    return listo;
   },
   marcarChatLeido: (conversacion) => {
     const s = get();
@@ -1198,12 +1359,41 @@ export const useStore = create<State>((set, get) => {
   },
   tamanoActual: '2.4 MB',
   vistos: {},
-  marcarVisto: (ruta, huella) =>
-    set((s) => (s.vistos[ruta] === huella ? s : { vistos: { ...s.vistos, [ruta]: huella } })),
+  vistosCargados: !enTauri(),
+  cargarVistos: async () => {
+    if (!enTauri() || !get().proyectoActual) return;
+    const contexto = contextoEquipo();
+    set({ vistos: {}, vistosCargados: false });
+    try {
+      const vistos = await api.obtenerVistos();
+      if (contextoEquipo() === contexto) set({ vistos, vistosCargados: true });
+    } catch (e) {
+      if (contextoEquipo() === contexto) get().showToast(mensajeDeError(e), 'danger');
+    }
+  },
+  marcarVisto: (ruta, huella) => {
+    const s = get();
+    const anterior = s.vistos[ruta];
+    if (!s.vistosCargados || !s.proyectoActual || anterior === huella) return;
+    set({ vistos: { ...s.vistos, [ruta]: huella } });
+    if (!enTauri()) return;
+    const contexto = contextoEquipo();
+    void api.marcarVisto(ruta, huella).catch((e) => {
+      if (contextoEquipo() !== contexto) return;
+      set((st) => {
+        if (st.vistos[ruta] !== huella) return st;
+        const vistos = { ...st.vistos };
+        if (anterior === undefined) delete vistos[ruta];
+        else vistos[ruta] = anterior;
+        return { vistos };
+      });
+      get().showToast(mensajeDeError(e), 'danger');
+    });
+  },
 
   toast: null,
   ramaWorkspace: null,
-  traerCambios: (destinoId, ramaDestino, origenId, hash) => {
+  traerCambios: async (destinoId, ramaDestino, origenId, hash) => {
     const origen = get().tareas.find((t) => t.id === origenId);
     const aviso =
       origen?.estado === 'en revisión'
@@ -1217,6 +1407,13 @@ export const useStore = create<State>((set, get) => {
       destino?.estado === 'en revisión'
         ? '. Recuerda devolverlos antes de mandarla a terminada'
         : '. Si no hacen falta para la revisión, devuélvelos antes de mandarla; si no, el revisor los devolverá antes de marcarla como terminada';
+    const mensaje = `${que} traído${hash ? '' : 's'} a ${ramaDestino} (${destinoId})${aviso}${recuerda}`;
+    if (enTauri())
+      return enBackend(() => api.traerCambios(destinoId, origenId, hash), (r) => {
+        aplicarPrestamo(r);
+        get().showToast(mensaje, 'info');
+        void releerRamas();
+      });
     const registro: CambioTraido = {
       id: `CT-${Date.now()}`,
       tarea_id: destinoId,
@@ -1230,31 +1427,45 @@ export const useStore = create<State>((set, get) => {
       quitado_en: null,
       quitado_por: null,
     };
-    set((s) => ({ cambiosTraidos: [...s.cambiosTraidos, registro] }));
-    get().showToast(`${que} traído${hash ? '' : 's'} a ${ramaDestino} (${destinoId})${aviso}${recuerda}`, 'info');
+    aplicarPrestamo(registro);
+    get().showToast(mensaje, 'info');
+    return true;
   },
-  quitarCambiosTraidos: (registroId) => {
+  quitarCambiosTraidos: async (registroId) => {
     const r = get().cambiosTraidos.find((c) => c.id === registroId);
-    if (!r || r.quitado_en) return;
+    if (!r || r.quitado_en) return false;
+    const que = r.hash ? `el envío ${r.hash} de ${r.origen_id}` : `los cambios de ${r.origen_id}`;
+    const mensaje = `Se devolvió ${que}: ya no está en ${r.tarea_id}`;
+    if (enTauri())
+      return enBackend(() => api.devolverCambiosPrestados(registroId), (devuelto) => {
+        aplicarPrestamo(devuelto);
+        get().showToast(mensaje, 'ok');
+        void releerRamas();
+      });
     set((s) => ({
       cambiosTraidos: s.cambiosTraidos.map((c) =>
         c.id === registroId ? { ...c, quitado_en: new Date().toISOString(), quitado_por: s.currentEmail } : c
       ),
     }));
-    const que = r.hash ? `el envío ${r.hash} de ${r.origen_id}` : `los cambios de ${r.origen_id}`;
-    get().showToast(`Se devolvió ${que}: ya no está en ${r.tarea_id}`, 'ok');
+    get().showToast(mensaje, 'ok');
+    return true;
   },
-  eliminarCambiosAjenos: (registroId) => {
+  eliminarCambiosAjenos: async (registroId) => {
     const r = get().cambiosTraidos.find((c) => c.id === registroId);
-    if (!r || r.archivos_tocados.length === 0) return;
+    if (!r || r.archivos_tocados.length === 0) return false;
+    const n = r.archivos_tocados.length;
+    const mensaje = `Se eliminó lo que se modificó en ${n === 1 ? '1 archivo prestado' : `${n} archivos prestados`} de ${r.origen_id} (${r.tarea_id})`;
+    if (enTauri())
+      return enBackend(() => api.eliminarCambiosAjenos(registroId), (limpio) => {
+        aplicarPrestamo(limpio);
+        get().showToast(mensaje, 'ok');
+        void releerRamas();
+      });
     set((s) => ({
       cambiosTraidos: s.cambiosTraidos.map((c) => (c.id === registroId ? { ...c, archivos_tocados: [] } : c)),
     }));
-    const n = r.archivos_tocados.length;
-    get().showToast(
-      `Se eliminó lo que se modificó en ${n === 1 ? '1 archivo prestado' : `${n} archivos prestados`} de ${r.origen_id} (${r.tarea_id})`,
-      'ok'
-    );
+    get().showToast(mensaje, 'ok');
+    return true;
   },
   unirEntrantes: async (destinoId) => {
     const s = get();
@@ -1377,11 +1588,17 @@ export const useStore = create<State>((set, get) => {
     get().showToast(`Envío ${hash} en ${rama}`, 'ok');
     return commit;
   },
-  crearRamaDesdeEspera: (esperaId, { titulo, detalles, tipo }) => {
+  crearRamaDesdeEspera: async (esperaId, { titulo, detalles, tipo }) => {
     const s = get();
     const espera = s.tareas.find((t) => t.id === esperaId);
     const padre = espera && s.tareas.find((t) => t.id === espera.tarea_padre_id);
-    if (!espera || !padre?.rama_asociada || !titulo) return;
+    if (!espera || !padre?.rama_asociada || !titulo) return false;
+    if (enTauri())
+      return enBackend(() => api.crearRamaDesdeEspera(esperaId, titulo, detalles, tipo), (creada) => {
+        aplicarTareas([creada]);
+        get().showToast(`Rama ${creada.rama_asociada} creada: los cambios sin enviar pasaron a ${esperaId}`, 'ok');
+        void releerRamas();
+      });
     const user = s.currentUser();
     const parte = tituloParaRama(titulo);
     const rama = `${padre.rama_asociada}/${parte ? `${esperaId}-${parte}` : esperaId}`;
@@ -1409,6 +1626,7 @@ export const useStore = create<State>((set, get) => {
       ),
     });
     get().showToast(`Rama ${rama} creada: los cambios sin enviar pasaron a ${esperaId}`, 'ok');
+    return true;
   },
   cambioDeRama: null,
   cerrarCambioDeRama: () => set({ cambioDeRama: null }),
@@ -1726,6 +1944,9 @@ export const useStore = create<State>((set, get) => {
       mensajes: [],
       gruposChat: [],
       chatsEliminados: {},
+      chatsSilenciados: {},
+      fijadosChat: [],
+      reaccionesChat: [],
       ramaWorkspace: null,
       proyectoActual: proyecto,
       workspaceActual: proyecto,
@@ -1785,10 +2006,15 @@ export const useStore = create<State>((set, get) => {
         ? {
             tareasCargadas: false,
             tareas: [],
+            sprints: [],
+            documentos: [],
             commits: [],
             cambiosTraidos: [],
             notificaciones: [],
             edicionesPendientes: [],
+            imagenProyecto: null,
+            vistos: {},
+            vistosCargados: false,
             ramaWorkspace: null,
             guardados: [],
             ofrecerGuardados: null,
@@ -1801,6 +2027,7 @@ export const useStore = create<State>((set, get) => {
         : {}),
     });
     if (enTauri()) {
+      void get().cargarSprints();
       void get()
         .cargarCommits()
         .then(() => Promise.all([get().cargarTareas(), get().refrescarRamaWorkspace()]))
@@ -1876,6 +2103,13 @@ export const useStore = create<State>((set, get) => {
   moverTarea: (id, estado) => {
     if (!get().puedeAvanzar(id, estado)) return;
     if (estado === 'por hacer' && tieneProgreso(get(), id)) return;
+    if (enTauri()) {
+      void enBackend(
+        () => api.cambiarEstado(id, estado, () => ({ tareas: [], aviso_prestamos: [] })),
+        ({ tareas }) => set((s) => ({ tareas: conservarIguales(s.tareas, normalizar(tareas)) }))
+      );
+      return;
+    }
     const anterior = get().tareas.find((t) => t.id === id);
     // El estado de una tarea con subtareas se deriva de ellas: si solo se cambiara el padre,
     // normalizarJerarquiaEstados lo devolvería a su columna. Por eso el cambio hacia atrás baja a
@@ -1917,32 +2151,41 @@ export const useStore = create<State>((set, get) => {
       s.tareas.filter((t) => ids.has(t.id) && t.rama_asociada).map((t) => t.rama_asociada as string)
     );
     const nCommits = s.commits.filter((c) => ids.has(c.tarea_id)).length;
-    set((st) => ({
-      commits: st.commits.filter((c) => !ids.has(c.tarea_id)),
-      cambiosTraidos: st.cambiosTraidos.filter((c) => !ids.has(c.tarea_id)),
-      cambiosSinCheckin: Object.fromEntries(Object.entries(st.cambiosSinCheckin).filter(([r]) => !ramas.has(r))),
-    }));
+    const mensaje = `${id} volvió a "Por hacer": se eliminó su progreso (${nCommits} ${nCommits === 1 ? 'envío' : 'envíos'})`;
+    const olvidar = () =>
+      set((st) => ({
+        commits: st.commits.filter((c) => !ids.has(c.tarea_id)),
+        cambiosTraidos: st.cambiosTraidos.filter((c) => !ids.has(c.tarea_id)),
+        cambiosSinCheckin: Object.fromEntries(Object.entries(st.cambiosSinCheckin).filter(([r]) => !ramas.has(r))),
+      }));
+    if (enTauri()) {
+      void enBackend(() => api.borrarProgreso(id, () => []), (tareas) => {
+        olvidar();
+        set({ tareas: normalizar(tareas) });
+        get().showToast(mensaje, 'info');
+        void releerRamas();
+      });
+      return;
+    }
+    olvidar();
     get().moverTarea(id, 'por hacer');
-    get().showToast(
-      `${id} volvió a "Por hacer": se eliminó su progreso (${nCommits} ${nCommits === 1 ? 'envío' : 'envíos'})`,
-      'info'
-    );
+    get().showToast(mensaje, 'info');
   },
 
   // Tomar una tarea crea su rama (toda tarea se trabaja en su propia rama).
-  tomarTarea: (id, email) => {
+  tomarTarea: async (id, email) => {
     // Lo mismo que validará el backend: el Colaborador externo solo toma tareas individuales.
     const tomada = get().tareas.find((x) => x.id === id);
     const quien = get().usuarios.find((u) => u.email === email);
-    if (tomada && quien && !puedeTomarTarea(quien.rol, tomada, get().tareas)) return;
+    if (tomada && quien && !puedeTomarTarea(quien.rol, tomada, get().tareas)) return false;
     if (enTauri()) {
-      void api
-        .tomarTarea(id, () => [])
-        .then((actualizadas) => aplicarToma(id, actualizadas))
-        .catch((e) => {
-          if (!detenerCambioDeRama(e, { tareaId: id })) get().showToast(mensajeDeError(e), 'danger');
-        });
-      return;
+      try {
+        aplicarToma(id, await api.tomarTarea(id, () => []));
+        return true;
+      } catch (e) {
+        if (!detenerCambioDeRama(e, { tareaId: id })) get().showToast(mensajeDeError(e), 'danger');
+        return false;
+      }
     }
     set((s) => {
       const conPadres = conRamasDeAncestros(s.tareas, id);
@@ -1958,6 +2201,7 @@ export const useStore = create<State>((set, get) => {
         }),
       };
     });
+    return true;
   },
 
   // En una tarea general, sus subtareas también vuelven a "por hacer"; si no, al siguiente
@@ -1967,6 +2211,14 @@ export const useStore = create<State>((set, get) => {
     if (!t || t.asignado_a === email) return;
     const destino = get().usuarios.find((u) => u.email === email);
     if (destino && !puedeTomarTarea(destino.rol, t, get().tareas)) return;
+    const mensaje = `${id} asignada a ${destino ? `${destino.nombre} ${destino.apellido}` : email}`;
+    if (enTauri()) {
+      void enBackend(() => api.asignarTarea(id, email, () => []), (actualizadas) => {
+        aplicarTareas(actualizadas);
+        get().showToast(mensaje);
+      });
+      return;
+    }
     set((s) => {
       const conPadres = conRamasDeAncestros(s.tareas, id);
       return {
@@ -1982,8 +2234,7 @@ export const useStore = create<State>((set, get) => {
         ),
       };
     });
-    const u = get().usuarios.find((x) => x.email === email);
-    get().showToast(`${id} asignada a ${u ? `${u.nombre} ${u.apellido}` : email}`);
+    get().showToast(mensaje);
   },
   quitarResponsable: async (id) => {
     const t = get().tareas.find((x) => x.id === id);
@@ -2009,6 +2260,14 @@ export const useStore = create<State>((set, get) => {
   },
   desasignarTarea: (id) => {
     if (tieneProgreso(get(), id)) return;
+    if (enTauri()) {
+      // La respuesta trae solo esta tarea; sus subtareas y su tarea general también cambian.
+      void enBackend(() => api.desasignarTarea(id, () => get().tareas.find((t) => t.id === id)!), (suelta) => {
+        aplicarTareas([suelta]);
+        void get().cargarTareas();
+      });
+      return;
+    }
     set((s) => {
       const descendientes = descendientesDe(s.tareas, id);
       return {
@@ -2268,6 +2527,26 @@ export const useStore = create<State>((set, get) => {
     }
   },
 
+  vaciarPapelera: async () => {
+    const yo = get().currentUser();
+    try {
+      const purga = await api.vaciarPapelera(() => ({
+        tareas: get().tareas.filter((t) => t.eliminada && puedeEliminarDefinitivo(yo, t, get().tareas)),
+        ramas_sin_borrar: [],
+      }));
+      const borradas = new Set(purga.tareas.map((t) => t.id));
+      set((s) => ({ tareas: s.tareas.filter((t) => !borradas.has(t.id)) }));
+      const n = borradas.size;
+      get().showToast(
+        `${n} ${n === 1 ? 'tarea eliminada' : 'tareas eliminadas'} para siempre` +
+          (purga.ramas_sin_borrar.length ? `. Unity no dejó borrar: ${purga.ramas_sin_borrar.join(', ')}` : ''),
+        'danger'
+      );
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+      void get().cargarTareas();
+    }
+  },
   eliminarDefinitivo: (id) => {
     if (enTauri()) {
       void api
@@ -2376,15 +2655,22 @@ export const useStore = create<State>((set, get) => {
     }
   },
 
-  proponerEdicion: (id, campos) => {
+  proponerEdicion: async (id, campos) => {
     const s = get();
     const tarea = s.tareas.find((t) => t.id === id);
-    if (!tarea) return;
+    if (!tarea) return false;
     // Solo en "Sin asignar" / "Por hacer": desde que alguien la toma ya tiene rama en Unity VC.
     if (tarea.estado !== 'por hacer') {
       s.showToast('Solo se puede editar una tarea en "Sin asignar" o "Por hacer"', 'danger');
-      return;
+      return false;
     }
+    const aviso = 'Edición enviada — la aprueba un Administrador o Líder';
+    if (enTauri())
+      return enBackend(() => api.proponerEdicion(id, campos.titulo, campos.detalles), (r) => {
+        aplicarTareas([r.tarea]);
+        set((st) => ({ edicionesPendientes: [...st.edicionesPendientes.filter((e) => e.tarea_id !== id), r.edicion] }));
+        get().showToast(aviso, 'info');
+      });
     const nuevos: Record<string, string> = {};
     const anteriores: Record<string, string> = {};
     (['titulo', 'detalles'] as const).forEach((k) => {
@@ -2393,7 +2679,7 @@ export const useStore = create<State>((set, get) => {
         anteriores[k] = tarea[k];
       }
     });
-    if (!Object.keys(nuevos).length) return;
+    if (!Object.keys(nuevos).length) return false;
     // Si ya había una edición pendiente de esta tarea, se suma a ella conservando los valores
     // anteriores originales (los que se restauran si la rechazan).
     const previa = s.edicionesPendientes.find((e) => e.tarea_id === id);
@@ -2416,7 +2702,7 @@ export const useStore = create<State>((set, get) => {
       tareas: s.tareas.map((t) => (t.id === id ? { ...t, ...nuevos, edicion_pendiente: true } : t)),
       edicionesPendientes: [...s.edicionesPendientes.filter((e) => e.tarea_id !== id), edicion],
     });
-    get().showToast('Edición enviada — la aprueba un Administrador o Líder', 'info');
+    get().showToast(aviso, 'info');
     notificarLideres({
       tipo: 'edicion_pendiente',
       titulo: 'Hay una edición de tarea por aprobar',
@@ -2424,6 +2710,7 @@ export const useStore = create<State>((set, get) => {
       tarea_id: id,
       accionable: true,
     });
+    return true;
   },
 
   aprobarEdicion: (tareaId) => {
@@ -2607,6 +2894,14 @@ export const useStore = create<State>((set, get) => {
       );
       return;
     }
+    if (enTauri()) {
+      void enBackend(() => api.reabrirTarea(id, motivo, () => tarea), (reabierta) => {
+        aplicarTareas([reabierta]);
+        get().showToast(`Tarea reabierta — vuelve a revisión (${reabierta.reaperturas}/${LIMITE_REAPERTURAS})`, 'info');
+        void get().cargarTareas();
+      });
+      return;
+    }
     const reaperturas = (tarea.reaperturas ?? 0) + 1;
     set((s) => ({
       tareas: normalizar(
@@ -2756,10 +3051,44 @@ export const useStore = create<State>((set, get) => {
     return true;
   },
 
-  restaurarBackup: (id) => {
+  backupsEnServidor: false,
+  cargarBackups: async () => {
+    if (!enTauri()) return;
+    const contexto = contextoEquipo();
+    set({ backups: [], tamanoActual: '' });
+    try {
+      const [lista, servidor] = await Promise.all([api.listarBackups(), api.proyectoEnElServidor()]);
+      if (contextoEquipo() !== contexto) return;
+      set({ backups: lista.copias, tamanoActual: lista.actual.tamano, backupsEnServidor: servidor !== null });
+    } catch (e) {
+      if (contextoEquipo() === contexto) get().showToast(mensajeDeError(e), 'danger');
+    }
+  },
+  restaurarBackup: async (id) => {
     const s = get();
     const b = s.backups.find((x) => x.id === id);
     if (!b) return;
+    if (enTauri()) {
+      try {
+        await api.restaurarBackup(id);
+      } catch (e) {
+        s.showToast(mensajeDeError(e), 'danger');
+        return;
+      }
+      // Cambió toda la base: se vuelve a leer todo, y lo que se estaba leyendo de la anterior no vale.
+      set({ revisionEquipo: get().revisionEquipo + 1, equipoOcupado: false });
+      s.showToast(`Copia del ${b.fecha} restaurada — la anterior quedó guardada`);
+      await get().cargarCommits();
+      await Promise.all([
+        get().cargarTareas(),
+        get().cargarSprints(),
+        get().cargarDocumentos(),
+        get().cargarBackups(),
+        get().refrescarRamaWorkspace(),
+      ]);
+      get().subirVersionDatos();
+      return;
+    }
     const d = new Date();
     const ahora = `${d.toLocaleDateString('en-CA')} ${d.toTimeString().slice(0, 5)}`;
     const guardada: Backup = {
@@ -2785,11 +3114,63 @@ export const useStore = create<State>((set, get) => {
     return true;
   },
 
-  renombrarProyecto: (nombre) => {
+  reportarProblemaBd: async (motivo) => {
+    try {
+      await api.solicitarAccionBd(motivo.trim());
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+      return false;
+    }
+    get().showToast('Reporte enviado a los Administradores');
+    return true;
+  },
+
+  imagenProyecto: null,
+  cargarConfiguracionProyecto: async () => {
+    if (!enTauri() || !get().proyectoActual) return;
+    const contexto = contextoEquipo();
+    const lectura = ++lecturaConfiguracion;
+    try {
+      const { nombre, imagen } = await api.obtenerConfiguracionProyecto();
+      if (contextoEquipo() !== contexto || lectura !== lecturaConfiguracion) return;
+      set((s) => ({ proyectoActual: nombre || s.proyectoActual, imagenProyecto: imagen }));
+    } catch (e) {
+      if (contextoEquipo() === contexto) get().showToast(mensajeDeError(e), 'danger');
+    }
+  },
+  subirImagenProyecto: async (ruta) => {
+    if (!enTauri()) return;
+    const contexto = contextoEquipo();
+    try {
+      const imagenProyecto = await api.subirImagenProyecto(ruta, () => '');
+      if (contextoEquipo() !== contexto) return;
+      lecturaConfiguracion++;
+      set({ imagenProyecto });
+      get().showToast('Imagen del proyecto actualizada');
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+    }
+  },
+  renombrarProyecto: async (nombre) => {
     const s = get();
     const nuevo = nombre.trim();
     const anterior = s.proyectoActual;
     if (!nuevo || nuevo === anterior) return false;
+    if (enTauri()) {
+      const contexto = contextoEquipo();
+      try {
+        const ajuste = await api.renombrarProyecto(nuevo, () => { throw new Error('Solo en la app de escritorio'); });
+        if (contextoEquipo() !== contexto) return true;
+        lecturaConfiguracion++;
+        // El repositorio y la carpeta conservan su nombre: `workspaceActual` no cambia.
+        set({ proyectoActual: ajuste.valor });
+        s.showToast(`Proyecto renombrado a ${ajuste.valor}`);
+        return true;
+      } catch (e) {
+        s.showToast(mensajeDeError(e), 'danger');
+        return false;
+      }
+    }
     if (s.workspaces.some((w) => w.nombre.toLowerCase() === nuevo.toLowerCase() && w.nombre !== anterior)) {
       s.showToast('Ya tienes otro proyecto con ese nombre', 'danger');
       return false;
@@ -2801,21 +3182,6 @@ export const useStore = create<State>((set, get) => {
     });
     s.showToast(`Proyecto renombrado a ${nuevo}`);
     return true;
-  },
-
-  enviarMensaje: (para, texto) => {
-    const s = get();
-    const yo = s.currentUser();
-    const destino = s.usuarios.find((u) => u.email === para);
-    notificar({
-      tipo: 'mensaje',
-      para,
-      titulo: `Mensaje de ${yo.nombre} ${yo.apellido}`.trim(),
-      cuerpo: texto.trim(),
-      tarea_id: null,
-      accionable: false,
-    });
-    s.showToast(`Mensaje enviado a ${destino ? destino.nombre : para}`);
   },
 
   cambiarRol: async (email, rol) => {
@@ -2831,7 +3197,12 @@ export const useStore = create<State>((set, get) => {
     return true;
   },
 
-  crearSprint: (nombre, descripcion, con_fecha, duracion_dias) => {
+  crearSprint: async (nombre, descripcion, con_fecha, duracion_dias) => {
+    if (enTauri())
+      return enBackend(() => api.crearSprint(nombre, descripcion, con_fecha, duracion_dias), (creado) => {
+        set((st) => ({ sprints: [...st.sprints.filter((x) => x.id !== creado.id), creado] }));
+        get().showToast(con_fecha ? 'Sprint creado' : 'Backlog creado');
+      });
     const s = get();
     const inicio = today();
     let fin: string | null = null;
@@ -2853,27 +3224,46 @@ export const useStore = create<State>((set, get) => {
       creado_por: s.currentEmail,
     };
     set({ sprints: [...s.sprints, nuevo] });
-    s.showToast('Sprint creado');
+    s.showToast(con_fecha ? 'Sprint creado' : 'Backlog creado');
+    return true;
   },
 
   // Un sprint no toma tareas de otro sprint, ni un backlog tareas de otro backlog: primero hay que quitarla.
   asignarTareaASprint: (tareaId, sprintId) => {
     const t = get().tareas.find((x) => x.id === tareaId);
     if (!t || (sprintId && t.sprint_id && t.sprint_id !== sprintId)) return;
+    if (enTauri()) {
+      void enBackend(() => api.asignarTareaASprint(tareaId, sprintId), (r) => aplicarTareas([r]));
+      return;
+    }
     set((s) => ({ tareas: s.tareas.map((x) => (x.id === tareaId ? { ...x, sprint_id: sprintId } : x)) }));
   },
   asignarTareaABacklog: (tareaId, backlogId) => {
     const t = get().tareas.find((x) => x.id === tareaId);
     if (!t || (backlogId && t.backlog_id && t.backlog_id !== backlogId)) return;
+    if (enTauri()) {
+      void enBackend(() => api.asignarTareaABacklog(tareaId, backlogId), (r) => aplicarTareas([r]));
+      return;
+    }
     set((s) => ({ tareas: s.tareas.map((x) => (x.id === tareaId ? { ...x, backlog_id: backlogId } : x)) }));
   },
   asignarBacklogASprint: (backlogId, sprintId) => {
+    const avisar = (n: number) => {
+      const sp = get().sprints.find((x) => x.id === sprintId);
+      get().showToast(`${n} ${n === 1 ? 'tarea pasó' : 'tareas pasaron'} a ${sp?.nombre ?? 'el sprint'}`);
+    };
+    if (enTauri()) {
+      void enBackend(() => api.asignarBacklogASprint(backlogId, sprintId), (movidas) => {
+        aplicarTareas(movidas);
+        avisar(movidas.length);
+      });
+      return;
+    }
     const libres = get().tareas.filter((t) => t.backlog_id === backlogId && !t.sprint_id && !t.eliminada);
     if (libres.length === 0) return;
     const ids = new Set(libres.map((t) => t.id));
     set((s) => ({ tareas: s.tareas.map((t) => (ids.has(t.id) ? { ...t, sprint_id: sprintId } : t)) }));
-    const sp = get().sprints.find((x) => x.id === sprintId);
-    get().showToast(`${libres.length} ${libres.length === 1 ? 'tarea pasó' : 'tareas pasaron'} a ${sp?.nombre ?? 'el sprint'}`);
+    avisar(libres.length);
   },
 
   cerrarSprint: (id) => {

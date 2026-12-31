@@ -621,6 +621,8 @@ A diferencia del flujo anterior, este **no** pasa por Líder/Administrador exclu
   - "Terminada" es final: una tarea padre ya mergeada no se vuelve a calcular.
   - Si una tarea padre avanza por sus subtareas y no tiene responsable, hereda el de alguna de ellas (ninguna tarea fuera de "por hacer" queda sin responsable).
 - **Progreso = commits**: una tarea (o cualquiera de sus subtareas) con commits no puede volver a "por hacer" ni soltarse; se avisa y se rechaza.
+- **Borrar progreso (#335)**: antes de tocar Unity VC valida la tarea (ni en Papelera ni terminada). Si la carpeta tiene cambios sin enviar en una rama ajena a la tarea y sus subtareas, se niega: revertir descarta lo pendiente de la carpeta.
+- **Reabrir (#335)**: limpia `fecha_completada`. Una tarea con `reaperturas > 0` no se cierra por detección (su rama sigue unida y se cerraría en la siguiente vuelta); la termina `autorizar_merge`, que acepta que no haya nada que unir.
 - **Mover hacia atrás** (`cambiar_estado` a "por hacer" o "en producción") mueve también todo su subárbol; hacia "en revisión" o "terminada" solo la tarea (sus subtareas ya tuvieron que llegar).
 - **Borrar progreso** (`borrar_progreso(tarea_id)`, **implementado #100**, todos los roles, palabra **"eliminar"**): pasar de "en producción" a "por hacer" una tarea con progreso. Borra los commits de la tarea y sus subtareas, sus cambios prestados y sus cambios sin check-in, y la deja en "por hacer" (sigue tomada y con su rama). En Unity VC: revertir la rama a su changeset inicial — **verificado (2026-11-14, #82)**: `cm changeset delete` de la cabeza hacia atrás si ningún changeset fue prestado, y si no, merge sustractivo de intervalo (`cm merge cs:<cabeza> --subtractive --interval-origin=cs:<base> --merge` + checkin); ver [Comandos `cm` verificados](#comandos-cm-verificados-en-el-repo-de-prueba-issue-82-2026-11-14).
 - **Reabrir** (`reabrir_tarea(tarea_id, motivo)`, **implementado #100**, palabra **"reabrir"** y motivo obligatorio): una tarea "terminada" vuelve a "en revisión" (sus subtareas se quedan terminadas). Cada tarea guarda `reaperturas`; se puede reabrir **hasta 3 veces** y desde ahí **solo el Administrador** puede seguir reabriéndola. Notifica a todo Líder/Administrador (notificación `tarea_reabierta`, con el motivo).
@@ -646,7 +648,8 @@ El evento `eliminar_tarea` conserva la restricción de Líder/Administrador en e
 
 **Nuevo**, va en el menú justo después de "Pendientes". **Visible para todos los roles** (Desarrollador y Tester la ven en **solo lectura**, igual que la carpeta "Tareas grandes" de Revisión) — lista todas las tareas con `eliminada = true`, sin importar si llegaron ahí por `eliminar_tarea` directo o por el rechazo de una tarea de Pendientes.
 
-- Comando Tauri `eliminar_definitivamente(tarea_id)`, **exclusivo Líder/Administrador**, mismo doble candado que el resto de acciones destructivas (escribir "eliminar" para habilitar el botón).
+- `vaciar_papelera()` (#333, 2026-12-30), botón **"Eliminar todo"**: borra de una vez lo que la persona puede borrar y deja lo demás. Líder y Administrador, todo; los demás, solo lo que crearon, y nunca si arrastra una subtarea de otra persona. Publica un evento por tarea raíz.
+- Comando Tauri `eliminar_definitivamente(tarea_id)`. **Desde #333** también lo usa quien creó la tarea: publica `eliminar_definitivamente_propia`, porque el servidor reserva `eliminar_definitivamente` a Líder/Administrador, y cada máquina comprueba quién la creó. Antes era **exclusivo Líder/Administrador**, mismo doble candado que el resto de acciones destructivas (escribir "eliminar" para habilitar el botón).
 - A diferencia de `eliminar_tarea` (que ya cerró la rama pero conserva la fila como soft-delete para historial), esto **borra la fila por completo** de la tabla `tareas` y purga la rama en Unity VC en vez de solo cerrarla (**verificado 2026-11-14, #82**: `cm branch delete br:<rama>@<rep> --delete-changesets`; solo funciona si la rama no se mergeó ni se prestó a otra y no tiene hijas — si ya entró a su padre, Unity VC no deja borrarla y se queda en el historial; ver [Comandos `cm` verificados](#comandos-cm-verificados-en-el-repo-de-prueba-issue-82-2026-11-14)).
 - Devuelve `{ tareas, ramas_sin_borrar }`. Si Unity VC no deja borrar una rama, la tarea igual se elimina y la app avisa qué rama sigue en el servidor (#315).
 - **Definido — misma cascada que `eliminar_tarea`**: como el borrado en cascada ya ocurrió al mandar la tarea a Papelera (ver [Eliminar una tarea](#eliminar-una-tarea)), toda subtarea activa que llegó junto a su padre ya está en Papelera también — `eliminar_definitivamente(tarea_id)` sobre la tarea padre purga en la misma operación esas subtareas que llegaron con ella. No aplica a subtareas `terminada` (nunca llegaron a Papelera, siguen existiendo normalmente).
@@ -1002,7 +1005,25 @@ Nota: el **merge fallido por conflicto** no genera un tipo de notificación nuev
 
 Comandos Tauri expuestos al frontend: `obtener_notificaciones()` (para el ícono de campana con contador), `marcar_leida(notificacion_id)`, `desmarcar_leida(notificacion_id)` y `marcar_todas_leidas()` (las tres son locales, ver [Sincronización](#sincronización-entre-máquinas-arquitectura-de-eventos)).
 
-Pendiente definir: si además de la campana in-app, estas notificaciones también disparan una notificación nativa de escritorio del sistema operativo (Tauri lo soporta) para que lleguen aunque la app esté minimizada.
+16. **Aprobaron tu tarea** (#334, 2026-12-30) — destinatario: su responsable, si no la autorizó él mismo. La genera `autorizar_merge` al aplicarse. Usa el tipo `editada_aprobada`: la base guarda los tipos permitidos en un `CHECK` y uno nuevo obligaría a rehacer la tabla.
+17. **Comentaron en tu tarea** (#334) — destinatarios: quien la creó y quien la tiene a cargo, menos quien comenta. Tipo `mensaje` **con** `tarea_id` (el mensaje suelto de un compañero no lo lleva).
+
+Desde #334, el punto 5 también le llega al **responsable de la tarea general** cuando pasa a revisión una subtarea suya: puede aprobarla (`exigir_revisor`), así que tiene que enterarse.
+
+### Avisos de Windows (#334)
+
+`avisos.rs` (qué avisar), `avisos/windows.rs` (mostrarlo) y `comandos/avisos.rs` (cuándo, ícono junto al reloj y segundo plano). Decisiones del usuario (2026-12-30): sin suscripciones ni servicios de Microsoft, solo escuchando nuestro servidor; cada persona decide qué recibe; a quien no puede aprobar algo no le llega ese aviso.
+
+- **Preferencias por equipo**, no por proyecto: `avisos.json` en la carpeta de ajustes. Nacen apagadas; se pregunta una vez al entrar a un proyecto. Se guardan las categorías **apagadas**, así una categoría nueva sale encendida.
+- **Qué puede recibir cada rol**: `avisos::categorias(rol)`. Aprobar, solicitudes de acceso y reaperturas: Líder y Administrador. Base de datos: Administrador. Revisar: todos menos el Colaborador externo. El resto: todos.
+- **Lo nuevo** se detecta por orden de llegada (`rowid`), no por fecha: un cambio hecho sin internet llega después con una hora vieja. Hasta dónde se avisó queda en `avisos_vistos.json`, por proyecto y cuenta. La primera vez solo se marca el punto de partida; lo apagado también avanza, para que al encenderlo no salga lo viejo.
+- **Cuándo**: después de cada consulta al servidor (5 s con ventana, 30 s sin ella). Equipo y solicitudes, cada minuto; versión nueva, cada 6 horas. Más de tres juntos salen como uno. Con la ventana enfocada no sale nada. En el horario de descanso no se revisa: lo acumulado sale al terminar.
+- **Resumen semanal**: desde el lunes a las 9, la primera vez que la app esté atenta esa semana. Un Desarrollador ve lo suyo y el total del proyecto.
+- **Segundo plano**: al cerrar la ventana se destruye la interfaz y sigue el proceso (`RunEvent::ExitRequested`); solo se escucha el servidor, Unity VC no se consulta. "Salir" del ícono lo apaga. `--segundo-plano` es como lo abre Windows al iniciar sesión: la interfaz entra oculta al último proyecto y luego se suelta.
+- **El clic** abre `branchboard://<destino>`. Cualquier página puede abrir un enlace así: `destino_valido` solo acepta destinos conocidos y lo único que hace es navegar. `tauri-plugin-single-instance` se lo pasa a la app que ya corre.
+- **Registro de Windows** (`HKCU`, sin administrador): el enlace, el nombre y el ícono, y el arranque. Se reescribe en cada arranque y se quita al apagar los avisos o desinstalar (`instalador/limpiar.nsh`). En desarrollo usa otros nombres (`branchboard-dev`) y no exige instancia única, salvo con `BB_INSTANCIA_UNICA`.
+- **Límites**: solo avisa del proyecto abierto; sin internet o con el equipo apagado no llega nada hasta volver.
+- Comandos, libres de rol: `estado_avisos()`, `guardar_avisos(preferencias)`, `probar_aviso()`, `tomar_destino_aviso()`.
 
 ## Comandos de usuarios y ajustes
 
@@ -1016,6 +1037,7 @@ Ver diseño en [FRONTEND.md → Usuarios](./FRONTEND.md#usuarios) y [FRONTEND.md
 - `eliminar_usuario(email)` — Administrador: cualquiera; Líder: Desarrolladores y Colaboradores externos.
 - `confirmar_usuario(email)` — exclusivo Administrador (con el proyecto en el servidor, #241, ya no existe); ahora solo hace falta para filas **sin firma** (escritas a mano o anteriores a este cambio), ver [Confirmación de usuarios nuevos](#firma-criptográfica-del-rol-ancla-de-confianza-para-el-rbac).
 - `renombrar_proyecto(nombre)` — exclusivo Administrador; cambia el nombre en BranchBoard (clave `nombre_proyecto` en [`configuracion_proyecto`](#modelo-de-datos-tabla-configuracion_proyecto)), no el repositorio de Unity VC.
+- El nombre de la tabla `proyectos` del servidor solo se usa si la base local no tiene ninguno (#335): el cambio de nombre viaja como evento y reabrir el proyecto no lo deshace.
 - `enviar_mensaje(para, texto)` — todos los roles; crea una notificación de tipo `mensaje` para `para` (máx. 500 caracteres). Es un aviso suelto desde el perfil, distinto del [Chat](#chat).
 - `solicitar_accion_bd(motivo)` — Líder y Desarrollador (botón "Reportar problema con la base de datos" en Ajustes); notifica a todos los Administradores (notificación #9).
 - `eliminar_proyecto()` — exclusivo Administrador, palabra = **el nombre exacto del proyecto**; ver [Verificación adicional sobre Unity Version Control](#verificación-adicional-sobre-unity-version-control-para-eliminar-el-proyecto).
@@ -1047,6 +1069,12 @@ Ver diseño en [FRONTEND.md → Usuarios](./FRONTEND.md#usuarios) y [FRONTEND.md
 
 - **Conversaciones**: el **grupo general** (id fijo `grupo`, se llama como el proyecto, están todos; siempre existe), los **grupos** que cree el equipo y los **privados** entre dos personas.
 - `enviar_chat(para, texto)` — `para` es un email (privado), `grupo` (general) o el id de un grupo. Quien lo envía ya lo cuenta como leído.
+- **Ampliado (#336, 2026-12-30)**: `enviar_chat(para, texto, menciones?, responde_a?)`. `menciones` son correos de la conversación y `responde_a` el id de un mensaje de ella; se validan al enviar. Si llegan de otra PC y ya no valen, se quitan y el mensaje se guarda igual. Máximo 1000 caracteres.
+- `silenciar_chat(conversacion, horas?)` (1, 8 o siempre) y `quitar_silencio_chat(conversacion)`: locales por usuario. Una conversación silenciada solo avisa si te mencionan.
+- `fijar_mensaje_chat(mensaje_id, fijado)`, `reaccionar_chat(mensaje_id, emoji, activa)`, `salir_grupo_chat(grupo)` y `agregar_a_grupo_chat(grupo, miembros)`: eventos compartidos, para todos los roles; el autor tiene que estar en la conversación. Llevan `fecha` y gana la más nueva.
+- Quien entra a un grupo ve los mensajes anteriores, ya leídos. Quien sale deja de verlo; un grupo puede quedarse sin nadie.
+- Migración 18: `mensajes_chat.menciones` y `responde_a`; tablas compartidas `chat_fijados`, `chat_reacciones`, `chat_miembros` (van en la foto de importación); local `chats_silenciados`.
+- **Versiones mezcladas**: una versión anterior no entiende `agregar_a_grupo_chat`; si la persona agregada escribe, esa PC descarta el mensaje y no lo recupera. Todo el equipo debe actualizar a la vez.
 - `crear_grupo_chat(nombre, miembros)` — todos los roles; quien lo crea queda dentro.
 - `marcar_chat_leido(conversacion)` — local: marca como leídos los mensajes de esa conversación para quien lo invoca.
 - `eliminar_chat(conversacion)` — local y solo para quien lo invoca: guarda desde cuándo la eliminó y deja de ver los mensajes anteriores; si llega uno nuevo, la conversación vuelve a aparecer solo con ese.
@@ -1128,6 +1156,7 @@ Comandos de la app (libres, no dependen de un proyecto): `estado_mcp()`, `activa
 - La nota de una copia vive en un archivo `.nota` al lado (`branchboard_….nota`). Al podar, la copia **con nota más reciente** no cuenta para el límite de 10; en cuanto se guarda otra con nota, la anterior pasa a contar como una copia normal.
 - `listar_backups()` devuelve `{ actual, copias }`: `actual` es la fila "Actual" (`id = "actual"`, fecha de ahora, tamaño del `.db` + `-wal`, no restaurable) y `copias` va de la más reciente a la más antigua, cada una `{ id (nombre del archivo), fecha "AAAA-MM-DD HH:MM", tamano "2.4 MB", nota? }`.
 - `restaurar_backup(nombre)`: valida que `nombre` sea una copia existente (sin rutas ni `..`), guarda la base actual con la nota "Guardada antes de restaurar la copia del …", cierra la base, copia el archivo encima del `.db` (borrando `-wal`/`-shm`) y la vuelve a abrir pase lo que pase. Se rechaza si hay una [operación en curso](#bloquear-el-cierre-de-la-app-durante-una-operación), y cuenta como una mientras dura. El chequeo "solo Administrador" se conecta cuando exista el de rol (#87).
+- **Actualizado (2026-12-30, #335)**: `restaurar_backup` solo funciona en proyectos que **no están en el servidor**. Con servidor se perdería lo que espera en la bandeja de salida, y al volver a aplicar los eventos se descartarían los de quien ya no está en el equipo o cambió de rol. La copia se abre, se migra y se revisa en `restaurando/` antes de reemplazar la base; se rechaza si está dañada o si en ella quien restaura no es Administrador. Mientras dura se bloquean la sincronización y el polling, y se conservan el workspace y el repositorio abiertos.
 
 ## Modelo de datos: tabla `usuarios`
 
@@ -1437,7 +1466,7 @@ No hace falta migración de Supabase: los tipos automáticos nuevos pueden publi
 | `tomarTarea` / `asignarTarea` / `desasignarTarea` | `tomar_tarea` / `asignar_tarea` / `desasignar_tarea` | todos / Líder/Admin / todos (sin progreso) |
 | `moverTarea` / `puedeAvanzar` | `cambiar_estado` (valida subtareas y préstamos) | según [Estados](#estados-progreso-y-reaperturas) |
 | `borrarProgreso` | `borrar_progreso` | todos |
-| `eliminarTarea` / `eliminarDefinitivo` | `eliminar_tarea` / `eliminar_definitivamente` | Líder/Admin |
+| `eliminarTarea` / `eliminarDefinitivo` / `vaciarPapelera` | `eliminar_tarea` / `eliminar_definitivamente` / `vaciar_papelera` | Líder/Admin; los demás, lo que crearon |
 | `aprobarTarea` / `aprobarTareas` / `advertirTarea` | `aprobar_tarea` / `aprobar_tareas` / `advertir_tarea_pendiente` | Líder/Admin |
 | `aprobarEdicion` / `aprobarEdiciones` / `rechazarEdicion` | `aprobar_modificacion` / `aprobar_modificaciones` / `rechazar_modificacion` | Líder/Admin |
 | `autorizarMerge` / `rechazarRevision` | `autorizar_merge` / `rechazar_revision` | Líder/Admin; en subtareas, quien tiene la tarea padre |

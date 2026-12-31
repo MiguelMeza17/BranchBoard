@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { useStore } from '../store/useStore';
 import { api, enTauri, mensajeDeError } from '../lib/api';
-import { esLiderOAdmin } from '../lib/permisos';
+import { esLiderOAdmin, puedeEliminarProyecto } from '../lib/permisos';
 import type { Documento } from '../types';
 import { Icono } from '../components/Icono';
 
@@ -86,7 +86,8 @@ export function DocumentosProyecto() {
       .then((fn) => {
         if (vivo) soltar = fn;
         else fn();
-      });
+      })
+      .catch((e) => useStore.getState().showToast(mensajeDeError(e), 'danger'));
     return () => {
       vivo = false;
       soltar?.();
@@ -98,7 +99,8 @@ export function DocumentosProyecto() {
     return u ? `${u.nombre} ${u.apellido}`.trim() : email;
   };
   const agregar = (files: FileList | null) => {
-    if (files && files.length) subir(Array.from(files));
+    // En la app de escritorio se sube por su ruta (arriba); esto solo cambiaría la pantalla.
+    if (!enTauri() && files && files.length) subir(Array.from(files));
   };
   // Abrir: todos, haciendo clic en cualquier parte del documento. Eliminar y dar el visto bueno: Líder/Administrador.
   const gestiona = esLiderOAdmin(user.rol);
@@ -119,6 +121,26 @@ export function DocumentosProyecto() {
       if (rutas?.length) await subirRutas(rutas);
     } catch (e) {
       useStore.getState().showToast(mensajeDeError(e), 'danger');
+    }
+  };
+
+  const imagen = useStore((s) => s.imagenProyecto);
+  const subirImagen = useStore((s) => s.subirImagenProyecto);
+  const [subiendoImagen, setSubiendoImagen] = useState(false);
+  const cambiaImagen = puedeEliminarProyecto(user.rol);
+  const cargarImagen = async () => {
+    if (!enTauri()) {
+      useStore.getState().showToast('En la app de escritorio aquí se elige la imagen del proyecto', 'info');
+      return;
+    }
+    setSubiendoImagen(true);
+    try {
+      const rutas = await api.elegirArchivos('Imagen del proyecto (PNG, JPG o WebP)');
+      if (rutas?.length) await subirImagen(rutas[0]);
+    } catch (e) {
+      useStore.getState().showToast(mensajeDeError(e), 'danger');
+    } finally {
+      setSubiendoImagen(false);
     }
   };
 
@@ -150,16 +172,20 @@ export function DocumentosProyecto() {
       {/* Columna izquierda: ícono grande y nombre del proyecto. */}
       <aside className="flex flex-col items-center gap-4 md:items-start">
         {/* Ícono del proyecto: círculo vacío hasta que exista uno. */}
-        {/* Imagen del proyecto: el + la carga. Se implementa con el backend (FRONTEND.md → apartado del
-            proyecto); en el mockup solo avisa. */}
+        {/* Imagen del proyecto: el + la carga (solo el Administrador); en el mockup solo avisa. */}
         <button
           type="button"
-          title="Cargar imagen del proyecto"
+          title={cambiaImagen ? 'Cargar imagen del proyecto' : 'Solo un Administrador puede cambiar la imagen'}
           aria-label="Cargar imagen del proyecto"
-          onClick={() => useStore.getState().showToast('Cargar la imagen del proyecto llega con el backend', 'info')}
-          className="group grid aspect-square w-48 place-items-center rounded-full border border-white/70 transition hover:border-white hover:bg-white/5 md:w-full"
+          disabled={!cambiaImagen || subiendoImagen}
+          onClick={() => void cargarImagen()}
+          className="group grid aspect-square w-48 place-items-center overflow-hidden rounded-full border border-white/70 transition enabled:hover:border-white enabled:hover:bg-white/5 md:w-full"
         >
-          <Icono nombre="mas" className="h-10 w-10 text-white/60 transition group-hover:text-white" sinColor />
+          {imagen ? (
+            <img src={imagen} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <Icono nombre="mas" className="h-10 w-10 text-white/60 transition group-enabled:group-hover:text-white" sinColor />
+          )}
         </button>
         <div className="text-center md:text-left">
           <h1 className="text-2xl font-bold text-text">{proyecto}</h1>

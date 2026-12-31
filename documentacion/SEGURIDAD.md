@@ -222,7 +222,7 @@ Enumerado a partir de todo lo ya documentado en [BACKEND.md](./BACKEND.md) — n
 
 **Dialog** (selector nativo de archivos/carpetas): para elegir dónde clonar el proyecto y para elegir el archivo al subir una subtarea simple/adjunto — el usuario elige explícitamente, la app no navega el filesystem por su cuenta más allá de eso.
 
-**Notificaciones nativas del SO**: capability de `notification`, condicionada a que se confirme implementar el aviso de escritorio (ver pendiente en [Notificaciones de BACKEND.md](./BACKEND.md#notificaciones)).
+**Notificaciones nativas del SO** (resuelto en #334): las muestra el backend, sin capability nueva para la webview. El enlace `branchboard://` que abre el clic solo navega a pantallas conocidas (`avisos::destino_valido`). Lo anterior: capability de `notification`, condicionada a que se confirme implementar el aviso de escritorio (ver pendiente en [Notificaciones de BACKEND.md](./BACKEND.md#notificaciones)).
 
 **Actualizaciones de la app (nuevo, 2026-11-09)**: el plugin `updater` está activo, pero solo lo usa el backend en Rust (la webview no recibe ningún permiso de red). Solo consulta la dirección fija de las Releases del repositorio en GitHub y solo instala lo que venga **firmado** con la llave de actualizaciones. Ver [Actualizaciones de la app en BACKEND.md](./BACKEND.md#actualizaciones-de-la-app).
 
