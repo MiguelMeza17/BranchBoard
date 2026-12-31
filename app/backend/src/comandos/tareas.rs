@@ -99,6 +99,23 @@ pub fn editar_tarea_en(estado: &AppState, id: &str, campos: &CambiosTarea) -> Re
     })
 }
 
+/// `mover_tarea(id, padre_id)`: mete una tarea que ya existe dentro de otra (#330).
+#[tauri::command]
+pub fn mover_tarea(
+    estado: State<'_, AppState>,
+    id: String,
+    padre_id: String,
+) -> Resultado<Vec<Tarea>> {
+    mover_tarea_en(&estado, &id, &padre_id)
+}
+
+/// Lo mismo que [`mover_tarea`], sin el envoltorio de Tauri.
+pub fn mover_tarea_en(estado: &AppState, id: &str, padre_id: &str) -> Resultado<Vec<Tarea>> {
+    con_ops(estado, "mover_tarea", |c, autor| {
+        tareas::mover(c, autor, id, padre_id, &ahora_iso())
+    })
+}
+
 /// `tomar_tarea(id)`: todos los roles (Colaborador externo solo en tareas
 /// individuales). Crea en Unity VC las ramas que falten en la cadena (desde la
 /// tarea general hasta `id`), cambia el workspace local a la rama de `id` con

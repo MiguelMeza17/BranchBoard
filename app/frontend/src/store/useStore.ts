@@ -567,6 +567,8 @@ interface State {
     data: NuevaTarea & { subtareas: { tipo: TipoTarea; titulo: string; detalles?: string }[] }
   ) => void;
   editarTarea: (id: string, campos: Partial<Tarea>, marcarPendiente: boolean) => void;
+  /** Mete una tarea dentro de otra (#330); `false` si no se pudo. */
+  moverDentroDe: (id: string, padreId: string) => Promise<boolean>;
   editarYAprobarTarea: (id: string, campos: { titulo: string; detalles: string }) => void;
   // "Editar tarea" desde los detalles (título y detalles): se aplica marcada como edición pendiente y
   // se envía al Administrador/Líder para aprobarla; si la rechazan, se revierte.
@@ -2027,6 +2029,21 @@ export const useStore = create<State>((set, get) => {
         fecha_limite: null,
       });
     });
+  },
+
+  moverDentroDe: async (id, padreId) => {
+    try {
+      const cambiadas = await api.moverTarea(id, padreId, () =>
+        get().tareas.filter((t) => t.id === id).map((t) => ({ ...t, tarea_padre_id: padreId }))
+      );
+      const porId = new Map(cambiadas.map((t) => [t.id, t]));
+      set((s) => ({ tareas: normalizar(s.tareas.map((t) => porId.get(t.id) ?? t)) }));
+      get().showToast(`${id} ahora es subtarea de ${padreId}`);
+      return true;
+    } catch (e) {
+      get().showToast(mensajeDeError(e), 'danger');
+      return false;
+    }
   },
 
   editarTarea: (id, campos, marcarPendiente) => {

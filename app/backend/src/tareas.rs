@@ -27,6 +27,7 @@ pub const TIPOS: &[&str] = &[
     "crear_tarea",
     "crear_tarea_con_subtareas",
     "editar_tarea",
+    "mover_tarea",
     "tomar_tarea",
     "asignar_tarea",
     "desasignar_tarea",
@@ -177,6 +178,13 @@ struct PayloadTareaConSubtareas {
 struct PayloadEditarTarea {
     id: String,
     cambios: CambiosTarea,
+}
+
+/// `payload` del evento `mover_tarea` (#330).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct PayloadMoverTarea {
+    id: String,
+    padre_id: String,
 }
 
 /// Rama asignada a un ancestro sin rama al tomar o asignar una subtarea (#96, #98).
@@ -691,6 +699,128 @@ pub fn editar(
         aplicar_editar_tarea(tx, autor.email, Some(autor.rol), &payload)
     })?;
     db_tareas::obtener(c, id)
+}
+
+/// Mete la tarea `id`, con sus subtareas, dentro de `padre_id` (`mover_tarea`, #330).
+/// Conserva su id, su rama y su sprint. Reglas en [`validar_movimiento`]; permiso como en
+/// [`editar`]. Devuelve la tarea movida y, si estaba en otra general, esa general.
+pub fn mover(
+    c: &Connection,
+    autor: &AutorTarea<'_>,
+    id: &str,
+    padre_id: &str,
+    ahora: &str,
+) -> Resultado<Vec<Tarea>> {
+    let payload = PayloadMoverTarea {
+        id: id.trim().to_string(),
+        padre_id: padre_id.trim().to_string(),
+    };
+    let padre_anterior = db_tareas::obtener(c, &payload.id)?.tarea_padre_id;
+    let mut ev = Evento::nuevo(
+        "mover_tarea",
+        Some(&payload.id),
+        &normalizar_email(autor.email),
+        serde_json::to_value(&payload)
+            .map_err(|e| Error::Interno(format!("no se pudo serializar mover_tarea: {e}")))?,
+    );
+    ev.timestamp = ahora.to_string();
+    eventos::publicar(c, &ev, |tx| {
+        aplicar_mover_tarea(tx, autor.email, Some(autor.rol), &payload)
+    })?;
+
+    let mut cambiadas = vec![db_tareas::obtener(c, &payload.id)?];
+    if let Some(pid) = padre_anterior {
+        cambiadas.push(db_tareas::obtener(c, &pid)?);
+    }
+    Ok(cambiadas)
+}
+
+/// Niveles que ocupa `id` hacia abajo, contándose: 1 si no tiene subtareas activas.
+fn altura_subarbol(c: &Connection, id: &str) -> Resultado<usize> {
+    let mut altura = 0;
+    let mut nivel = vec![id.to_string()];
+    while !nivel.is_empty() {
+        altura += 1;
+        let mut siguiente = Vec::new();
+        for actual in &nivel {
+            for h in db_tareas::hijas(c, actual)? {
+                if !h.eliminada {
+                    siguiente.push(h.id);
+                }
+            }
+        }
+        nivel = siguiente;
+    }
+    Ok(altura)
+}
+
+/// Reglas para mover (#330): la que se mueve está en `'por hacer'` (asignada o no) y la que la recibe
+/// no está en revisión ni terminada; sin ciclos y sin pasar el límite de niveles.
+fn validar_movimiento(c: &Connection, tarea: &Tarea, destino: &Tarea) -> Resultado<()> {
+    let no = |motivo: String| Err(Error::Validacion(motivo));
+    if tarea.eliminada || destino.eliminada {
+        let id = if tarea.eliminada {
+            &tarea.id
+        } else {
+            &destino.id
+        };
+        return no(format!("La tarea {id} está en la Papelera"));
+    }
+    if tarea.estado != EstadoTarea::PorHacer {
+        return no(format!(
+            "Solo se puede mover una tarea sin asignar o por hacer; {} está en '{}'",
+            tarea.id,
+            tarea.estado.como_texto()
+        ));
+    }
+    if tarea.tipo == TipoTarea::SinDefinir || destino.tipo == TipoTarea::SinDefinir {
+        return no("Una tarea En espera no se puede mover ni recibir subtareas".into());
+    }
+    if matches!(
+        destino.estado,
+        EstadoTarea::EnRevision | EstadoTarea::Terminada
+    ) {
+        return no(format!(
+            "{} está en '{}' y no puede recibir subtareas",
+            destino.id,
+            destino.estado.como_texto()
+        ));
+    }
+    if tarea.tarea_padre_id.as_deref() == Some(destino.id.as_str()) {
+        return no(format!("{} ya es subtarea de {}", tarea.id, destino.id));
+    }
+    if let Some(ref correo) = tarea.asignado_a {
+        if rol_de(c, correo)? == Some(Rol::ColaboradorExterno) {
+            return no(format!(
+                "{} es de un colaborador externo, que solo puede tener tareas individuales",
+                tarea.id
+            ));
+        }
+    }
+
+    let mut ancestros = 0usize;
+    let mut actual = Some(destino.id.clone());
+    while let Some(id) = actual {
+        if id == tarea.id {
+            return no(format!(
+                "No se puede mover {} dentro de sí misma ni de una de sus subtareas",
+                tarea.id
+            ));
+        }
+        let t = db_tareas::obtener(c, &id)?;
+        if t.eliminada {
+            return no(format!("La tarea padre {id} está en la Papelera"));
+        }
+        ancestros += 1;
+        actual = t.tarea_padre_id;
+    }
+    if ancestros + altura_subarbol(c, &tarea.id)? - 1 > MAX_ANCESTROS_TAREA {
+        return no(format!(
+            "No se puede mover {}: superaría el límite de 8 niveles de ramas",
+            tarea.id
+        ));
+    }
+    Ok(())
 }
 
 /// `true` si `tarea` no es subtarea de otra (`tarea_padre_id == None`) ni tiene
@@ -2863,6 +2993,27 @@ fn aplicar_editar_tarea(
     db_tareas::actualizar(c, &tarea)
 }
 
+fn aplicar_mover_tarea(
+    c: &Connection,
+    autor_email: &str,
+    rol_conocido: Option<Rol>,
+    payload: &PayloadMoverTarea,
+) -> Resultado<()> {
+    let mut tarea = db_tareas::obtener(c, &payload.id)?;
+    let destino = db_tareas::obtener(c, &payload.padre_id)?;
+    let es_creador_pendiente = tarea.pendiente_aprobacion
+        && normalizar_email(&tarea.creado_por) == normalizar_email(autor_email);
+    if !rol_conocido.is_some_and(|r| r.es_lider_o_admin()) && !es_creador_pendiente {
+        return Err(Error::SinPermiso);
+    }
+    validar_movimiento(c, &tarea, &destino)?;
+
+    let padre_anterior = tarea.tarea_padre_id.replace(destino.id);
+    db_tareas::actualizar(c, &tarea)?;
+    // La que la recibe no cambia de estado (entra una "por hacer"), como al crear una subtarea.
+    recalcular_padres(c, padre_anterior)
+}
+
 /// Aplica un evento de tareas recibido desde `ops/` (`eventos/lectura.rs` y
 /// `eventos/snapshot.rs`).
 pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
@@ -2900,6 +3051,12 @@ pub fn aplicar_evento(c: &Connection, evento: &Evento) -> Resultado<()> {
                 .map_err(|e| Error::Validacion(format!("editar_tarea inválido: {e}")))?;
             let rol = rol_de(c, &evento.usuario)?;
             aplicar_editar_tarea(c, &evento.usuario, rol, &payload)
+        }
+        "mover_tarea" => {
+            let payload: PayloadMoverTarea = serde_json::from_value(evento.payload.clone())
+                .map_err(|e| Error::Validacion(format!("mover_tarea inválido: {e}")))?;
+            let rol = rol_de(c, &evento.usuario)?;
+            aplicar_mover_tarea(c, &evento.usuario, rol, &payload)
         }
         "tomar_tarea" => {
             let payload: PayloadTomarTarea = serde_json::from_value(evento.payload.clone())
@@ -4961,6 +5118,126 @@ mod tests {
         )
         .unwrap();
         assert_eq!(por_lider.titulo, "Ajuste del Líder");
+    }
+
+    #[test]
+    fn mover_tarea_cumple_reglas_y_viaja_por_ops() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let lider = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        let dev = AutorTarea {
+            email: DEV,
+            rol: Rol::Desarrollador,
+        };
+        let ts = "2026-12-30T15:00:01.000Z";
+        let nueva = |autor: &AutorTarea<'_>, titulo: &str, padre: Option<&str>| {
+            let mut d = datos_base(titulo);
+            d.tarea_padre_id = padre.map(str::to_string);
+            crear(c, autor, &d, ts, HOY).unwrap().id
+        };
+        let poner = |id: &str, estado: EstadoTarea| {
+            let mut t = db_tareas::obtener(c, id).unwrap();
+            t.estado = estado;
+            db_tareas::actualizar(c, &t).unwrap();
+        };
+        let error = |autor: &AutorTarea<'_>, id: &str, padre: &str| {
+            mover(c, autor, id, padre, ts).unwrap_err().to_string()
+        };
+
+        let general = nueva(&lider, "Objetos", None);
+        let suelta = nueva(&lider, "Martillo", None);
+        let hija = nueva(&lider, "Mango", Some(&suelta));
+
+        // Se mueve con su subtarea, conserva el id y la otra máquina queda igual.
+        let r = mover(c, &lider, &suelta, &general, ts).unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].id, suelta);
+        assert_eq!(r[0].tarea_padre_id.as_deref(), Some(general.as_str()));
+        assert_eq!(e.sincronizar_b().descartados, 0);
+        assert_eq!(listar(e.db_b.conexion()).unwrap(), listar(c).unwrap());
+
+        // Ya está ahí, ciclos y en sí misma.
+        assert!(error(&lider, &suelta, &general).contains("ya es subtarea"));
+        assert!(error(&lider, &general, &hija).contains("dentro de sí misma"));
+        assert!(error(&lider, &general, &general).contains("dentro de sí misma"));
+
+        // Estados: la movida solo por hacer; la que recibe, ni en revisión ni terminada.
+        let otra = nueva(&lider, "Clavos", None);
+        for estado in [
+            EstadoTarea::EnProduccion,
+            EstadoTarea::EnRevision,
+            EstadoTarea::Terminada,
+        ] {
+            poner(&otra, estado);
+            assert!(error(&lider, &otra, &general).contains("sin asignar o por hacer"));
+        }
+        poner(&otra, EstadoTarea::PorHacer);
+        for estado in [EstadoTarea::EnRevision, EstadoTarea::Terminada] {
+            poner(&general, estado);
+            assert!(error(&lider, &otra, &general).contains("no puede recibir"));
+        }
+        poner(&general, EstadoTarea::EnProduccion);
+        mover(c, &lider, &otra, &general, ts).unwrap();
+        assert_eq!(
+            db_tareas::obtener(c, &general).unwrap().estado,
+            EstadoTarea::EnProduccion
+        );
+
+        // Al salir de una general, esa se recalcula y vuelve en la respuesta.
+        let destino = nueva(&lider, "Destino", None);
+        poner(&suelta, EstadoTarea::EnRevision);
+        let r = mover(c, &lider, &otra, &destino, ts).unwrap();
+        assert_eq!(r[1].id, general);
+        assert_eq!(r[1].estado, EstadoTarea::EnRevision);
+
+        // Permiso: quien no es Líder ni Administrador, solo lo suyo pendiente de aprobar.
+        assert!(matches!(
+            mover(c, &dev, &destino, &otra, ts),
+            Err(Error::SinPermiso)
+        ));
+        let suya = nueva(&dev, "Mía", None);
+        mover(c, &dev, &suya, &destino, ts).unwrap();
+    }
+
+    #[test]
+    fn mover_tarea_respeta_el_limite_de_niveles_y_al_colaborador_externo() {
+        let e = Escenario::nuevo();
+        let c = e.db_a.conexion();
+        let lider = AutorTarea {
+            email: LIDER,
+            rol: Rol::Lider,
+        };
+        let ts = "2026-12-30T15:00:01.000Z";
+        let cadena = |largo: usize| {
+            let mut ids: Vec<String> = Vec::new();
+            for i in 0..largo {
+                let mut d = datos_base(&format!("N{i}"));
+                d.tarea_padre_id = ids.last().cloned();
+                ids.push(crear(c, &lider, &d, ts, HOY).unwrap().id);
+            }
+            ids
+        };
+        // Caben MAX_ANCESTROS_TAREA + 1 tareas seguidas.
+        let larga = cadena(MAX_ANCESTROS_TAREA);
+        let dos = cadena(2);
+        let ultimo = larga.last().unwrap();
+        assert!(mover(c, &lider, &dos[0], ultimo, ts)
+            .unwrap_err()
+            .to_string()
+            .contains("8 niveles"));
+        mover(c, &lider, &dos[0], &larga[larga.len() - 2], ts).unwrap();
+
+        let externa = cadena(1).remove(0);
+        let mut t = db_tareas::obtener(c, &externa).unwrap();
+        t.asignado_a = Some(COLAB.into());
+        db_tareas::actualizar(c, &t).unwrap();
+        assert!(mover(c, &lider, &externa, &larga[0], ts)
+            .unwrap_err()
+            .to_string()
+            .contains("colaborador externo"));
     }
 
     fn simular_ramas_cadena(cadena: &[TareaDeCadena]) -> Resultado<Vec<(String, Rama)>> {

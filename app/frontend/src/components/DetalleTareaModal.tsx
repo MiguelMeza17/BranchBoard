@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Modal } from './Modal';
 import { CrearSubtareaSeccion } from './CrearSubtarea';
 import { CrearTareaModal } from './CrearTareaModal';
+import { MoverTareaModal, MoverTareaSeccion } from './MoverTarea';
 import { AccionesRama, CambiosTraidos, RamaDeLaTarea } from './AccionesRama';
 import { CambiosEntrantes, CheckinsDeLaRama, PendingChanges } from './CheckinsDeLaRama';
 import { CambiosGuardadosSeccion } from './CambiosGuardados';
@@ -21,12 +22,16 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
   const rol = useStore((s) => s.currentUser().rol);
   const sprints = useStore((s) => s.sprints);
   const [creando, setCreando] = useState(false);
-  useEffect(() => setCreando(false), [abierta?.id]);
+  const [moviendo, setMoviendo] = useState(false);
+  useEffect(() => {
+    setCreando(false);
+    setMoviendo(false);
+  }, [abierta?.id]);
   return (
     <>
-    {/* Mientras se crea una subtarea los detalles se ocultan; al terminar o cerrar, vuelven. */}
+    {/* Mientras se crea una subtarea o se mueve la tarea, los detalles se ocultan; al terminar o cerrar, vuelven. */}
     <Modal
-      open={!!tarea && !creando}
+      open={!!tarea && !creando && !moviendo}
       onClose={onClose}
       title={tarea?.titulo ?? ''}
       subtitle={tarea ? `${tarea.id} · ${tarea.tipo}` : ''}
@@ -89,10 +94,12 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
               </div>
             </dl>
             <CrearSubtareaSeccion tarea={tarea} onCrear={() => setCreando(true)} />
+            <MoverTareaSeccion tarea={tarea} onMover={() => setMoviendo(true)} />
           </div>
         </div>
       )}
     </Modal>
+    {tarea && moviendo && <MoverTareaModal tarea={tarea} onClose={() => setMoviendo(false)} />}
     {tarea && creando && (
       <CrearTareaModal
         tareaPadre={tarea}

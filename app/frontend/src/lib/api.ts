@@ -663,6 +663,10 @@ export const api = {
   editarTarea: (id: string, campos: CambiosEditarTarea, mockup: () => Tarea) =>
     llamar<Tarea>('editar_tarea', { id, campos }, mockup),
 
+  /** Mete una tarea que ya existe dentro de otra (#330). Devuelve la movida y la general de la que salió, si había. */
+  moverTarea: (id: string, padreId: string, mockup: () => Tarea[]) =>
+    llamar<Tarea[]>('mover_tarea', { id, padreId }, mockup),
+
   /**
    * Toma la tarea `id` (#96): crea en Unity VC las ramas que falten en la cadena (desde la tarea
    * general hasta `id`), cambia el workspace local a ella con `cm switch` y publica el evento en

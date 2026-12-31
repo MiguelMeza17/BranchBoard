@@ -405,24 +405,14 @@ pub fn borrar_fila(c: &Connection, id: &str) -> Resultado<()> {
 }
 
 /// Siguiente id libre: `T-<n>` para una tarea general, `<padre>-<n>` para una subtarea.
-/// Cuenta también las eliminadas, para no reutilizar números.
+/// Cuenta también las eliminadas y las que se movieron a otra general (conservan su id, #330), para no
+/// reutilizar números.
 pub fn siguiente_id(c: &Connection, id_padre: Option<&str>) -> Resultado<String> {
-    let (prefijo, ids): (String, Vec<String>) = match id_padre {
-        Some(padre) => {
-            let mut consulta = c.prepare("SELECT id FROM tareas WHERE tarea_padre_id = ?1")?;
-            let ids = consulta
-                .query_map([padre], |f| f.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            (format!("{padre}-"), ids)
-        }
-        None => {
-            let mut consulta = c.prepare("SELECT id FROM tareas WHERE tarea_padre_id IS NULL")?;
-            let ids = consulta
-                .query_map([], |f| f.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            ("T-".to_string(), ids)
-        }
-    };
+    let prefijo = id_padre.map_or("T-".to_string(), |padre| format!("{padre}-"));
+    let mut consulta = c.prepare("SELECT id FROM tareas")?;
+    let ids = consulta
+        .query_map([], |f| f.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
     let mayor = ids
         .iter()
         .filter_map(|id| id.strip_prefix(&prefijo)?.parse::<u32>().ok())
@@ -531,6 +521,17 @@ mod tests {
         insertar(c, &sub).unwrap();
         assert_eq!(siguiente_id(c, Some("T-101")).unwrap(), "T-101-4");
         assert_eq!(siguiente_id(c, None).unwrap(), "T-206");
+
+        // Una general y una subtarea movidas a otra parte siguen ocupando su número (#330).
+        let mut movida = tarea("T-206");
+        movida.tarea_padre_id = Some("T-101".into());
+        insertar(c, &movida).unwrap();
+        assert_eq!(siguiente_id(c, None).unwrap(), "T-207");
+        let mut sacada = tarea("T-101-4");
+        sacada.tarea_padre_id = Some("T-206".into());
+        insertar(c, &sacada).unwrap();
+        assert_eq!(siguiente_id(c, Some("T-101")).unwrap(), "T-101-5");
+        assert_eq!(siguiente_id(c, Some("T-206")).unwrap(), "T-206-1");
     }
 
     #[test]

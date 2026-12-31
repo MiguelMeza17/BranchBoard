@@ -96,6 +96,7 @@ pub const PERMISOS: &[(&str, Acceso)] = &[
     ("crear_tarea", Acceso::Roles(TODOS)),
     ("crear_tarea_con_subtareas", Acceso::Roles(TODOS)),
     ("editar_tarea", Acceso::Roles(TODOS)),
+    ("mover_tarea", Acceso::Roles(TODOS)),
     ("tomar_tarea", Acceso::Roles(TODOS)),
     ("asignar_tarea", Acceso::Roles(LIDER_O_ADMIN)),
     ("desasignar_tarea", Acceso::Roles(TODOS)),
