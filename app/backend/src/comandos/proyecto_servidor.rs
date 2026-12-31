@@ -157,6 +157,10 @@ mod tests {
         let datos = tempfile::tempdir().unwrap();
         let estado = AppState::default();
         crear_en(&estado, datos.path(), &cliente, "  Juego  ").unwrap();
+        // Mientras no se sube, el equipo sale de la copia local, sin preguntar al servidor.
+        let sin_sesion = ClienteSupabase::new(&PRUEBAS, LlaveroMemoria::default());
+        let equipo = crate::comandos::usuarios::listar_en(&estado, &sin_sesion).unwrap();
+        assert_eq!((equipo.len(), equipo[0].rol), (1, Rol::Administrador));
         let listado = pendientes::listar(datos.path(), &sesion.usuario_id).unwrap();
         assert_eq!(listado.len(), 1);
         assert_eq!(listado[0].nombre, "Juego");

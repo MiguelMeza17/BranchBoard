@@ -240,7 +240,8 @@ export function IrAlAviso() {
     let dejar: (() => void) | undefined;
     const ir = async () => {
       const ruta = rutaDeAviso(await api.tomarDestinoAviso(), useStore.getState().tareas);
-      if (ruta && !cancelado) navigate(ruta.a, { state: ruta.state });
+      // Aunque el efecto ya se haya limpiado: el destino se entrega una sola vez y se perdería.
+      if (ruta) navigate(ruta.a, { state: ruta.state });
     };
     void ir();
     void api.alAbrirAviso(() => void ir()).then((f) => {

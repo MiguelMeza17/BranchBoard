@@ -83,6 +83,14 @@ pub fn listar_en<L: Llavero>(
     estado: &AppState,
     cliente: &ClienteSupabase<L>,
 ) -> Resultado<Vec<UsuarioVisible>> {
+    // Recién creado y sin subir, el servidor aún no lo conoce y respondería un equipo vacío: guardarlo
+    // dejaría sin rol a quien lo creó.
+    if estado
+        .con_db(|db| Ok(crate::proyecto_servidor::pendientes::leer(db.conexion())?.is_some()))?
+    {
+        let yo = estado.exigir_permiso("listar_usuarios")?;
+        return estado.con_db(|db| equipo::listar_para(db.conexion(), yo.rol, Some(&yo.email)));
+    }
     if let Some(r) = en_servidor(
         estado,
         cliente,
