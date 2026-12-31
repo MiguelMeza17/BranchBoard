@@ -1,0 +1,73 @@
+/* Mismo interruptor que la Ventanilla Virtual de GalerasTech: una pastilla con sol y luna, y un círculo que
+   se desliza al modo activo mientras su ícono entra girando. */
+.interruptor-tema {
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  flex-shrink: 0;
+  outline: none;
+}
+.interruptor-tema__pista {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 62px;
+  height: 32px;
+  padding: 0 8px;
+  border: 2px solid rgb(var(--c-primary-hover));
+  border-radius: 999px;
+  background: rgb(var(--c-surface-2));
+  color: rgb(var(--c-primary-hover));
+  transition: background-color 0.25s ease;
+}
+.interruptor-tema:hover .interruptor-tema__pista {
+  background: rgb(var(--c-surface-3));
+}
+.interruptor-tema:focus-visible .interruptor-tema__pista {
+  outline: 3px solid rgb(var(--c-primary-hover));
+  outline-offset: 3px;
+}
+.interruptor-tema__pomo {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(var(--c-primary-hover));
+  color: rgb(var(--c-surface-2));
+  transition: transform 0.25s ease;
+}
+.interruptor-tema--oscuro .interruptor-tema__pomo {
+  transform: translateX(30px);
+}
+.interruptor-tema__pomo svg {
+  animation: interruptor-tema-icono 0.25s ease;
+}
+@keyframes interruptor-tema-icono {
+  from {
+    opacity: 0;
+    transform: rotate(-90deg);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0);
+  }
+}
+@media (forced-colors: active) {
+  .interruptor-tema__pomo {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* El fundido de toda la pantalla al cambiar de modo (lib/tema.ts). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.25s;
+}

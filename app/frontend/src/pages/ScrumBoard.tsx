@@ -29,15 +29,21 @@ import { CrearTareaModal } from '../components/CrearTareaModal';
 import { Icono } from '../components/Icono';
 import { alSoltarEnPestana, columnaDeDestino, PestanasEstado, UNA_COLUMNA } from '../components/PestanasEstado';
 import { useMediaQuery } from '../lib/useMediaQuery';
+import { conAlfa } from '../lib/tema';
 
 // Columnas del tablero: "Sin asignar" no es un estado real de la tarea — es un
 // recorte puramente visual de "por hacer" (sin dueño vs ya tomada por alguien).
 type ColVisual = 'sin-asignar' | EstadoTarea;
 
 const COLUMNAS: { id: ColVisual; label: string; dot: string; bg: string; border: string; dashed?: boolean }[] = [
-  { id: 'sin-asignar', label: 'Sin asignar', dot: '#94a3b8', bg: 'bg-slate-500/5', border: 'border-slate-500/25', dashed: true },
+  { id: 'sin-asignar', label: 'Sin asignar', dot: 'var(--t-gris-claro)', bg: 'bg-slate-500/5', border: 'border-slate-500/25', dashed: true },
   { id: 'por hacer', ...estadoMeta['por hacer'] },
-  { id: 'en producción', ...estadoMeta['en producción'] },
+  {
+    id: 'en producción',
+    ...estadoMeta['en producción'],
+    bg: 'bg-[color:var(--col-prod)]',
+    border: 'border-[color:var(--col-prod-borde)]',
+  },
   { id: 'en revisión', ...estadoMeta['en revisión'] },
   { id: 'terminada', ...estadoMeta['terminada'] },
 ];
@@ -568,7 +574,7 @@ export function ScrumBoard() {
                       key={tipo}
                       onClick={() => abrirTipoEspecifico(tareaEnFoco.id, tipo)}
                       className="chip border transition hover:brightness-125"
-                      style={{ color: m.color, borderColor: `${m.color}55`, background: `${m.color}18` }}
+                      style={{ color: m.color, borderColor: conAlfa(m.color, '55'), background: conAlfa(m.color, '18') }}
                       title={`Ir a la subtarea de ${tipo}`}
                     >
                       <Icono nombre={m.icono} className="h-3.5 w-3.5" sinColor />
@@ -720,7 +726,7 @@ export function ScrumBoard() {
                     strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    style={{ color: activa ? col.dot : '#475569' }}
+                    style={{ color: activa ? col.dot : 'var(--t-apagado)' }}
                   >
                     <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
                     {activa ? <circle cx="12" cy="12" r="3" /> : <line x1="2" y1="2" x2="22" y2="22" />}

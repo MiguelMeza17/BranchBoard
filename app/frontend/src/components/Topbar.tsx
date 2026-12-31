@@ -9,6 +9,7 @@ import { NotificationsPanel } from './NotificationsPanel';
 import { useSolicitudes } from '../store/useSolicitudes';
 import { AbrirEnUnityModal } from './AbrirEnUnityModal';
 import { Icono } from './Icono';
+import { InterruptorTema } from './InterruptorTema';
 
 /**
  * "N cambios pendientes de enviar" (#238): los cambios de este equipo que todavía no llegaron al
@@ -227,6 +228,9 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
           </select>
         </label>
         )}
+
+        {/* En pantalla angosta no cabe: queda en Ajustes → Apariencia. */}
+        <InterruptorTema className="hidden sm:inline-flex" />
 
         {/* Notifications */}
         <div className="relative" ref={notifsWrapRef}>

@@ -28,6 +28,7 @@ import { CrearTareaModal } from '../components/CrearTareaModal';
 import { Icono } from '../components/Icono';
 import { alSoltarEnPestana, columnaDeDestino, PestanasEstado, UNA_COLUMNA } from '../components/PestanasEstado';
 import { useMediaQuery } from '../lib/useMediaQuery';
+import { conAlfa } from '../lib/tema';
 
 // Tablero Scrum de una categoría: distinto del tablero principal — no agrupa por
 // jerarquía (generales/individuales), solo muestra, todas al mismo nivel, las tareas
@@ -35,9 +36,14 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 type ColVisual = 'sin-asignar' | EstadoTarea;
 
 const COLUMNAS: { id: ColVisual; label: string; dot: string; bg: string; border: string; dashed?: boolean }[] = [
-  { id: 'sin-asignar', label: 'Sin asignar', dot: '#94a3b8', bg: 'bg-slate-500/5', border: 'border-slate-500/25', dashed: true },
+  { id: 'sin-asignar', label: 'Sin asignar', dot: 'var(--t-gris-claro)', bg: 'bg-slate-500/5', border: 'border-slate-500/25', dashed: true },
   { id: 'por hacer', ...estadoMeta['por hacer'] },
-  { id: 'en producción', ...estadoMeta['en producción'] },
+  {
+    id: 'en producción',
+    ...estadoMeta['en producción'],
+    bg: 'bg-[color:var(--col-prod)]',
+    border: 'border-[color:var(--col-prod-borde)]',
+  },
   { id: 'en revisión', ...estadoMeta['en revisión'] },
   { id: 'terminada', ...estadoMeta['terminada'] },
 ];
@@ -64,7 +70,7 @@ function DraggableCard({
       id={`categoria-tarea-${tarea.id}`}
       ref={setNodeRef}
       className={`aparece rounded-xl transition-shadow duration-500 ${isDragging ? 'opacity-40' : ''}`}
-      style={resaltada ? { boxShadow: `0 0 18px 4px ${colorTipo}8c` } : undefined}
+      style={resaltada ? { boxShadow: `0 0 18px 4px ${conAlfa(colorTipo, '8c')}` } : undefined}
     >
       <TaskCard
         tarea={tarea}
@@ -304,7 +310,7 @@ export function CategoriaScrum() {
         }
       />
 
-      <div className="card p-3 sm:p-5" style={{ background: `${colorTipo}0d`, border: `1px solid ${colorTipo}55` }}>
+      <div className="card p-3 sm:p-5" style={{ background: conAlfa(colorTipo, '0d'), border: `1px solid ${conAlfa(colorTipo, '55')}` }}>
         {/* Interruptores de columnas visibles — no a todos le interesan todos los estados */}
         <div className="mb-4 hidden flex-wrap items-center gap-1.5 sm:flex">
           {COLUMNAS.map((col) => {
@@ -329,7 +335,7 @@ export function CategoriaScrum() {
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  style={{ color: activa ? col.dot : '#475569' }}
+                  style={{ color: activa ? col.dot : 'var(--t-apagado)' }}
                 >
                   <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
                   {activa ? <circle cx="12" cy="12" r="3" /> : <line x1="2" y1="2" x2="22" y2="22" />}

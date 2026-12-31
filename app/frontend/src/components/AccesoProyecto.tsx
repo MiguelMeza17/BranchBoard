@@ -16,6 +16,7 @@ import {
 import { correosRecientes, olvidarCorreo, recordarCorreo, type Cuenta } from '../lib/cuentas';
 import { SelectorCarpeta } from './SelectorCarpeta';
 import { LoginUnityVCModal } from './LoginUnityVCModal';
+import { InterruptorTema } from './InterruptorTema';
 import { FondoRamas } from './FondoRamas';
 import { EntradaClave } from './EntradaClave';
 import { Modal } from './Modal';
@@ -145,7 +146,8 @@ export function AccesoProyecto() {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 overflow-y-auto bg-surface p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <FondoRamas />
-      <div className="aparece mb-10 flex items-baseline text-5xl font-bold tracking-tight [filter:drop-shadow(0_6px_18px_rgba(74,222,128,0.35))_drop-shadow(0_2px_4px_rgba(0,0,0,0.9))]">
+      <InterruptorTema className="absolute right-4 top-4 z-10 inline-flex" />
+      <div className="aparece mb-10 flex items-baseline text-5xl font-bold tracking-tight [filter:drop-shadow(0_6px_18px_rgba(74,222,128,0.35))_drop-shadow(0_2px_4px_rgba(0,0,0,var(--sombra-titulo)))]">
         <span className="text-text">Branch</span>
         <span className="text-green-400">Board</span>
       </div>

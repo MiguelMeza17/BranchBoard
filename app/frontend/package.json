@@ -22,6 +22,7 @@
     "test:cambio-rama": "node scripts/probar-cambio-rama.mjs",
     "test:chat": "node scripts/probar-chat.mjs",
     "test:avisos": "node scripts/probar-avisos.mjs",
+    "test:tema": "node scripts/probar-tema.mjs",
     "test:conexion": "node scripts/probar-conexion-backend.mjs",
     "test:conexion-proyecto": "node scripts/probar-conexion-proyecto.mjs",
     "test:api-sin-usar": "node scripts/probar-api-sin-usar.mjs",

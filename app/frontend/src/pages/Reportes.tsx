@@ -82,9 +82,9 @@ export function Reportes() {
           </div>
 
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            <MiniStat label="Tareas hechas" value={hechas.length} tone="#22c55e" />
-            <MiniStat label="Se quedaron en revisión" value={enRevision.length} tone="#a855f7" />
-            <MiniStat label="No llegaron a terminar" value={faltaron.length} tone="#f59e0b" />
+            <MiniStat label="Tareas hechas" value={hechas.length} tone="var(--t-verde)" />
+            <MiniStat label="Se quedaron en revisión" value={enRevision.length} tone="var(--t-morado)" />
+            <MiniStat label="No llegaron a terminar" value={faltaron.length} tone="var(--t-ambar)" />
           </div>
 
           <div className="mt-6 border-t border-border pt-6">

@@ -1,18 +1,19 @@
 import { Line } from 'react-chartjs-2';
-import type { Chart, Plugin, ScriptableContext } from 'chart.js';
-import '../lib/charts';
+import type { Chart, ChartOptions, Plugin, ScriptableContext } from 'chart.js';
+import { enLienzo } from '../lib/charts';
+import { useTema } from '../lib/tema';
 import type { Sprint, Tarea } from '../types';
 import { IconoEnLinea } from './Icono';
 
 const MAX_PROYECCION_DIAS = 90;
 
 // Colores del gráfico (mismos que el resto de la app: verde = avance, gris = referencia).
-export const VERDE = '#22c55e';
-export const GRIS_IDEAL = '#5b6375';
+export const VERDE = 'var(--t-verde)';
+export const GRIS_IDEAL = 'var(--t-ideal)';
 const GRIS_COMPARAR = 'rgba(154,162,177,0.75)';
-export const TINTA = '#9aa2b1';
-export const TINTA_SUAVE = '#6b7385';
-export const REJILLA = 'rgba(43,49,63,0.55)';
+export const TINTA = 'rgb(var(--c-muted))';
+export const TINTA_SUAVE = 'rgb(var(--c-faint))';
+export const REJILLA = 'var(--rejilla)';
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 export const fechaCorta = (dia: string) => {
@@ -94,7 +95,7 @@ export const lineaHoy = (x: number | null): Plugin<'line'> => ({
     ctx.lineTo(px, chartArea.bottom);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = TINTA;
+    ctx.fillStyle = enLienzo(TINTA);
     ctx.font = "600 11px 'Inter', 'Segoe UI', system-ui, sans-serif";
     ctx.textAlign = 'center';
     ctx.fillText('Hoy', px, chartArea.top - 8);
@@ -113,6 +114,8 @@ export function BurndownChart({
   contexto?: 'avance' | 'reporte';
   comparar?: { sprint: Sprint; tareas: Tarea[] };
 }) {
+  // Vuelve a pintar el lienzo al cambiar de modo.
+  useTema((s) => s.tema);
   const s = calcularSerie(sprint, tareas);
   const comp = comparar ? calcularSerie(comparar.sprint, comparar.tareas) : null;
 
@@ -190,7 +193,7 @@ export function BurndownChart({
       cubicInterpolationMode: 'monotone' as const,
       pointRadius: (c: ScriptableContext<'line'>) => (c.dataIndex === idxHoy ? 5 : 0),
       pointBackgroundColor: VERDE,
-      pointBorderColor: '#151922',
+      pointBorderColor: 'rgb(var(--c-surface))',
       pointBorderWidth: 2,
       pointHoverRadius: 5,
       order: 1,
@@ -289,9 +292,9 @@ export function BurndownChart({
       <div style={{ height: 320 }}>
         <Line
           key={sprint.id}
-          data={{ datasets }}
+          data={enLienzo({ datasets })}
           plugins={[lineaHoy(enCurso ? idxHoy : null)]}
-          options={{
+          options={enLienzo<ChartOptions<'line'>>({
             maintainAspectRatio: false,
             parsing: false,
             layout: { padding: { top: 20, right: 8 } },
@@ -300,10 +303,10 @@ export function BurndownChart({
               legend: { display: false },
               tooltip: {
                 filter: (item) => item.dataset.label === 'Restantes' || item.dataset.label === comparar?.sprint.nombre,
-                backgroundColor: '#1b1f2a',
-                borderColor: '#2b313f',
+                backgroundColor: 'var(--t-flotante)',
+                borderColor: 'rgb(var(--c-border))',
                 borderWidth: 1,
-                titleColor: '#e6e9ef',
+                titleColor: 'rgb(var(--c-text))',
                 bodyColor: TINTA,
                 padding: 10,
                 cornerRadius: 8,
@@ -342,7 +345,7 @@ export function BurndownChart({
                 ticks: { precision: 0, color: TINTA_SUAVE, font: { size: 11 }, padding: 8, maxTicksLimit: 6 },
               },
             },
-          }}
+          })}
         />
       </div>
 

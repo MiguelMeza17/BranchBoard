@@ -5,12 +5,13 @@ import { tipoMeta, estadoMeta } from '../lib/ui';
 import { LIMITE_REAPERTURAS, useStore } from '../store/useStore';
 import { Icono } from './Icono';
 import { esTareaRoja, ramaCorta } from './CambiosDirectos';
+import { conAlfa } from '../lib/tema';
 
 /** "Sin asignar" es el recorte visual de 'por hacer' sin dueño, igual que la columna del tablero. */
 export type EstadoVisual = 'sin asignar' | EstadoTarea;
 
 const estadoVisualMeta = (e: EstadoVisual) =>
-  e === 'sin asignar' ? { label: 'Sin asignar', dot: '#94a3b8' } : estadoMeta[e];
+  e === 'sin asignar' ? { label: 'Sin asignar', dot: 'var(--t-gris-claro)' } : estadoMeta[e];
 
 interface Props {
   tarea: Tarea;
@@ -58,7 +59,7 @@ export function TaskCard({
   });
   return (
     <div
-      className={`group relative cursor-grab rounded-xl border bg-surface-2 shadow-card transition-[border-color,box-shadow,background-color] duration-200 active:cursor-grabbing hover:border-border-strong hover:shadow-pop ${
+      className={`group relative cursor-grab rounded-xl border bg-tarjeta shadow-card transition-[border-color,box-shadow,background-color] duration-200 active:cursor-grabbing hover:border-border-strong hover:shadow-pop ${
         roja
           ? 'border-red-500/80 bg-red-500/10 ring-1 ring-red-500/40'
           : tarea.edicion_pendiente
@@ -87,14 +88,14 @@ export function TaskCard({
             <span
               key={tipo}
               className="flex-1 first:rounded-t-full last:rounded-b-full"
-              style={{ background: tipoMeta[tipo].color, boxShadow: `-3px 0 6px 0 ${tipoMeta[tipo].color}99` }}
+              style={{ background: tipoMeta[tipo].color, boxShadow: `-3px 0 6px 0 ${conAlfa(tipoMeta[tipo].color, '99')}` }}
             />
           ))}
         </div>
       ) : (
         <span
           className="absolute left-0 top-3 bottom-3 w-1 rounded-full"
-          style={{ background: accent, boxShadow: `-3px 0 6px 0 ${accent}99` }}
+          style={{ background: accent, boxShadow: `-3px 0 6px 0 ${conAlfa(accent, '99')}` }}
         />
       )}
       <div className={`pl-4 pr-3 ${compact ? 'py-2.5' : 'py-3'}`}>
@@ -167,7 +168,7 @@ export function TaskCard({
                     <span
                       key={e}
                       className="chip border"
-                      style={{ color: m.dot, borderColor: `${m.dot}55`, background: `${m.dot}18` }}
+                      style={{ color: m.dot, borderColor: conAlfa(m.dot, '55'), background: conAlfa(m.dot, '18') }}
                       title={`${count} ${m.label.toLowerCase()}`}
                     >
                       <span className="h-1.5 w-1.5 rounded-full" style={{ background: m.dot }} />
@@ -195,7 +196,7 @@ export function TaskCard({
                   key={tipo}
                   onClick={() => onOpenTipo?.(tipo)}
                   className="chip border transition hover:brightness-125"
-                  style={{ color: m.color, borderColor: `${m.color}55`, background: `${m.color}18` }}
+                  style={{ color: m.color, borderColor: conAlfa(m.color, '55'), background: conAlfa(m.color, '18') }}
                   title={`Ir a la subtarea de ${tipo}`}
                 >
                   <Icono nombre={m.icono} className="h-3.5 w-3.5" sinColor />

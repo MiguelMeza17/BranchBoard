@@ -34,8 +34,8 @@ export function Resumen() {
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <StatTile label="Total de tareas" value={total} tone="#6366f1" />
           <StatTile label="En revisión" value={enRevision} tone={estadoMeta['en revisión'].dot} />
-          <StatTile label="Pendientes de aprobación" value={pendientes} tone="#f59e0b" />
-          <StatTile label="Con fecha límite" value={conFecha} tone="#2dd4bf" />
+          <StatTile label="Pendientes de aprobación" value={pendientes} tone="var(--t-ambar)" />
+          <StatTile label="Con fecha límite" value={conFecha} tone="var(--t-turquesa)" />
         </div>
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">

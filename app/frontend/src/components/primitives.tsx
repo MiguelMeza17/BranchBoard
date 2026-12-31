@@ -4,6 +4,7 @@ import type { EstadoTarea, TipoTarea } from '../types';
 import { estadoMeta, tipoMeta, iniciales, avatarColor } from '../lib/ui';
 import { useStore } from '../store/useStore';
 import { Icono, IconoEnLinea } from './Icono';
+import { conAlfa } from '../lib/tema';
 
 export function EstadoBadge({ estado }: { estado: EstadoTarea }) {
   const m = estadoMeta[estado];
@@ -20,7 +21,7 @@ export function TipoBadge({ tipo }: { tipo: TipoTarea }) {
   return (
     <span
       className="chip whitespace-nowrap border"
-      style={{ color: m.color, borderColor: `${m.color}55`, background: `${m.color}18` }}
+      style={{ color: m.color, borderColor: conAlfa(m.color, '55'), background: conAlfa(m.color, '18') }}
     >
       <Icono nombre={m.icono} className="h-3.5 w-3.5" sinColor />
       {tipo}

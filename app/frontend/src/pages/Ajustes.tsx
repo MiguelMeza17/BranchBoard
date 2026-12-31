@@ -7,6 +7,7 @@ import { ConfirmLock } from '../components/ConfirmLock';
 import { Modal } from '../components/Modal';
 import { SeccionConectarIA } from '../components/ConectarIA';
 import { SeccionNotificaciones } from '../components/Avisos';
+import { SeccionApariencia } from '../components/InterruptorTema';
 import { SeccionSubirAlServidor } from '../components/SubirProyecto';
 import { api, enTauri, mensajeDeError, type InfoActualizacion } from '../lib/api';
 
@@ -22,7 +23,10 @@ export function Ajustes() {
     return (
       <div>
         <PageHeader title="Ajustes" desc="Los ajustes del proyecto aparecen al abrir uno." />
-        <SeccionActualizar abierta />
+        <div className="space-y-3">
+          <SeccionActualizar abierta />
+          <SeccionApariencia />
+        </div>
       </div>
     );
   }
@@ -32,6 +36,7 @@ export function Ajustes() {
       <PageHeader title="Ajustes" desc="Acciones administrativas del proyecto. Cada sección aparece según tu rol." />
       <div className="space-y-3">
         <SeccionActualizar />
+        <SeccionApariencia />
         <SeccionNotificaciones />
         <SeccionConectarIA />
         {puedeEliminarProyecto(user.rol) && <SeccionSubirAlServidor />}

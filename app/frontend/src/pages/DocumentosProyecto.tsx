@@ -179,7 +179,7 @@ export function DocumentosProyecto() {
           aria-label="Cargar imagen del proyecto"
           disabled={!cambiaImagen || subiendoImagen}
           onClick={() => void cargarImagen()}
-          className="group grid aspect-square w-48 place-items-center overflow-hidden rounded-full border border-white/70 transition enabled:hover:border-white enabled:hover:bg-white/5 md:w-full"
+          className="group grid aspect-square w-48 place-items-center overflow-hidden rounded-full border border-circulo/70 transition enabled:hover:border-circulo enabled:hover:bg-circulo/5 md:w-full"
         >
           {imagen ? (
             <img src={imagen} alt="" className="h-full w-full object-cover" />

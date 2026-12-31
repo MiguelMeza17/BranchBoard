@@ -174,7 +174,7 @@ function FlechaEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY, ta
   return (
     <>
       <BaseEdge id={id} path={path} style={{ ...style, strokeLinecap: 'butt' }} />
-      <polygon points={puntos} fill={String(style?.stroke ?? '#64748b')} />
+      <polygon points={puntos} fill={String(style?.stroke ?? 'var(--t-gris)')} />
     </>
   );
 }
@@ -284,8 +284,8 @@ export function Branches() {
     const ubicaciones = new Map<string, Ubicacion>();
 
     const estiloRamaBase = {
-      background: '#161922',
-      color: '#e7e9ee',
+      background: 'rgb(var(--c-surface))',
+      color: 'rgb(var(--c-text))',
       borderRadius: 12,
       padding: 0, // el margen lo pone el texto (ver RamaNode)
       fontSize: 12,
@@ -300,13 +300,13 @@ export function Branches() {
     };
     // Gris continuo = pasado. Fondo sólido (sin opacity) para que las líneas no se vean a
     // través del recuadro; el aspecto de "pasado" lo dan el borde y el texto.
-    const estiloPasado = { ...estiloRamaBase, border: '2px solid #475063', color: '#6b7385' };
+    const estiloPasado = { ...estiloRamaBase, border: '2px solid var(--t-nodo)', color: 'rgb(var(--c-faint))' };
     const estiloPunto = (color: string) => ({
       width: PUNTO,
       height: PUNTO,
       borderRadius: '50%',
       background: color,
-      border: '2px solid #161922',
+      border: '2px solid rgb(var(--c-surface))',
     });
 
     // Contenedor alrededor de toda la línea de tiempo de una rama: todo lo de adentro es
@@ -329,7 +329,7 @@ export function Branches() {
         style: {
           width: ancho,
           height: ALTO_RAMA + 2 * MARGEN_GRUPO,
-          border: soloCabeza ? `2px solid ${color}` : '1px solid #3a4252',
+          border: soloCabeza ? `2px solid ${color}` : '1px solid rgb(var(--c-border-strong))',
           borderRadius: 16,
           background: 'transparent',
           pointerEvents: 'none',
@@ -384,15 +384,15 @@ export function Branches() {
       // Cabeza de main = último merge en main (main/dev), igual que la cabeza de dev es su último
       // merge: no hay un recuadro "main" aparte. Click en ella cierra/abre el historial de main.
       data: { nombre: CABEZA_MAIN, info: 'dev unido a main · PR #17' } satisfies RamaData,
-      style: { ...estiloRamaBase, border: '2px solid #60a5fa', cursor: 'pointer' },
+      style: { ...estiloRamaBase, border: '2px solid var(--t-azul)', cursor: 'pointer' },
     });
     if (historialMain) {
       const pasado = (id: string, x: number, nombre: string, info: string) =>
         nodes.push({ id, type: 'rama', position: { x, y: 40 }, data: { nombre, info } satisfies RamaData, style: estiloPasado });
       pasado('main-anterior', 40 - MAIN_X, 'main', 'Antes del PR #17');
-      tramo('main-anterior', 'main', '#64748b', GROSOR_MAIN);
+      tramo('main-anterior', 'main', 'var(--t-gris)', GROSOR_MAIN);
     }
-    contenedor('grupo-main', 'main', '#60a5fa', historialMain ? 40 - pasadosMain * MAIN_X : 40, 40 + anchoRama(CABEZA_MAIN), 40, !historialMain);
+    contenedor('grupo-main', 'main', 'var(--t-azul)', historialMain ? 40 - pasadosMain * MAIN_X : 40, 40 + anchoRama(CABEZA_MAIN), 40, !historialMain);
     edges.push({
       id: 'e-main-dev',
       source: 'main',
@@ -400,7 +400,7 @@ export function Branches() {
       // las hijas salen POR ADELANTE (costado derecho).
       sourceHandle: 'derecha',
       target: 'dev-inicio',
-      style: { stroke: '#60a5fa', strokeWidth: GROSOR_MAIN_DEV },
+      style: { stroke: 'var(--t-azul)', strokeWidth: GROSOR_MAIN_DEV },
       type: 'flecha',
     });
 
@@ -445,7 +445,7 @@ export function Branches() {
       type: 'punto',
       position: { x: DEV_INICIO_X, y: DEV_Y + (ALTO_RAMA - PUNTO) / 2 },
       data: {} satisfies PuntoData,
-      style: estiloPunto('#2dd4bf'),
+      style: estiloPunto('var(--t-turquesa)'),
     });
     let anterior = 'dev-inicio';
     // Igual que la línea de main: empieza con el dev inicial (gris, pasado), tal como nació
@@ -458,7 +458,7 @@ export function Branches() {
         data: { nombre: 'dev' } satisfies RamaData,
         style: estiloPasado,
       });
-      tramo(anterior, 'dev-anterior', '#2dd4bf', GROSOR_MAIN_DEV);
+      tramo(anterior, 'dev-anterior', 'var(--t-turquesa)', GROSOR_MAIN_DEV);
       anterior = 'dev-anterior';
     }
     // La cabeza de dev es su ÚLTIMO merge (no hay un recuadro "dev" aparte): las ramas abiertas
@@ -479,11 +479,11 @@ export function Branches() {
         position: { x: esCabezaActual && !historialDev ? DEV_CONTENIDO_X : xDeMerge(i), y: DEV_Y },
         data: { nombre: t.id, info: infoTerminada(t) } satisfies RamaData,
         style: esCabezaActual
-          ? { ...estiloRamaBase, border: '2px solid #2dd4bf', cursor: 'pointer' }
+          ? { ...estiloRamaBase, border: '2px solid var(--t-turquesa)', cursor: 'pointer' }
           : { ...estiloPasado, cursor: 'pointer' },
         className: i === idxCabeza ? 'cabeza-dev' : undefined,
       });
-      tramo(anterior, id, '#2dd4bf', GROSOR_MAIN_DEV);
+      tramo(anterior, id, 'var(--t-turquesa)', GROSOR_MAIN_DEV);
       anterior = id;
     });
     // devX = posición de la cabeza (de donde cuelgan las ramas de adelante).
@@ -492,7 +492,7 @@ export function Branches() {
     if (enElPasado) {
       // dev se ve hasta la cabeza elegida (viaje en el tiempo): el panel termina en ella.
       const xCabeza = DEV_CONTENIDO_X + (idxCabeza + 1) * PUNTO_X;
-      contenedor('grupo-dev', 'dev', '#2dd4bf', DEV_CONTENIDO_X, xCabeza + anchoRama(merges[idxCabeza].id), DEV_Y);
+      contenedor('grupo-dev', 'dev', 'var(--t-turquesa)', DEV_CONTENIDO_X, xCabeza + anchoRama(merges[idxCabeza].id), DEV_Y);
     } else {
       if (!ultimo) {
         nodes.push({
@@ -500,11 +500,11 @@ export function Branches() {
           type: 'rama',
           position: { x: devX, y: DEV_Y },
           data: { nombre: 'dev' } satisfies RamaData,
-          style: { ...estiloRamaBase, border: '2px solid #2dd4bf', cursor: 'pointer' },
+          style: { ...estiloRamaBase, border: '2px solid var(--t-turquesa)', cursor: 'pointer' },
         });
-        tramo(anterior, 'dev', '#2dd4bf', GROSOR_MAIN_DEV);
+        tramo(anterior, 'dev', 'var(--t-turquesa)', GROSOR_MAIN_DEV);
       }
-      bordeDev = contenedor('grupo-dev', 'dev', '#2dd4bf', DEV_CONTENIDO_X, devX + anchoCabeza, DEV_Y, !historialDev);
+      bordeDev = contenedor('grupo-dev', 'dev', 'var(--t-turquesa)', DEV_CONTENIDO_X, devX + anchoCabeza, DEV_Y, !historialDev);
     }
 
 
@@ -800,7 +800,7 @@ export function Branches() {
 
     const origenDev =
       raicesActual.length && bordeDev !== null
-        ? salidaDePanel('dev-salida', cabezaId, bordeDev, DEV_Y, '#2dd4bf', GROSOR_MAIN_DEV)
+        ? salidaDePanel('dev-salida', cabezaId, bordeDev, DEV_Y, 'var(--t-turquesa)', GROSOR_MAIN_DEV)
         : cabezaId;
     raicesActual.forEach((t) => ubicar(t, 1, columnaX, origenDev, 'derecha', 'izquierda'));
     // La flecha sale por abajo o por arriba del recuadro gris (según el lado al que va la rama):
@@ -990,7 +990,7 @@ export function Branches() {
           panOnScroll
           zoomOnPinch
         >
-          <Background color="#2b313f" gap={20} />
+          <Background color="rgb(var(--c-border))" gap={20} />
           {/* Botones propios (+, -, ajustar) para que +/- usen FUERZA_ZOOM y el orden se mantenga. */}
           <Controls showInteractive={false} showZoom={false} showFitView={false}>
             <ControlButton onClick={() => rf?.zoomTo(Math.min(ZOOM_MAX, rf.getZoom() * 1.2 ** FUERZA_ZOOM), { duration: 150 })} title="Acercar" aria-label="Acercar">
@@ -1049,7 +1049,7 @@ export function Branches() {
           rama) y "Terminada" en el árbol es una rama ya fusionada: recuadro gris. */}
       <div className="mt-3 flex shrink-0 flex-wrap gap-4 text-xs text-muted">
         <span className="flex items-center gap-1.5">
-          <span className="h-3 w-4 rounded border-2" style={{ borderColor: '#475063', background: '#161922' }} />
+          <span className="h-3 w-4 rounded border-2" style={{ borderColor: 'var(--t-nodo)', background: 'rgb(var(--c-surface))' }} />
           Unida
         </span>
         {(['en producción', 'en revisión'] as const).map((e) => (

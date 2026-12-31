@@ -47,7 +47,7 @@ function Inicial({ u, size = 36 }: { u: Usuario; size?: number }) {
 // El grupo general usa el mismo círculo blanco que el proyecto (todavía no tiene ícono); los demás
 // grupos, un círculo con la inicial del grupo.
 function CirculoGrupo({ size = 36, grupo }: { size?: number; grupo?: GrupoChat }) {
-  if (!grupo) return <span className="shrink-0 rounded-full border border-white/70" style={{ width: size, height: size }} />;
+  if (!grupo) return <span className="shrink-0 rounded-full border border-circulo/70" style={{ width: size, height: size }} />;
   return (
     <span
       className="grid shrink-0 place-items-center rounded-full font-semibold text-white ring-2 ring-surface-3"

@@ -1,10 +1,13 @@
 import { Doughnut } from 'react-chartjs-2';
-import '../lib/charts';
+import { enLienzo } from '../lib/charts';
+import { useTema } from '../lib/tema';
 import { ESTADOS } from '../types';
 import type { Tarea } from '../types';
 import { estadoMeta } from '../lib/ui';
 
 export function EstadoDoughnutChart({ tareas }: { tareas: Tarea[] }) {
+  // Vuelve a pintar el lienzo al cambiar de modo.
+  useTema((s) => s.tema);
   const porEstado = ESTADOS.map((e) => tareas.filter((t) => t.estado === e).length);
   const total = tareas.length;
 
@@ -14,7 +17,7 @@ export function EstadoDoughnutChart({ tareas }: { tareas: Tarea[] }) {
       {
         data: porEstado,
         backgroundColor: ESTADOS.map((e) => estadoMeta[e].dot),
-        borderColor: '#161922',
+        borderColor: 'rgb(var(--c-surface))',
         borderWidth: 3,
         hoverOffset: 6,
       },
@@ -24,7 +27,7 @@ export function EstadoDoughnutChart({ tareas }: { tareas: Tarea[] }) {
   return (
     <div className="relative mx-auto" style={{ maxWidth: 320 }}>
       <Doughnut
-        data={data}
+        data={enLienzo(data)}
         options={{
           cutout: '68%',
           plugins: {

@@ -56,7 +56,7 @@ const PUNTO_ROJO = { solido: 'bg-red-500', halo: 'bg-red-500/25' };
 const PUNTO_AZUL = { solido: 'bg-primary', halo: 'bg-primary/25' };
 const PUNTO_AMARILLO = { solido: 'bg-yellow-400', halo: 'bg-yellow-400/25' };
 const PUNTO_VERDE_OSCURO = { solido: 'bg-green-700', halo: 'bg-green-700/30' };
-const PUNTO_BLANCO = { solido: 'bg-white', halo: 'bg-white/25' };
+const PUNTO_BLANCO = { solido: 'bg-circulo', halo: 'bg-circulo/25' };
 
 interface SidebarProps {
   colapsado: boolean;
@@ -182,7 +182,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
       title={etiquetaToggle}
       aria-label={etiquetaToggle}
       aria-expanded={!colapsado}
-      className="absolute right-0 top-1/2 z-40 grid h-12 w-5 -translate-y-1/2 translate-x-1/2 place-items-center rounded-md border border-border-strong bg-surface-3 text-text/80 shadow-pop transition hover:bg-[#30364a] hover:text-text"
+      className="absolute right-0 top-1/2 z-40 grid h-12 w-5 -translate-y-1/2 translate-x-1/2 place-items-center rounded-md border border-border-strong bg-surface-3 text-text/80 shadow-pop transition hover:bg-border hover:text-text"
     >
       <svg
         viewBox="0 0 20 20"
@@ -500,7 +500,7 @@ export function Sidebar({ colapsado, onToggle, cajon = false, abierto = false }:
         {/* El proyecto todavía no tiene ícono: círculo blanco. */}
         {item.to === '/proyecto' ? (
           <span className="grid h-[18px] w-[18px] shrink-0 place-items-center">
-            <span className="h-3.5 w-3.5 rounded-full border border-white/80" />
+            <span className="h-3.5 w-3.5 rounded-full border border-circulo/80" />
           </span>
         ) : (
           <Icono nombre={item.icon} className="h-[18px] w-[18px]" />
