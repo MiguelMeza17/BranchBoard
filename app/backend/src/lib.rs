@@ -46,6 +46,9 @@ pub mod proyecto_local;
 pub mod proyecto_servidor;
 pub mod ramas;
 pub mod ramas_existentes;
+pub mod recorte;
+pub mod recursos;
+pub mod revision;
 pub mod servidor;
 pub mod sprints;
 pub mod supabase;
@@ -289,6 +292,17 @@ pub fn run() {
             comandos_tareas::listar_commits,
             comandos_tareas::abrir_en_unity,
             comandos_tareas::abrir_resolucion_conflicto,
+            comandos::recursos::revisar_recursos,
+            comandos::recursos::listar_assets,
+            comandos::recursos::buscar_assets,
+            comandos::recursos::miniatura_recurso,
+            comandos::recursos::ruta_para_ver,
+            comandos::recursos::leer_script,
+            comandos::recursos::clases_de_script,
+            comandos::recursos::onda_audio,
+            comandos::recursos::partes_modelo,
+            comandos::recursos::recursos_de_tarea,
+            comandos::recursos::asignar_recurso,
             comandos_sprints::listar_sprints,
             comandos_sprints::crear_sprint,
             comandos_sprints::asignar_tarea_a_sprint,

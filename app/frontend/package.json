@@ -11,6 +11,7 @@
     "test:sesion": "node scripts/probar-sesion.mjs",
     "test:usuarios": "node scripts/probar-usuarios.mjs",
     "test:ultimo-proyecto": "node scripts/probar-ultimo-proyecto.mjs",
+    "test:recursos": "node scripts/probar-recursos.mjs",
     "test:pending-changes": "node scripts/probar-pending-changes.mjs",
     "test:checkin": "node scripts/probar-checkin.mjs",
     "test:eliminar-tarea": "node scripts/probar-eliminar-tarea.mjs",
@@ -41,12 +42,14 @@
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.24.0",
     "reactflow": "^11.11.4",
+    "three": "0.187.0",
     "zustand": "^4.5.4"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.4",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.19",
     "postcss": "^8.4.39",

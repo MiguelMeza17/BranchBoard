@@ -14,7 +14,7 @@ pub mod herramientas;
 pub mod http;
 pub mod plantillas;
 pub mod protocolo;
-mod unity;
+pub(crate) mod unity;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -275,21 +275,9 @@ pub async fn cambiar_estado(
     nuevo_estado: EstadoTarea,
 ) -> Resultado<ResultadoCambioEstado> {
     if nuevo_estado == EstadoTarea::EnRevision {
-        exigir_sin_guardados(&estado, &id)?;
+        crate::revision::exigir_lista_para_revision(&estado, &id)?;
     }
     cambiar_estado_en(&estado, &id, nuevo_estado)
-}
-
-/// Lo guardado para después no está en la rama: se avisa antes de mandarla a revisión. Si no se puede
-/// consultar (sin Unity VC o sin conexión), no se frena.
-pub fn exigir_sin_guardados(estado: &AppState, id: &str) -> Resultado<()> {
-    if crate::guardados::cuantos(estado, id).unwrap_or(0) > 0 {
-        return Err(Error::Validacion(format!(
-            "{} tiene cambios guardados sin enviar. Recupéralos y envíalos, o descártalos, antes de mandarla a revisión",
-            id.trim()
-        )));
-    }
-    Ok(())
 }
 
 /// Lo mismo que [`cambiar_estado`], sin el envoltorio de Tauri (para pruebas en
@@ -346,7 +334,7 @@ pub fn borrar_progreso_en(estado: &AppState, id: &str) -> Resultado<Vec<Tarea>> 
             &workspace,
             &repo_cm,
             rama,
-            &format!("Revertir progreso de {}", id.trim()),
+            &format!("{}{}", crate::revision::DESHIZO_PROGRESO, id.trim()),
         )?;
     }
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, mensajeDeError } from '../lib/api';
+import { LineasCodigo, NumeroDeLinea, TextoDeLinea } from './LineasCodigo';
 import type { ArchivoDiff, Diferencias } from '../lib/diff';
 
 /** Solo lectura. Ninguna llamada cambia el workspace ni abre Unity. */
@@ -66,18 +67,16 @@ export function VisorDiff({ tareaId, hash }: { tareaId: string; hash?: string })
                 {archivo.binario ? <p className="p-4 text-xs text-muted">Archivo binario cambiado.</p>
                   : archivo.aviso ? <p className="p-4 text-xs text-muted">{archivo.aviso}</p>
                   : archivo.lineas?.length === 0 ? <p className="p-4 text-xs text-muted">Sin diferencias de texto.</p>
-                  : <div className="max-h-96 overflow-auto" tabIndex={0} aria-label="Líneas cambiadas">
-                    <table className="w-full border-collapse whitespace-pre font-mono text-[11px] leading-5"><tbody>
-                      {archivo.lineas?.map((l, i) => (
-                        <tr key={i} className={l.tipo === 'agregada' ? 'bg-green-500/10 text-green-300' : l.tipo === 'borrada' ? 'bg-red-500/10 text-red-300' : 'text-muted'}>
-                          <td className="select-none px-2 text-right text-faint">{l.anterior ?? ''}</td>
-                          <td className="select-none px-2 text-right text-faint">{l.nueva ?? ''}</td>
-                          <td className="select-none px-1">{l.tipo === 'agregada' ? '+' : l.tipo === 'borrada' ? '−' : ' '}</td>
-                          <td className="w-full pr-3">{l.texto.replace(/\r?\n$/, '') || ' '}</td>
-                        </tr>
-                      ))}
-                    </tbody></table>
-                  </div>}
+                  : <LineasCodigo etiqueta="Líneas cambiadas">
+                    {archivo.lineas?.map((l, i) => (
+                      <tr key={i} className={l.tipo === 'agregada' ? 'bg-green-500/10 text-green-300' : l.tipo === 'borrada' ? 'bg-red-500/10 text-red-300' : 'text-muted'}>
+                        <NumeroDeLinea n={l.anterior} />
+                        <NumeroDeLinea n={l.nueva} />
+                        <td className="select-none px-1">{l.tipo === 'agregada' ? '+' : l.tipo === 'borrada' ? '−' : ' '}</td>
+                        <TextoDeLinea texto={l.texto} />
+                      </tr>
+                    ))}
+                  </LineasCodigo>}
               </>
             )}
           </div>

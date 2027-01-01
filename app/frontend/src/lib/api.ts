@@ -6,10 +6,12 @@
 //
 // Para agregar un comando: una función tipada en `api` que use `llamar`, con el
 // nombre del comando de Rust, sus argumentos y qué responde en el mockup.
-import { invoke } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getVersion } from '@tauri-apps/api/app';
 import { diffEjemplo, type ArchivoDiff, type Diferencias } from './diff';
+import * as ejemplo from './recursosEjemplo';
+import type { ArchivoRevisado, Asignacion, Clase, DatosAsignacion, ElementoAssets, ListaAssets, Onda, TextoScript } from './recursos';
 import type { Cuenta } from './cuentas';
 import type { DestinoProyecto } from './ultimoProyecto';
 import type {
@@ -699,7 +701,38 @@ export const api = {
    */
   elegirCarpetaNueva: (titulo?: string, nombre?: string) =>
     llamar<string | null>('elegir_carpeta_nueva', { titulo, nombre }, () => null),
-  elegirArchivos: (titulo?: string) => llamar<string[] | null>('elegir_archivos', { titulo }, () => null),
+  elegirArchivos: (titulo?: string, extensiones?: string[]) =>
+    llamar<string[] | null>('elegir_archivos', { titulo, extensiones }, () => null),
+
+  // ── Archivos de una tarea (`recursos.rs`). `delEquipo`: la ruta es de un archivo que aún no se guarda. ──
+  /** Comprueba formato, contenido y tamaño de los archivos elegidos. */
+  revisarRecursos: (archivos: string[], clases: Clase[]) =>
+    llamar<ArchivoRevisado[]>('revisar_recursos', { archivos, clases }, () => ejemplo.revisarEjemplo(archivos, clases)),
+  listarAssets: (carpeta: string) => llamar<ListaAssets>('listar_assets', { carpeta }, () => ejemplo.listarEjemplo(carpeta)),
+  buscarAssets: (texto: string, clases: Clase[]) =>
+    llamar<ListaAssets>('buscar_assets', { texto, clases }, () => ejemplo.buscarEjemplo(texto, clases)),
+  /** Imagen reducida; `null` si no se puede dibujar. */
+  miniaturaRecurso: (ruta: string, lado: number, delEquipo: boolean) =>
+    llamar<string | null>('miniatura_recurso', { ruta, lado, delEquipo }, () => ejemplo.urlEjemplo(ruta)),
+  /** Dirección para `<img>`, `<audio>` y `<video>`: el archivo se lee por partes, no entero. */
+  urlParaVer: async (ruta: string, delEquipo: boolean) => {
+    const r = await llamar<string>('ruta_para_ver', { ruta, delEquipo }, () => ejemplo.urlEjemplo(ruta));
+    return enTauri() ? convertFileSrc(r) : r;
+  },
+  /** Texturas y materiales que nombra un modelo y están cerca de él, con rutas como la suya. */
+  partesModelo: (ruta: string, delEquipo: boolean) =>
+    llamar<{ nombre: string; ruta: string }[]>('partes_modelo', { ruta, delEquipo }, () => ejemplo.partesEjemplo(ruta)),
+  leerScript: (ruta: string, delEquipo: boolean) =>
+    llamar<TextoScript>('leer_script', { ruta, delEquipo }, () => ejemplo.scriptEjemplo(ruta)),
+  clasesDeScript: (texto: string) =>
+    llamar<string[]>('clases_de_script', { texto }, () => ejemplo.clasesEjemplo(texto)),
+  ondaAudio: (origen: string) => llamar<Onda>('onda_audio', { origen }, () => ejemplo.ondaEjemplo(origen)),
+  /** Los que ya están en la rama de la tarea, enviados o no. */
+  recursosDeTarea: (tareaId: string) =>
+    llamar<ElementoAssets[]>('recursos_de_tarea', { tareaId }, () => ejemplo.deTareaEjemplo(tareaId)),
+  /** Guarda en la carpeta del proyecto de este equipo. No hace check-in. */
+  asignarRecurso: (datos: DatosAsignacion) =>
+    llamar<Asignacion>('asignar_recurso', { datos }, () => ejemplo.asignarEjemplo(datos)),
 
   /** Recibe los eventos del servidor y los aplica a la base local. */
   sincronizarEventos: () =>

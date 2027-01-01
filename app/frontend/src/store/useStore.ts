@@ -2114,6 +2114,11 @@ export const useStore = create<State>((set, get) => {
       return;
     }
     const anterior = get().tareas.find((t) => t.id === id);
+    // En la app esto lo comprueba el backend contra el servidor.
+    if (estado === 'en revisión' && anterior?.estado !== 'terminada' && !progresoDe(get().tareas, get().commits, id).length) {
+      get().showToast('Esta tarea está vacía: envía al menos un cambio antes de mandarla a revisión', 'danger');
+      return;
+    }
     // El estado de una tarea con subtareas se deriva de ellas: si solo se cambiara el padre,
     // normalizarJerarquiaEstados lo devolvería a su columna. Por eso el cambio hacia atrás baja a
     // todo su subárbol. Hacia "en revisión"/"terminada" no hace falta: puedeAvanzar ya exigió que
