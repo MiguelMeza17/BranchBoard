@@ -75,8 +75,7 @@ Textos que se quitaron de la pantalla:
 Explicaciones que el agente debería poder dar:
 
 - **¿Qué muestra la gráfica?** Cuántas tareas faltan día a día (lo que se conoce como *burndown*: la línea "se quema" hacia 0 a medida que se terminan tareas). En un backlog sube un escalón cuando entra una tarea nueva y baja cuando se cierra una.
-- **¿Qué es la línea "Ideal"?** (solo sprints) El ritmo parejo que terminaría todas las tareas justo el último día del sprint. Si la línea real va por encima, vas atrasado.
-- **¿Qué es la "Proyección" y el "Cierre estimado"?** Siguen el ritmo de los días que ya pasaron hasta llegar a 0. En un sprint se calcula con una recta que mejor se ajusta a lo ya hecho; en un backlog, con las tareas terminadas en las últimas 4 semanas, y supone que no entran tareas nuevas.
+- **¿Qué es la "Proyección" y el "Cierre estimado"?** Siguen el ritmo de los días que ya pasaron hasta llegar a 0. Se calcula con el ritmo real del equipo (lo reciente pesa más; si aún no terminan nada, uno aproximado), y supone que no entran tareas nuevas.
 - **¿Qué es "General"?** El avance de todo el proyecto: suma las tareas de todos los sprints y backlogs. No es un backlog donde se guarden tareas; por eso tiene su botón aparte y es lo primero que se ve al entrar a Avance. Solo llega a 0 cuando ya no queda ninguna tarea abierta en ningún sprint ni backlog.
 
 ### Carpeta compartida (acceso y Ajustes)

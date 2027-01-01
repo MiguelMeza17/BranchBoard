@@ -40,7 +40,7 @@ Otros scripts: `npm run build` (compila a `dist/`), `npm run typecheck`, `npm ru
 | 1 | `/scrum` | Tablero kanban con **drag & drop real** entre las 4 columnas (por hacer / en producción / en revisión / terminada), navegación tipo **explorador de carpetas** (breadcrumb + foco en subtareas), badges de estado (pendiente de aprobación, edición pendiente con sombra amarilla, cambios nuevos), doble candado para "tomar tarea" (escribir `asignar`) y "mandar a revisar", botón "Autorizar" directo para Líder/Admin sobre su propia tarea. |
 | 2 | `/resumen` | Gráfica de **dona** por estado + tiles de KPIs + distribución por tipo. |
 | 3 | `/lista` | Tabla de todas las tareas con filtros; **crear tarea** con el aviso obligatorio de "pendiente de aprobación" para Desarrollador/Tester. |
-| 4 | `/avance` | **Curva burndown** (tareas restantes vs. ideal) con línea opcional de changesets del equipo, doble eje. |
+| 4 | `/avance` | **Curva burndown** (tareas que faltan) con línea opcional de changesets del equipo, doble eje. |
 | 5 | `/branches` | **Árbol de ramas** (reactflow): dev raíz, ramas y subramas coloreadas por estado. |
 | 6 | `/revision` | Estado tipo PR con **2 carpetas** (Tareas grandes → dev / Tareas pequeñas → padre), Autorizar/Rechazar con doble candado, selector de Líder revisor (Admin), menú "Asignármela", visor de **pre-revisión** por tipo (3D, imagen, audio, video). |
 | 7 | `/testing` | Exclusivo del rol **Tester** (oculto en el menú para los demás): crear reporte que genera tarea de corrección automática. |

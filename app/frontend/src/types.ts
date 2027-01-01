@@ -303,10 +303,8 @@ export interface Backup {
 }
 
 export interface ProyeccionSprint {
-  pendiente: number;
-  intercepto: number;
-  dia_cierre_x: number | null;
-  fecha_cierre_estimada: string | null;
+  dia_cierre_x: number;
+  fecha_cierre_estimada: string;
   a_tiempo: boolean;
   tiene_avance: boolean;
 }
@@ -321,7 +319,6 @@ export interface AvanceSprint {
   restantes_actuales: number;
   dias: string[];
   restantes_por_dia: number[];
-  linea_ideal: number[];
   proyeccion: ProyeccionSprint | null;
 }
 
@@ -347,4 +344,6 @@ export interface AvanceBacklog {
   ritmo: RitmoBacklog;
   dias_faltan_estimados: number | null;
   fecha_cierre_estimada: string | null;
+  /** Todavía no hay nada terminado: la fecha sale de un ritmo típico. */
+  estimacion_inicial: boolean;
 }
