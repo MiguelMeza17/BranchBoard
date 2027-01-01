@@ -50,7 +50,6 @@ const TONOS = {
   gris: ['#64748b', '#64748b'],
   'gris-claro': ['#94a3b8', '#64748b'],
   apagado: ['#475569', '#94a3b8'],
-  ideal: ['#5b6375', '#8b94a7'],
   nodo: ['#475063', '#aab3c4'],
   flotante: ['#1b1f2a', '#f7f8fb'],
   'nivel-0': ['#1e2530', '#e7eaf1'],

@@ -6,7 +6,7 @@ const DISTANCIA = 80;
 const SALIDA_MS = 200;
 
 /**
- * Fila de la campana. Al arrastrarla a cualquiera de los dos lados se descubre el fondo rojo con la
+ * Fila de la campana. Al arrastrarla a cualquiera de los dos lados se descubre un fondo rojo suave con la
  * caneca y pregunta si se elimina: se acepta con el botón o con Enter; Esc o un clic en otro lado la
  * devuelven a su sitio.
  */
@@ -67,7 +67,7 @@ export function FilaNotificacion({
       <div className="relative min-h-0 overflow-hidden">
         {(pregunta || dx !== 0) && (
           <div
-            className={`absolute inset-0 flex items-center gap-3 bg-danger px-4 text-white ${
+            className={`absolute inset-0 flex items-center gap-3 bg-red-500/10 px-4 text-red-300 ${
               !pregunta && lado < 0 ? 'justify-end' : ''
             }`}
           >
@@ -78,11 +78,11 @@ export function FilaNotificacion({
             />
             {pregunta && (
               <>
-                <span className="min-w-0 flex-1 animate-fade-in text-sm font-medium">¿Deseas eliminar esta notificación?</span>
+                <span className="min-w-0 flex-1 animate-fade-in text-sm font-medium text-text">¿Deseas eliminar esta notificación?</span>
                 <button
                   ref={aceptar}
                   type="button"
-                  className="btn btn-sm shrink-0 animate-fade-in bg-white text-red-700 hover:brightness-95"
+                  className="btn btn-sm shrink-0 animate-fade-in border border-red-500/40 bg-red-500/10 text-red-300 outline-none hover:bg-red-500/20 focus-visible:ring-2 focus-visible:ring-red-500/30"
                   onClick={eliminar}
                   onBlur={() => setEstado((s) => (s === 'pregunta' ? 'normal' : s))}
                   onKeyDown={(e) => {

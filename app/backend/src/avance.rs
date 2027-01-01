@@ -1,4 +1,4 @@
-//! Datos para las gráficas de Avance: Sprint (burndown + ideal + proyección),
+//! Datos para las gráficas de Avance: Sprint (burndown + proyección),
 //! Backlog (restantes por día + ritmo de 4 semanas + cierre estimado) y General
 //! (todas las tareas que están en algún sprint o backlog) (issue #115).
 //!
@@ -16,17 +16,24 @@ use crate::sprints::sumar_dias;
 const VENTANA_RITMO_DIAS: u64 = 28;
 /// Con menos de una semana de datos se divide igual entre 7: un solo día no dispara el ritmo.
 const VENTANA_MINIMA_DIAS: f64 = 7.0;
-const MAX_PROYECCION_SPRINT: f64 = 90.0;
 const MAX_PROYECCION_BACKLOG: f64 = 365.0;
 
-/// Proyección lineal (`y = pendiente * x + intercepto`) de un sprint con al menos
-/// dos días transcurridos (`x = 0` es `fecha_inicio`).
+// Estimación de cierre de sprints, backlogs y General. **Mismas reglas en `frontend/src/lib/estimacion.ts`**.
+/// Ritmo típico sin nada terminado: 2 tareas por semana por persona con tareas.
+const POR_PERSONA_AL_DIA: f64 = 2.0 / 7.0;
+/// Un cierre de hace estos días pesa la mitad que uno de hoy.
+const MITAD_DIAS: f64 = 7.0;
+/// Días de ritmo típico que se suman al de todo el recorrido.
+const TIPICO_DIAS: f64 = 14.0;
+/// Cuánto pesa el ritmo de todo el recorrido frente al reciente cuando hay pocos datos.
+const MEZCLA_DIAS: f64 = 14.0;
+
+/// Fecha estimada de un sprint abierto con tareas por terminar, con las reglas de `estimar_dias`.
+/// `dia_cierre_x`: días desde `fecha_inicio`. `tiene_avance = false`: aún no terminan nada y es aproximada.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProyeccionSprint {
-    pub pendiente: f64,
-    pub intercepto: f64,
-    pub dia_cierre_x: Option<f64>,
-    pub fecha_cierre_estimada: Option<String>,
+    pub dia_cierre_x: u32,
+    pub fecha_cierre_estimada: String,
     pub a_tiempo: bool,
     pub tiene_avance: bool,
 }
@@ -41,12 +48,10 @@ pub struct AvanceSprint {
     pub total_tareas: usize,
     pub terminadas: usize,
     pub restantes_actuales: usize,
-    /// Todos los días calendario desde `fecha_inicio` hasta `fecha_fin`.
+    /// Todos los días calendario desde `fecha_inicio` hasta `fecha_fin`, o hasta hoy o el cierre si se pasó.
     pub dias: Vec<String>,
     /// Tareas restantes por cada día transcurrido (vacío si `por_empezar`).
     pub restantes_por_dia: Vec<usize>,
-    /// Línea recta ideal de `total_tareas` (día 0) a `0.0` (último día).
-    pub linea_ideal: Vec<f64>,
     pub proyeccion: Option<ProyeccionSprint>,
 }
 
@@ -77,6 +82,8 @@ pub struct AvanceBacklog {
     pub ritmo: RitmoBacklog,
     pub dias_faltan_estimados: Option<u32>,
     pub fecha_cierre_estimada: Option<String>,
+    /// Todavía no hay nada terminado: la fecha sale de un ritmo típico, no del equipo.
+    pub estimacion_inicial: bool,
 }
 
 fn parsear_fecha(fecha: &str) -> Resultado<NaiveDate> {
@@ -106,71 +113,30 @@ fn restar_dias(fecha: &str, dias: u64) -> Resultado<String> {
     Ok(res.format("%Y-%m-%d").to_string())
 }
 
-fn calcular_linea_ideal(n_dias: usize, total: usize) -> Vec<f64> {
-    if n_dias == 0 {
-        return Vec::new();
-    }
-    let ultimo = n_dias.saturating_sub(1);
-    if ultimo == 0 {
-        return vec![total as f64];
-    }
-    let denom = ultimo as f64;
-    let total_f = total as f64;
-    (0..n_dias)
-        .map(|i| total_f * (1.0 - (i as f64) / denom))
-        .collect()
-}
-
-fn calcular_regresion_sprint(
-    dias: &[String],
-    restantes: &[usize],
-    fecha_inicio: &str,
+fn proyectar_sprint(
+    tareas: &[Tarea],
+    inicio: &str,
+    fin: &str,
+    hoy: &str,
 ) -> Resultado<Option<ProyeccionSprint>> {
-    let n_puntos = restantes.len();
-    if n_puntos < 2 {
+    let faltan = estimar_dias(tareas, hoy)?;
+    if faltan == 0 {
         return Ok(None);
     }
-    let n = n_puntos as f64;
-    let sum_x: f64 = (0..n_puntos).map(|i| i as f64).sum();
-    let sum_y: f64 = restantes.iter().map(|&y| y as f64).sum();
-    let sum_xy: f64 = restantes
-        .iter()
-        .enumerate()
-        .map(|(i, &y)| (i as f64) * (y as f64))
-        .sum();
-    let sum_x2: f64 = (0..n_puntos).map(|i| (i as f64) * (i as f64)).sum();
-    let denom = n * sum_x2 - sum_x * sum_x;
-    if denom.abs() <= f64::EPSILON {
-        return Ok(None);
-    }
-    let pendiente = (n * sum_xy - sum_x * sum_y) / denom;
-    let intercepto = (sum_y - pendiente * sum_x) / n;
-
-    let ultimo = dias.len().saturating_sub(1);
-    if pendiente < 0.0 {
-        let max_x = (ultimo as f64) + MAX_PROYECCION_SPRINT;
-        let x_zero = (-intercepto / pendiente).max(0.0).min(max_x);
-        let dia_fin = (x_zero - 1e-9).ceil().max(0.0) as u32;
-        let fecha_cierre = sumar_dias(fecha_inicio, dia_fin)?;
-        let a_tiempo = (dia_fin as usize) <= ultimo;
-        Ok(Some(ProyeccionSprint {
-            pendiente,
-            intercepto,
-            dia_cierre_x: Some(x_zero),
-            fecha_cierre_estimada: Some(fecha_cierre),
-            a_tiempo,
-            tiene_avance: true,
-        }))
-    } else {
-        Ok(Some(ProyeccionSprint {
-            pendiente,
-            intercepto,
-            dia_cierre_x: None,
-            fecha_cierre_estimada: None,
-            a_tiempo: false,
-            tiene_avance: false,
-        }))
-    }
+    // Sale de hoy, o del primer día si el sprint no ha empezado.
+    let desde = (parsear_fecha(hoy)? - parsear_fecha(inicio)?)
+        .num_days()
+        .max(0) as u32;
+    let dia_cierre_x = desde + faltan;
+    let fecha_cierre_estimada = sumar_dias(inicio, dia_cierre_x)?;
+    Ok(Some(ProyeccionSprint {
+        dia_cierre_x,
+        a_tiempo: fecha_cierre_estimada.as_str() <= fin,
+        fecha_cierre_estimada,
+        tiene_avance: tareas
+            .iter()
+            .any(|t| t.fecha_completada.as_deref().is_some_and(|fc| fc <= hoy)),
+    }))
 }
 
 /// Calcula los datos de la gráfica de Avance de un sprint (`con_fecha = true`, #115).
@@ -206,15 +172,14 @@ pub fn datos_sprint(c: &Connection, sprint_id: &str, hoy: &str) -> Resultado<Ava
             .collect()
     };
 
-    let dias = listar_dias(&sprint.fecha_inicio, fecha_fin)?;
-    let total_tareas = tareas.len();
-    let linea_ideal = calcular_linea_ideal(dias.len(), total_tareas);
-
     let tope = if sprint.cerrado {
         sprint.fecha_cierre_real.as_deref().unwrap_or(hoy)
     } else {
         hoy
     };
+    // Si se pasó de la fecha de fin, cuenta lo terminado hasta hoy o hasta que se cerró.
+    let dias = listar_dias(&sprint.fecha_inicio, tope.max(fecha_fin.as_str()))?;
+    let total_tareas = tareas.len();
     let por_empezar = !sprint.cerrado && tope < sprint.fecha_inicio.as_str();
     let n_puntos = if por_empezar {
         0
@@ -240,10 +205,10 @@ pub fn datos_sprint(c: &Connection, sprint_id: &str, hoy: &str) -> Resultado<Ava
 
     let restantes_actuales = restantes_por_dia.last().copied().unwrap_or(total_tareas);
     let terminadas = total_tareas.saturating_sub(restantes_actuales);
-    let proyeccion = if por_empezar {
+    let proyeccion = if sprint.cerrado {
         None
     } else {
-        calcular_regresion_sprint(&dias, &restantes_por_dia, &sprint.fecha_inicio)?
+        proyectar_sprint(&tareas, &sprint.fecha_inicio, fecha_fin, hoy)?
     };
 
     Ok(AvanceSprint {
@@ -256,9 +221,46 @@ pub fn datos_sprint(c: &Connection, sprint_id: &str, hoy: &str) -> Resultado<Ava
         restantes_actuales,
         dias,
         restantes_por_dia,
-        linea_ideal,
         proyeccion,
     })
+}
+
+/// Días que faltan para terminar `tareas` (0 si no falta ninguna). Solo mide tareas terminadas, sin importar
+/// dónde, desde la primera que terminaron: las recientes pesan más y los días sin terminar ninguna también cuentan.
+fn estimar_dias(tareas: &[Tarea], hoy: &str) -> Resultado<u32> {
+    let hoy_fecha = parsear_fecha(hoy)?;
+    let mut edades = Vec::new();
+    let mut personas = std::collections::BTreeSet::new();
+    let mut faltan = 0_u32;
+    for t in tareas {
+        if let Some(fc) = t.fecha_completada.as_deref().filter(|fc| *fc <= hoy) {
+            edades.push((hoy_fecha - parsear_fecha(fc)?).num_days() as f64);
+            continue;
+        }
+        if let Some(quien) = t.asignado_a.as_deref().filter(|q| !q.is_empty()) {
+            personas.insert(quien.to_lowercase());
+        }
+        faltan += 1;
+    }
+    if faltan == 0 {
+        return Ok(0);
+    }
+    let tipico = personas.len().max(1) as f64 * POR_PERSONA_AL_DIA;
+    let ritmo = if edades.is_empty() {
+        tipico
+    } else {
+        let peso = |dias: f64| 0.5_f64.powf(dias / MITAD_DIAS);
+        // Desde que terminaron la primera.
+        let recorridos = edades.iter().copied().fold(0.0, f64::max) + 1.0;
+        let peso_dias: f64 = (0..recorridos as u32).map(|i| peso(f64::from(i))).sum();
+        let general = (edades.len() as f64 + tipico * TIPICO_DIAS) / (recorridos + TIPICO_DIAS);
+        let recientes: f64 = edades.iter().map(|d| peso(*d)).sum();
+        let mezcla = MEZCLA_DIAS / (1.0 + recientes);
+        (recientes + general * mezcla) / (peso_dias + mezcla)
+    };
+    Ok((f64::from(faltan) / ritmo)
+        .ceil()
+        .clamp(1.0, MAX_PROYECCION_BACKLOG) as u32)
 }
 
 fn calcular_serie_backlog(
@@ -273,13 +275,6 @@ fn calcular_serie_backlog(
         .iter()
         .map(|t| t.fecha_creacion.as_str())
         .min()
-        .map(|m| {
-            if m < fecha_inicio_base {
-                m
-            } else {
-                fecha_inicio_base
-            }
-        })
         .unwrap_or(fecha_inicio_base);
     let fin = if hoy < primera { primera } else { hoy };
     let dias = listar_dias(primera, fin)?;
@@ -336,20 +331,10 @@ fn calcular_serie_backlog(
     let entran_por_semana = (entraron_4_semanas as f64) * 7.0 / ventana;
     let creciendo = entraron_4_semanas > salieron_4_semanas;
 
-    // Proyección prudente: el más lento entre el ritmo reciente y el de todo el recorrido. Sin cierres
-    // recientes, el de todo el recorrido.
-    let ritmo_total = (terminadas_hoy as f64) / transcurridos;
-    let ritmo_diario = if salieron_4_semanas > 0 {
-        ((salieron_4_semanas as f64) / ventana).min(ritmo_total)
-    } else {
-        ritmo_total
-    };
     let (dias_faltan_estimados, fecha_cierre_estimada) = if terminado {
         (Some(0), fecha_ultimo_cierre.clone())
-    } else if ritmo_diario > 0.0 && restantes_actuales > 0 {
-        let dias_faltan = ((restantes_actuales as f64) / ritmo_diario)
-            .ceil()
-            .min(MAX_PROYECCION_BACKLOG) as u32;
+    } else if restantes_actuales > 0 {
+        let dias_faltan = estimar_dias(tareas, hoy)?;
         (Some(dias_faltan), Some(sumar_dias(hoy, dias_faltan)?))
     } else {
         (None, None)
@@ -375,6 +360,7 @@ fn calcular_serie_backlog(
         },
         dias_faltan_estimados,
         fecha_cierre_estimada,
+        estimacion_inicial: restantes_actuales > 0 && terminadas_hoy == 0,
     })
 }
 
@@ -525,7 +511,7 @@ mod tests {
     #[test]
     fn sprint_restantes_ideal_proyeccion_por_empezar_y_cerrado() {
         let e = setup();
-        // Sprint de 4 días (nov 10 -> nov 14 => 5 días calendario, ideal 4 -> 0).
+        // Sprint de 4 días (nov 10 -> nov 14 => 5 días calendario).
         let s1 = crear_sprint(
             e.db_a.conexion(),
             &autor_lider(),
@@ -555,7 +541,7 @@ mod tests {
             .unwrap();
         }
 
-        // Antes de fecha_inicio: solo línea ideal (`restantes_por_dia` vacío, `por_empezar = true`).
+        // Antes de fecha_inicio: solo proyección (`restantes_por_dia` vacío, `por_empezar = true`).
         let antes = datos_sprint(e.db_a.conexion(), &s1.id, "2026-11-08").unwrap();
         assert!(antes.por_empezar);
         assert_eq!(
@@ -569,8 +555,11 @@ mod tests {
             ]
         );
         assert!(antes.restantes_por_dia.is_empty());
-        assert_eq!(antes.linea_ideal, vec![4.0, 3.0, 2.0, 1.0, 0.0]);
-        assert!(antes.proyeccion.is_none());
+        // Sin nada terminado: ritmo típico (4 tareas a 2 por semana = 14 días) desde el primer día.
+        let basica = antes.proyeccion.unwrap();
+        assert!(!basica.tiene_avance);
+        assert_eq!(basica.fecha_cierre_estimada, "2026-11-24");
+        assert!(!basica.a_tiempo);
 
         // Completa T1 el nov 10 y T2 el nov 11 => en curso el nov 12: [3, 2, 2], regresión m = -0.5, a tiempo? no (dia 16 > 14) / o en nov 11: [3, 2], m = -1, x=4 => nov 14 exacto!
         cambiar_estado(
@@ -593,11 +582,10 @@ mod tests {
         let dia2 = datos_sprint(e.db_a.conexion(), &s1.id, "2026-11-11").unwrap();
         assert!(!dia2.por_empezar);
         assert_eq!(dia2.restantes_por_dia, vec![3, 2]);
-        let proy = dia2.proyeccion.expect("2 puntos calculan proyección");
+        let proy = dia2.proyeccion.unwrap();
         assert!(proy.tiene_avance);
-        assert!((proy.pendiente - (-1.0)).abs() < 1e-9);
-        assert_eq!(proy.fecha_cierre_estimada.as_deref(), Some("2026-11-13"));
-        assert!(proy.a_tiempo);
+        assert_eq!(proy.fecha_cierre_estimada, "2026-11-15");
+        assert!(!proy.a_tiempo);
 
         // Sin avance (solo 1 tarea en curso sin completar entre nov 10..12 en un sprint paralelo S-2).
         let s2 = crear_sprint(
@@ -624,7 +612,42 @@ mod tests {
         .unwrap();
         let sin_avance = datos_sprint(e.db_a.conexion(), &s2.id, "2026-11-12").unwrap();
         assert_eq!(sin_avance.restantes_por_dia, vec![1, 1, 1]);
-        assert!(!sin_avance.proyeccion.unwrap().tiene_avance);
+        let plana = sin_avance.proyeccion.unwrap();
+        assert!(!plana.tiene_avance);
+        assert_eq!(plana.fecha_cierre_estimada, "2026-11-16");
+        // Vencido y todavía abierto: sigue saliendo desde hoy.
+        let vencido = datos_sprint(e.db_a.conexion(), &s2.id, "2026-11-30").unwrap();
+        assert_eq!(
+            vencido.proyeccion.unwrap().fecha_cierre_estimada,
+            "2026-12-04"
+        );
+        // Terminado y cerrado después del límite: cuenta como terminado.
+        cambiar_estado(
+            e.db_a.conexion(),
+            &autor_lider(),
+            &tp.id,
+            EstadoTarea::Terminada,
+            "2026-11-17T18:00:00.000Z",
+        )
+        .unwrap();
+        if !db_sprints::obtener(e.db_a.conexion(), &s2.id)
+            .unwrap()
+            .cerrado
+        {
+            let tarde = datos_sprint(e.db_a.conexion(), &s2.id, "2026-11-18").unwrap();
+            assert_eq!(tarde.restantes_actuales, 0);
+            cerrar_sprint(
+                e.db_a.conexion(),
+                &autor_admin(),
+                &s2.id,
+                "2026-11-18T20:00:00.000Z",
+                "2026-11-18",
+            )
+            .unwrap();
+        }
+        let tarde = datos_sprint(e.db_a.conexion(), &s2.id, "2026-11-30").unwrap();
+        assert!(tarde.cerrado);
+        assert_eq!((tarde.terminadas, tarde.restantes_actuales), (1, 0));
 
         // Al cerrar S-1 el nov 11, liberar t3/t4 NO borra la copia histórica del reporte: la gráfica
         // del sprint cerrado usa `reportes_sprint` (sigue mostrando 4 tareas totales).
@@ -653,25 +676,30 @@ mod tests {
         let serie = |tareas: &[Tarea], hoy: &str| {
             calcular_serie_backlog("general", "General", true, hoy, tareas, hoy).unwrap()
         };
-        // 10 días de proyecto y 2 cierres: 0,2 por día, no 2/28. Faltan 2 → 10 días.
-        let nuevo = [
-            tarea("T-1", "2026-11-01", Some("2026-11-05")),
-            tarea("T-2", "2026-11-01", Some("2026-11-09")),
-            tarea("T-3", "2026-11-01", None),
-            tarea("T-4", "2026-11-01", None),
-        ];
-        assert_eq!(serie(&nuevo, "2026-11-10").dias_faltan_estimados, Some(10));
-        // 100 días y 2 cierres, ninguno reciente: sigue habiendo proyección (2 / 0,02 = 100 días).
-        let viejo = serie(&nuevo, "2027-02-08");
-        assert_eq!(viejo.ritmo.salieron_4_semanas, 0);
-        assert_eq!(viejo.dias_faltan_estimados, Some(100));
-        // 100 días con los 2 cierres en la última semana: manda el recorrido (100 días), no la racha (28).
-        let mut racha = nuevo.clone();
+        let nuevo = || {
+            [
+                tarea("T-1", "2026-11-01", Some("2026-11-05")),
+                tarea("T-2", "2026-11-01", Some("2026-11-09")),
+                tarea("T-3", "2026-11-01", None),
+                tarea("T-4", "2026-11-01", None),
+            ]
+        };
+        // Mismos casos que `frontend/scripts/probar-estimacion.mjs`.
+        assert_eq!(serie(&nuevo(), "2026-11-10").dias_faltan_estimados, Some(7));
+        // 100 días después sin cerrar nada más: la fecha se aleja.
+        let parado = serie(&nuevo(), "2027-02-08");
+        assert_eq!(parado.ritmo.salieron_4_semanas, 0);
+        assert_eq!(parado.dias_faltan_estimados, Some(65));
+        assert!(!parado.estimacion_inicial);
+        // Los mismos 2 cierres, pero esta semana: se acerca.
+        let mut racha = nuevo();
         racha[0].fecha_completada = Some("2027-02-05".into());
         racha[1].fecha_completada = Some("2027-02-07".into());
-        assert_eq!(serie(&racha, "2027-02-08").dias_faltan_estimados, Some(100));
-        // Nada terminado nunca: no hay con qué calcular.
-        assert_eq!(serie(&nuevo[2..], "2026-11-10").dias_faltan_estimados, None);
+        assert_eq!(serie(&racha, "2027-02-08").dias_faltan_estimados, Some(6));
+        // Nada terminado nunca: ritmo típico.
+        let inicial = serie(&nuevo()[2..], "2026-11-10");
+        assert_eq!(inicial.dias_faltan_estimados, Some(7));
+        assert!(inicial.estimacion_inicial);
     }
 
     #[test]
@@ -821,9 +849,8 @@ mod tests {
         assert!((av_b1.ritmo.entran_por_semana - 1.0).abs() < 1e-9);
         assert!((av_b1.ritmo.salen_por_semana - 0.5).abs() < 1e-9);
         assert!(av_b1.ritmo.creciendo);
-        // ritmo diario = 2 / 28 = 1/14 => restantes 2 / (1/14) = 28 días => 2026-12-14
-        assert_eq!(av_b1.dias_faltan_estimados, Some(28));
-        assert_eq!(av_b1.fecha_cierre_estimada.as_deref(), Some("2026-12-14"));
+        assert_eq!(av_b1.dias_faltan_estimados, Some(19));
+        assert_eq!(av_b1.fecha_cierre_estimada.as_deref(), Some("2026-12-05"));
 
         // B2 terminado: fecha último cierre = 2026-10-25
         let av_b2 = datos_backlog(e.db_a.conexion(), &b2.id, hoy).unwrap();
@@ -837,7 +864,7 @@ mod tests {
         assert_eq!(gen.total_tareas, 7);
         assert_eq!(gen.terminadas, 4);
         assert_eq!(gen.restantes_actuales, 3);
-        assert_eq!(gen.dias.first().map(String::as_str), Some("2026-10-01"));
+        assert_eq!(gen.dias.first().map(String::as_str), Some("2026-10-10"));
 
         // Sincroniza máquina B y comprueba cálculos idénticos.
         let ahora = DateTime::parse_from_rfc3339("2026-11-16T12:00:00.000Z")
@@ -851,7 +878,7 @@ mod tests {
     /// `BranchBoard-Pruebas/BranchBoard-Pruebas@MiguelM17@unity` + OneDrive real,
     /// ejerce los comandos Tauri `datos_avance_sprint_en`, `datos_avance_backlog_en`
     /// y `datos_avance_general_en` sobre:
-    /// 1. Sprint en curso (verifica restantes por día, línea ideal y proyección lineal).
+    /// 1. Sprint en curso (verifica restantes por día y proyección).
     /// 2. Sprint ya cerrado manualmente (grafica desde la copia de `reportes_sprint`).
     /// 3. Backlog (restantes por día, ritmo de 4 semanas y cierre estimado).
     /// 4. General (todas las tareas en algún sprint o backlog sin duplicar,
@@ -1007,9 +1034,6 @@ mod tests {
 
             let av_s1 = datos_avance_sprint_en(&estado_a, &s1.id).unwrap();
             assert_eq!(av_s1.dias.len(), 11);
-            assert_eq!(av_s1.linea_ideal.len(), 11);
-            assert!((av_s1.linea_ideal[0] - 2.0).abs() < 1e-9);
-            assert!((av_s1.linea_ideal[10] - 0.0).abs() < 1e-9);
             assert_eq!(av_s1.restantes_por_dia.len(), 5);
             assert_eq!(av_s1.restantes_actuales, 1);
 
@@ -1017,7 +1041,7 @@ mod tests {
             assert_eq!(av_b1.total_tareas, 2);
             assert_eq!(av_b1.restantes_actuales, 2);
             assert_eq!(av_b1.ritmo.salieron_4_semanas, 0);
-            assert_eq!(av_b1.fecha_cierre_estimada, None);
+            assert!(av_b1.estimacion_inicial && av_b1.fecha_cierre_estimada.is_some());
 
             // General: t_s1_ayer + t_s1_hoy (solo 1 vez aunque esté en S1 y B1) + t_b1_pend + t_suelta = 4.
             let gen_antes = datos_avance_general_en(&estado_a).unwrap();
