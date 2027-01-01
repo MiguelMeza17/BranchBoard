@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '../store/useStore';
 import { PageHeader, Card, EmptyState, Avatar, EstadoBadge } from '../components/primitives';
-import { BurndownChart } from '../components/BurndownChart';
+import { BurndownChart, hoyLocal } from '../components/BurndownChart';
 import { EstadoDoughnutChart } from '../components/EstadoDoughnutChart';
 
 export function Reportes() {
@@ -19,7 +19,7 @@ export function Reportes() {
 
   // Solo sprints que ya tienen reporte: cerrados, o que ya pasaron/llegaron a su fecha de fin (el
   // reporte se genera ese día aunque sigan abiertos). Los en curso o por empezar no salen.
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyLocal();
   const conFecha = sprints
     .filter((s) => s.con_fecha && (s.cerrado || Boolean(s.reporte) || (s.fecha_fin !== null && s.fecha_fin < hoy)))
     .sort((a, b) => b.fecha_inicio.localeCompare(a.fecha_inicio));

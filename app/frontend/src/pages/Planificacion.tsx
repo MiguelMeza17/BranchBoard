@@ -1,3 +1,4 @@
+import { hoyLocal } from '../components/BurndownChart';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
@@ -43,7 +44,7 @@ export function Planificacion() {
     // En un backlog: cuántas de sus tareas está trabajando algún sprint ahora.
     const enSprints = sp.con_fecha ? 0 : suyas.filter((t) => t.sprint_id).length;
     // Sprint con fecha de inicio en el futuro.
-    const porEmpezar = sp.con_fecha && !sp.cerrado && sp.fecha_inicio > new Date().toISOString().slice(0, 10);
+    const porEmpezar = sp.con_fecha && !sp.cerrado && sp.fecha_inicio > hoyLocal();
     return (
       <div
         key={sp.id}
