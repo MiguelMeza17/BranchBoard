@@ -138,6 +138,7 @@
 | Eliminar tareas de otros | ✅ | ✅ | ❌ | ❌ |
 | Eliminar check-ins propios (solo el último de su rama y si Unity lo permite) | ✅ | ✅ | ✅ | ✅ |
 | Eliminar check-ins de otros (mismas restricciones de Unity y orden) | ✅ | ✅ | ❌ | ❌ |
+| Asignar archivos a una tarea (se guardan en la rama, en su equipo) | ✅ (responsable) | ✅ (responsable) | ✅ (responsable) | ✅ (responsable) |
 | Descartar Pending changes locales de una rama de tarea | ✅ | ✅ | ✅ (responsable) | ✅ (responsable) |
 | Enviar a Papelera tareas que creó (sin arrastrar subtareas activas ajenas) | ✅ | ✅ | ✅ | ✅ |
 | Ver "Revisión" — carpeta "Tareas grandes" | ✅ | ✅ | 👁️ solo lectura | 👁️ solo lectura |
@@ -206,6 +207,7 @@ Enumerado a partir de todo lo ya documentado en [BACKEND.md](./BACKEND.md) — n
 - **La webview (interfaz) casi no tiene permisos**: `app/backend/capabilities/default.json` solo concede `core:app`, `core:event`, `core:window` (más `core:window:allow-close`, para que "Salir de la app" cierre la ventana pasando por el mismo bloqueo de cierre que la X) y `dialog:allow-open` (selector nativo de archivos/carpetas). **No** tiene permiso de shell, de archivos ni de red.
 - **Subprocesos y archivos los hace solo el backend en Rust** (`std::process::Command` y `std::fs`), nunca la webview. Por eso no se instalan los plugins `shell` ni `fs` de Tauri: la lista de binarios y carpetas de abajo se hace cumplir en el código Rust (un único ejecutor de subprocesos y validación de rutas), no con permisos de la webview.
 - **CSP estricta** en `tauri.conf.json`: la interfaz solo carga recursos propios y solo se conecta al backend (`ipc:`). Cualquier `fetch` a internet queda bloqueado (probado). Las fuentes (Inter, JetBrains Mono) van **dentro de la app**, ya no se piden a Google Fonts.
+- **Protocolo `asset`** (2026-12-31): deja que la interfaz muestre imágenes, audios, videos y modelos del equipo sin pasarlos enteros por el backend. Su alcance empieza **vacío**; `ruta_para_ver` agrega un archivo a la vez, después de comprobar que es de un formato aceptado y que está en `Assets` o lo eligió la persona. Por eso la CSP admite `asset:` en `img-src`, `media-src` y `connect-src`, y `blob:`/`data:` para las texturas que van dentro de un modelo. Internet sigue bloqueado.
 - `freezePrototype` queda **desactivado**: rompe la librería de la gráfica de Branches (React Flow).
 
 **Subprocesos (shell)** — solo estos binarios, siempre invocados con argumentos en array separado, nunca con un string armado a mano (ver [Seguridad al invocar cm en BACKEND.md](./BACKEND.md#seguridad-al-invocar-cm-evitar-inyección-de-comandos)):

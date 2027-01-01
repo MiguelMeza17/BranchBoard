@@ -10427,6 +10427,88 @@ mod tests {
 
     #[test]
     #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
+    fn entorno_real_tarea_vacia_no_va_a_revision() {
+        use crate::cm::Comando;
+        use crate::comandos::tareas::tomar_en;
+        use crate::revision::exigir_lista_para_revision;
+
+        correr_entorno_real("vacia", |env| {
+            let admin = env.admin_fila.email.clone();
+            let grupo = env.crear_con_subtareas(
+                &admin,
+                Rol::Administrador,
+                "Padre vacía",
+                &["Sub A vacía", "Sub B vacía"],
+            );
+            let (padre, a, b) = (&grupo[0].id, &grupo[1].id, &grupo[2].id);
+            let motivo = |env: &EntornoRealPrueba, id: &str| {
+                exigir_lista_para_revision(&env.estado_a, id)
+                    .unwrap_err()
+                    .to_string()
+            };
+            let unir = |env: &EntornoRealPrueba, de: &str, a: &str| {
+                Comando::cm()
+                    .args(["merge", &format!("br:{de}@{}", env.repo_cm)])
+                    .arg(format!("--to=br:{a}@{}", env.repo_cm))
+                    .args(["--merge", "-c=Unión de prueba"])
+                    .exigir_exito(&env.estado_a)
+                    .unwrap();
+            };
+
+            let tomadas = tomar_en(&env.estado_a, b).unwrap();
+            env.registrar_ramas_de(&tomadas);
+            let rama_padre = tomadas[0].rama_asociada.clone().unwrap();
+            let rama_b = tomadas[1].rama_asociada.clone().unwrap();
+            let tomadas = tomar_en(&env.estado_a, a).unwrap();
+            env.registrar_ramas_de(&tomadas);
+            let rama_a = tomadas
+                .iter()
+                .find(|t| &t.id == a)
+                .and_then(|t| t.rama_asociada.clone())
+                .unwrap();
+
+            // Vacía, también por el MCP; con cambios locales, dice que los envíe.
+            assert!(motivo(env, a).contains("está vacía"), "{}", motivo(env, a));
+            // El MCP solo manda las que están en producción: recién tomada está "por hacer".
+            crate::comandos::tareas::cambiar_estado_en(
+                &env.estado_a,
+                a,
+                EstadoTarea::EnProduccion,
+            )
+            .unwrap();
+            let por_mcp = crate::mcp::herramientas::usar(
+                &env.estado_a,
+                "enviar_a_revision",
+                serde_json::json!({ "id": a }),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(por_mcp.contains("está vacía"), "{por_mcp}");
+            let leeme = env.ws_ruta.join("LEEME.txt");
+            let original = std::fs::read(&leeme).unwrap();
+            std::fs::write(&leeme, "sin enviar").unwrap();
+            assert!(
+                motivo(env, a).contains("usa Enviar cambios"),
+                "{}",
+                motivo(env, a)
+            );
+            std::fs::write(&leeme, original).unwrap();
+
+            // Con un envío propio ya puede ir; su tarea general sigue vacía hasta unirla.
+            env.commit_real("vacia_a.txt", "a", "Envío A");
+            exigir_lista_para_revision(&env.estado_a, a).unwrap();
+            assert!(motivo(env, padre).contains("está vacía"));
+            unir(env, &rama_a, &rama_padre);
+            exigir_lista_para_revision(&env.estado_a, padre).unwrap();
+
+            // Traer lo de la tarea general no llena la otra subtarea.
+            unir(env, &rama_padre, &rama_b);
+            assert!(motivo(env, b).contains("está vacía"), "{}", motivo(env, b));
+        });
+    }
+
+    #[test]
+    #[ignore = "usa Unity VC de verdad: correr a mano con BB_PRUEBA_ORG y BB_PRUEBA_REPO"]
     fn entorno_real_guardar_y_recuperar_cambios() {
         use crate::cm::lectura::rama_actual_workspace;
         use crate::comandos::tareas::{hacer_checkin_en, tomar_en};

@@ -16,23 +16,25 @@ export function Toast() {
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2"
+      // Arriba: abajo taparía los botones de las ventanas. El ancho deja libre su ×.
+      className="fixed left-1/2 top-4 z-[60] w-max max-w-[calc(100vw-7rem)] -translate-x-1/2"
     >
       {toast && (
-        <div
-          key={toast.id}
-          role={toast.tone === 'danger' ? 'alert' : undefined}
-          className={`flex items-center gap-2 rounded-xl border py-2.5 pl-4 pr-2 text-sm font-medium shadow-pop animate-slide-in ${tone}`}
-        >
-          <span>{toast.msg}</span>
-          <button
-            type="button"
-            onClick={clearToast}
-            className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-base leading-none opacity-70 transition hover:bg-white/10 hover:opacity-100"
-            aria-label="Cerrar aviso"
+        // El fondo opaco debajo del color: lo de atrás no se mezcla con el texto.
+        <div key={toast.id} role={toast.tone === 'danger' ? 'alert' : undefined} className="rounded-xl bg-surface shadow-pop animate-slide-in">
+          <div
+            className={`flex items-center gap-2 rounded-xl border py-2.5 pl-4 pr-2 text-sm font-medium ${tone}`}
           >
-            ×
-          </button>
+            <span>{toast.msg}</span>
+            <button
+              type="button"
+              onClick={clearToast}
+              className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-base leading-none opacity-70 transition hover:bg-white/10 hover:opacity-100"
+              aria-label="Cerrar aviso"
+            >
+              ×
+            </button>
+          </div>
         </div>
       )}
     </div>

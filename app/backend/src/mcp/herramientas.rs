@@ -319,7 +319,7 @@ const HERRAMIENTAS: &[Herramienta] = &[
     },
     Herramienta {
         nombre: "enviar_a_revision",
-        descripcion: "Manda a revisión una tarea en producción. Se niega si quedan cambios sin enviar o guardados. Autorizarla lo hace una persona en la app.",
+        descripcion: "Manda a revisión una tarea en producción. Se niega si quedan cambios sin enviar o guardados, o si está vacía: su rama necesita al menos un envío propio (traer cambios de dev o de otra tarea no cuenta; lo unido desde sus subtareas sí). Autorizarla lo hace una persona en la app.",
         efecto: Efecto::Escribe("La mandó a revisión"),
         datos: solo_id,
     },
@@ -645,7 +645,7 @@ fn ejecutar(estado: &AppState, nombre: &str, mut args: Value, agente: &str) -> R
                     return Err(Error::CambiosSinEnviar(n));
                 }
             }
-            comandos::exigir_sin_guardados(estado, &t.id)?;
+            crate::revision::exigir_lista_para_revision(estado, &t.id)?;
             comandos::cambiar_estado_en(estado, &t.id, EstadoTarea::EnRevision)?;
             resumenes(estado, &[obtener(estado, &t.id)?])
         }

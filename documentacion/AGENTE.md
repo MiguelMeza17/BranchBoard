@@ -53,6 +53,14 @@ Explicaciones que el agente debería poder dar (diseño en [FRONTEND.md](./FRONT
 
 - **¿Por qué me sale un aviso rojo arriba?** Tu workspace está en `main`, `dev` o en la rama de otra persona, y tienes cambios ahí (sin check-in, o un check-in tuyo reciente). No se borró nada: el aviso es para que te cambies a la rama de tu tarea antes de seguir. Si el cambio ya quedó en otra rama, se puede llevar a la tuya con "Mover cambios entre ramas".
 
+### Archivos de una tarea y paso a revisión
+
+- "Enviar" en la sección Archivos guarda el archivo en la carpeta del proyecto **de ese equipo**. Para que lo vea el resto del equipo hay que usar "Enviar cambios".
+- Un script se puede editar antes de enviarlo ("Editar"; "Comentar" pone o quita `//`). Cambia la copia que va al proyecto, no el archivo elegido. Lo que ya está en Assets se edita en Unity o en su editor de código.
+- Un audio `.mp3` u `.ogg` recortado se guarda en `.wav`. El video no se recorta.
+- Un modelo se ve gris si no aparecen sus texturas: hay que asignarlas junto con él o ponerlas cerca.
+- Una tarea sin ningún envío propio no va a revisión. Traer cambios de `dev` o de otra tarea no cuenta; lo unido desde sus subtareas sí.
+
 ### Usuarios
 
 Textos que estaban en pantalla y se quitaron:

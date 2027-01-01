@@ -127,6 +127,9 @@
     width: 10px;
     height: 10px;
   }
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
   *::-webkit-scrollbar-thumb {
     background: rgb(var(--c-border));
     border-radius: 8px;
@@ -217,6 +220,29 @@
   width: 12px;
   height: 12px;
   fill: currentColor;
+}
+
+/* Visor de imágenes: el marco del recorte siempre va encima de la imagen. */
+.react-flow .react-flow__node-imagen,
+.react-flow .react-flow__node-imagen:hover {
+  z-index: 0 !important;
+}
+/* Cuadros detrás de una imagen, para que se note la transparencia. */
+.cuadricula {
+  background: repeating-conic-gradient(rgb(var(--c-surface-3)) 0 25%, rgb(var(--c-surface)) 0 50%) 0 0 / 16px 16px;
+}
+.deslizador {
+  height: 16px;
+  appearance: none;
+  background: linear-gradient(rgb(var(--c-border-strong)) 0 0) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+.deslizador::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgb(var(--c-primary));
 }
 
 /* Branches: resaltado breve de la rama a la que lleva el buscador. */

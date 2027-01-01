@@ -614,6 +614,7 @@ A diferencia del flujo anterior, este **no** pasa por Líder/Administrador exclu
 **Nuevo (2026-11-07, según el frontend; `cambiar_estado` implementado 2026-11-15 en #99)**. Reglas que el frontend ya aplica y que el backend tiene que validar igual (al ejecutar el comando y al reproducir el evento):
 
 - **Estados**: por hacer / en producción / en revisión / terminada. "Sin asignar" no es un estado: es "por hacer" sin `asignado_a`.
+- **Una tarea vacía no va a revisión** (2026-12-31, `revision.rs`, la usan `cambiar_estado` y la herramienta MCP `enviar_a_revision`). Está vacía si su rama no tiene ningún envío propio en el servidor. No cuentan las uniones que traen `dev`, la tarea general u otra tarea, ni lo anterior a un "Borrar progreso"; sí cuenta lo unido desde sus subtareas. Con cambios locales el aviso pide usar "Enviar cambios". Sin conexión o sin Unity VC no frena. No se aplica a reabrir, rechazar ni al paso automático de una tarea general.
 - **El estado de una tarea con subtareas se calcula a partir de ellas** (se recalcula de abajo hacia arriba por toda la cadena de padres):
   - todas sus subtareas en "por hacer" → "por hacer", **salvo que la tarea padre ya tenga commits** (entonces "en producción");
   - alguna en "por hacer" o "en producción" → "en producción";
@@ -882,6 +883,28 @@ Mismo patrón ya usado para [Conexión VPN (Cloudflare WARP)](#conexión-vpn-clo
 - Sintaxis exacta de `cm partial add` / `cm partial checkin` para el caso de uso (verificar al implementar).
 - Mapeo exacto categoría→carpeta real del proyecto (ej. Audio → `Assets/MP3/`) — la categoría la elige el colaborador, pero la ruta destino la resuelve el backend. **Corregido**: la referencia anterior a un "ignore.conf del proyecto" no apuntaba a ningún archivo real (este repo es solo documentación, no contiene el proyecto Unity de VirusTF) — hay que confirmar el mapeo directamente contra la estructura de carpetas real del proyecto Unity al implementar, no contra un archivo de config que no existe.
 
+## Asignar archivos a una tarea (2026-12-31)
+
+`recursos.rs` (archivos y Assets), `recorte.rs` (imagen y audio) y `comandos/recursos.rs`. La persona responsable elige un archivo de su equipo, lo revisa y lo guarda en una carpeta de `Assets` de su workspace. **No hace check-in**: queda agregado (`cm add --coparent`) y se comparte con "Enviar cambios".
+
+| Tipo de tarea | Acepta |
+|---|---|
+| Imagen | `.png .jpg .jpeg .bmp .gif .tga .tif .tiff .psd .exr .hdr .iff .ico .svg .webp` |
+| Audio, Música | `.mp3 .ogg .wav .aif .aiff .mod .it .s3m .xm` |
+| Video | `.mp4 .mov .webm .m4v .avi .wmv .asf .mpg .mpeg .ogv .dv` |
+| Scripting | `.cs .shader .hlsl .cginc .cg .glslinc .compute .raytrace .asmdef .asmref .uxml .uss .tss` |
+| Modelado 3D | `.fbx .obj .mtl .dae .blend .glb .gltf`, y las imágenes (sus texturas) |
+| Animación | los modelos y los videos |
+
+- **Formato**: se mira la extensión y también el contenido. Topes: imagen 100 MB, audio 500 MB, video 2 GB, script 10 MB, modelo 1 GB.
+- **Permisos**: los mismos de un envío (`tarea_para_checkin`), con la carpeta en la rama de la tarea.
+- **Guardar** (`asignar_recurso`): solo dentro de `Assets`, comprobando la ruta real. Copia por partes a un temporal y lo mueve al final. Si el nombre ya existe no toca nada y devuelve `existe` con un nombre libre; al reemplazar conserva el `.meta` (el mismo `guid`). Un archivo nuevo sale con su `.meta`, que Unity completa al importarlo. El original no cambia.
+- **Script editado** (`texto` en `asignar_recurso`): se guarda con la codificación (UTF-8, UTF-16 o Windows-1252), la marca inicial (BOM) y los saltos de línea del original. Con saltos mezclados, las líneas que no se tocaron conservan el suyo. Un carácter que no existe en Windows-1252 se rechaza diciendo cuál. No se edita uno que no se ve completo (más de 512 KB o 5000 líneas) ni uno que no se puede leer. `clases_de_script` recalcula las clases mientras se edita.
+- **Recorte**: una imagen conserva su formato. Un audio `.wav` también; `.mp3` y `.ogg` salen en `.wav` de 16 bits, porque la app no vuelve a comprimir. Lo que no se sabe abrir se guarda entero.
+- **Ver** (`ruta_para_ver`): autoriza solo ese archivo en el protocolo `asset`, que lo entrega por partes (ver [SEGURIDAD.md](./SEGURIDAD.md#allowlist-de-capabilities-de-tauri-resuelto)).
+- **Modelos** (`partes_modelo`): busca en el archivo los nombres de texturas y `.mtl` que cita y los localiza en su carpeta (dos niveles), la que la contiene y las vecinas. No se abre para verlo un modelo de más de 250 MB.
+- **Qué reproduce WebView2** (probado 2026-12-31 con `cargo run --example probar_recursos`): `.mp3 .wav .ogg` (Vorbis y Opus), `.mp4 .m4v .mov` (H.264, H.265) y `.webm` (VP8, VP9). `.mov` ProRes y `.ogv` Theora solo se oyen. `.aif .avi .mpg .wmv` no; se guardan igual. H.265 depende del códec de cada equipo.
+
 ## Validación de tipo de archivo al subir una subtarea simple
 
 **Definido**: cada categoría restringe qué extensión de archivo acepta al subir, validando el contenido real del archivo (magic bytes / firma), no solo el nombre/extensión declarada — para que no se pueda, por ejemplo, subir una imagen renombrada como `.mp4` en la categoría Video.
@@ -1117,7 +1140,7 @@ Deja que Claude u otra IA compatible con [MCP](https://modelcontextprotocol.io) 
 - **Mismo código que la interfaz**: cada herramienta llama a la versión `_en` del comando, con el usuario y el rol de quien tiene la app abierta. Lo que cambia se sincroniza por la bandeja de salida de siempre y se avisa con el evento `mcp-cambio`, para que la pantalla se refresque.
 - **Leer**: `ver_proyecto`, `listar_tareas`, `ver_tarea`, `listar_sprints`, `ver_avance`, `cambios_de_rama` y `cambios_de_archivo` (solo lo cambiado con 3 líneas de contexto, hasta 1500 líneas).
 - **Leer (2026-12-30)**: `que_sigue`, `cambios_sin_enviar` (rama de la carpeta, archivos cambiados y nuevos sin agregar, y con `rutas` sus diferencias), `errores_de_unity` (última compilación en el `Editor.log` de este equipo, solo si es de este proyecto) y `listar_papelera`. `cambios_de_rama` cuenta por extensión, esconde los `.meta` y va en páginas de 60; `cambios_de_archivo` acepta hasta 10 rutas y de una escena o prefab dice qué objetos y componentes cambiaron (`escena_unity.rs`, hasta 32 MB).
-- **Trabajar una tarea (2026-12-30)**: `tomar_tarea`, `ir_a_tarea`, `enviar_cambios` y `enviar_a_revision`. Las que cambian de rama se niegan si hay cambios sin enviar. `enviar_cambios` exige nombrar **todos** los archivos cambiados de la carpeta y no envía nada si hay uno sin nombrar, porque `cm checkin --all` los lleva todos; un archivo nuevo se agrega con sus carpetas nuevas y sus `.meta`.
+- **Trabajar una tarea (2026-12-30)**: `tomar_tarea`, `ir_a_tarea`, `enviar_cambios` y `enviar_a_revision` (se niega si la tarea está vacía). Las que cambian de rama se niegan si hay cambios sin enviar. `enviar_cambios` exige nombrar **todos** los archivos cambiados de la carpeta y no envía nada si hay uno sin nombrar, porque `cm checkin --all` los lleva todos; un archivo nuevo se agrega con sus carpetas nuevas y sus `.meta`.
 - **Escribir**: `crear_tarea`, `crear_tarea_general`, `crear_subtarea_con_cambios` (2026-12-24: usa la «En espera» y `crear_rama_desde_espera`; si falla antes de mover los cambios, quita la que creó), `editar_tarea` (queda como edición pendiente), `planificar_tarea`, `asignar_responsable` (por nombre), `crear_sprint` (sin duración, un backlog), `asignar_a_sprint`, `asignar_a_backlog`, `comentar_tarea`, `eliminar_tarea` y `restaurar_tarea`. `eliminar_tarea` recibe una lista (`ids`), va a la Papelera y, si arrastra subtareas que no se pidieron o hay envíos, primero dice cuáles y exige `confirmar`.
 - **Quién lo hizo**: lo que una IA cambia en una tarea deja un comentario automático con su nombre (dato `agente`), y sus envíos terminan en "Enviado por … (IA)".
 - **Varios agentes**: las herramientas que cambian algo se atienden de a una. La carpeta del proyecto es una sola, así que solo debe trabajar en ella un agente a la vez.
@@ -1459,6 +1482,7 @@ No hace falta migración de Supabase: los tipos automáticos nuevos pueden publi
 | "Ingresar a un proyecto existente" sin Unity VC | `abrir_proyecto_local` / `listar_proyectos_locales` | libre; abrir exige la contraseña del proyecto |
 | "Importar .bbproyecto…" | `importar_proyecto_local` | libre |
 | Ajustes → "Exportar proyecto" | `exportar_proyecto_local` | Administrador (solo proyectos sin Unity VC) |
+| Archivos de una tarea (`AsignarRecurso`, `PanelAssets`) | `revisar_recursos`, `listar_assets`, `buscar_assets`, `miniatura_recurso`, `ruta_para_ver`, `leer_script`, `clases_de_script`, `onda_audio`, `partes_modelo`, `recursos_de_tarea`, `asignar_recurso` | todos; guardar, solo la persona responsable |
 | `crearTarea` / `crearTareaConSubtareas` | `crear_tarea` / `crear_tarea_con_subtareas` | todos (Desarrollador, Tester y Colaborador externo: queda pendiente de aprobación) |
 | `editarTarea` | `editar_tarea` | creador sobre su tarea pendiente; Líder/Admin |
 | `moverDentroDe` | `mover_tarea` | creador sobre su tarea pendiente; Líder/Admin |

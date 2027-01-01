@@ -91,8 +91,14 @@ pub async fn elegir_carpeta_nueva(
 pub async fn elegir_archivos(
     app: AppHandle,
     titulo: Option<String>,
+    extensiones: Option<Vec<String>>,
 ) -> Resultado<Option<Vec<String>>> {
     let mut dialogo = app.dialog().file();
+    // Solo es comodidad: quien recibe los archivos vuelve a comprobar el formato.
+    if let Some(ext) = extensiones.filter(|e| !e.is_empty()) {
+        let ext: Vec<&str> = ext.iter().map(String::as_str).collect();
+        dialogo = dialogo.add_filter("Archivos permitidos", &ext);
+    }
     if let Some(titulo) = titulo.filter(|t| !t.trim().is_empty()) {
         dialogo = dialogo.set_title(titulo);
     }

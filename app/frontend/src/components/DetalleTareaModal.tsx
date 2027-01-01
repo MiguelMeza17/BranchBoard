@@ -8,6 +8,8 @@ import { CambiosEntrantes, CheckinsDeLaRama, PendingChanges } from './CheckinsDe
 import { CambiosGuardadosSeccion } from './CambiosGuardados';
 import { ComentariosTarea } from './ComentariosTarea';
 import { CambiosDirectosSeccion } from './CambiosDirectos';
+import { AsignarRecurso, DescartarBorradores } from './AsignarRecurso';
+import { clasesDeTarea, type Borrador } from '../lib/recursos';
 import { estadoMeta } from '../lib/ui';
 import { useStore } from '../store/useStore';
 import type { Tarea } from '../types';
@@ -24,7 +26,13 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
   const sprints = useStore((s) => s.sprints);
   const [creando, setCreando] = useState(false);
   const [moviendo, setMoviendo] = useState(false);
+  // Archivos elegidos que aún no se guardan: viven aquí para no perderse al crear una subtarea o mover la tarea.
+  const [borradores, setBorradores] = useState<Borrador[]>([]);
+  const [avisando, setAvisando] = useState(false);
+  const cerrar = () => (borradores.length ? setAvisando(true) : onClose());
   useEffect(() => {
+    setBorradores([]);
+    setAvisando(false);
     setCreando(false);
     setMoviendo(false);
   }, [abierta?.id]);
@@ -33,11 +41,11 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
     {/* Mientras se crea una subtarea o se mueve la tarea, los detalles se ocultan; al terminar o cerrar, vuelven. */}
     <Modal
       open={!!tarea && !creando && !moviendo}
-      onClose={onClose}
+      onClose={cerrar}
       title={tarea?.titulo ?? ''}
       subtitle={tarea ? `${tarea.id} · ${tarea.tipo}` : ''}
       size="xl"
-      footer={tarea ? <AccionesRama tarea={tarea} onCerrar={onClose} /> : undefined}
+      footer={tarea ? <AccionesRama tarea={tarea} onCerrar={cerrar} /> : undefined}
     >
       {tarea && (
         // Dos columnas (la rama a la izquierda, los datos a la derecha) para que quepa sin desplazarse.
@@ -45,6 +53,7 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
           <div className="min-w-0 space-y-4">
             <CambiosDirectosSeccion tarea={tarea} />
             <RamaDeLaTarea tarea={tarea} />
+            {clasesDeTarea(tarea.tipo).length > 0 && <AsignarRecurso key={tarea.id} tarea={tarea} borradores={borradores} setBorradores={setBorradores} />}
             <PendingChanges tarea={tarea} />
             <CambiosGuardadosSeccion tarea={tarea} />
             <CambiosEntrantes tarea={tarea} />
@@ -101,6 +110,17 @@ export function DetalleTareaModal({ tarea: abierta, onClose }: { tarea: Tarea | 
         </div>
       )}
     </Modal>
+    {avisando && (
+      <DescartarBorradores
+        borradores={borradores}
+        onSeguir={() => setAvisando(false)}
+        onDescartar={() => {
+          setBorradores([]);
+          setAvisando(false);
+          onClose();
+        }}
+      />
+    )}
     {tarea && moviendo && <MoverTareaModal tarea={tarea} onClose={() => setMoviendo(false)} />}
     {tarea && creando && (
       <CrearTareaModal

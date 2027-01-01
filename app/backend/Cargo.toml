@@ -1,6 +1,6 @@
 [package]
 name = "branchboard"
-version = "0.3.1"
+version = "0.4.0"
 description = "BranchBoard: gestión de tareas sobre Unity Version Control"
 edition = "2021"
 rust-version = "1.77"
@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -26,7 +26,11 @@ rand = "0.8"
 base64 = "0.22"
 ureq = { version = "2", features = ["json"] }
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif", "tga", "tiff", "ico"] }
+percent-encoding = "2"
+encoding_rs = "0.8"
+# Forma de onda y recorte de los audios de una tarea (solo lee; el recorte sale en .wav).
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "ogg", "vorbis", "wav", "pcm", "adpcm"] }
 roxmltree = "0.21"
 tiny_http = "0.12"
 zip = { version = "2", default-features = false, features = ["deflate"] }

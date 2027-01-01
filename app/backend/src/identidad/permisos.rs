@@ -157,6 +157,18 @@ pub const PERMISOS: &[(&str, Acceso)] = &[
     ("rechazar_revision", Acceso::Roles(TODOS)),
     ("listar_commits", Acceso::Roles(TODOS)),
     ("abrir_en_unity", Acceso::Roles(TODOS)),
+    // Archivos de una tarea: guardar, solo quien la tiene a cargo (`recursos` lo revisa).
+    ("revisar_recursos", Acceso::Roles(TODOS)),
+    ("listar_assets", Acceso::Roles(TODOS)),
+    ("buscar_assets", Acceso::Roles(TODOS)),
+    ("miniatura_recurso", Acceso::Roles(TODOS)),
+    ("ruta_para_ver", Acceso::Roles(TODOS)),
+    ("leer_script", Acceso::Roles(TODOS)),
+    ("clases_de_script", Acceso::Roles(TODOS)),
+    ("onda_audio", Acceso::Roles(TODOS)),
+    ("partes_modelo", Acceso::Roles(TODOS)),
+    ("recursos_de_tarea", Acceso::Roles(TODOS)),
+    ("asignar_recurso", Acceso::Roles(TODOS)),
     // Solo cambia el workspace propio y abre Unity VC; quién puede autorizar ya lo revisó `autorizar_merge` (#207).
     ("abrir_resolucion_conflicto", Acceso::Roles(TODOS)),
     ("listar_sprints", Acceso::Roles(TODOS)),

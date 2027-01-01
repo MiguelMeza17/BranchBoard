@@ -17,6 +17,7 @@ pub mod notificaciones;
 pub mod proyecto;
 pub mod proyecto_local;
 pub mod proyecto_servidor;
+pub mod recursos;
 pub mod sistema;
 pub mod sprints;
 pub mod subir_proyecto;
